@@ -27,6 +27,9 @@
   "engines": {
     "bun": ">=1.4.5 <1.5.0"
   },
+  "imports": {
+    "#voltis/*": "./src/*.ts"
+  },
   "exports": {
     ".": "./src/main.ts",
     "./application": "./src/modules/Application/main.ts",

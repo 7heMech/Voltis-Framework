@@ -13,11 +13,11 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 /**
  * The live tier's composed application, without a server: the
  * `config/database.ts` it generates, the base's own file it keeps for
- * `null`, the committed overrides it lays at their paths, and the
- * teardown that shuts down every application booted through it,
- * surfacing every failure once all have settled. The apps here boot
- * over the base's no-database configuration, so nothing reaches a
- * database.
+ * `null`, the committed overrides it lays at their paths, the files a
+ * base says every composition adds, and the teardown that shuts down
+ * every application booted through it, surfacing every failure once
+ * all have settled. The apps here boot over the base's no-database
+ * configuration, so nothing reaches a database.
  */
 
 const LIVE_APP_ROOT_PATH = fileURLToPath(new URL("../../../Database/tests/fixtures/live-app", import.meta.url));
@@ -105,6 +105,26 @@ describe("LiveApp", () => {
             expect(existsSync(joinPath(queueRoot, "modules/Probe/Interface/Commands/DatabaseProbeCommand.ts"))).toBe(false);
             expect(existsSync(joinPath(databaseRoot, "modules/Probe/Interface/Commands/DatabaseProbeCommand.ts"))).toBe(true);
             expect(existsSync(joinPath(databaseRoot, "modules/Probe/Application/Jobs/NoteJob.ts"))).toBe(false);
+        });
+
+        test("adds the files the base says every composition adds: the queue fixture's package.json, which its committed tree does not hold", async () => {
+            // The `queue:start` and `server:*` commands refuse a folder with no
+            // package.json as not an app root, so every composition must have one.
+            const composedRoot = await LiveApp.composeFrom(QueueLiveApp.BASE, null);
+
+            expect(await readFile(joinPath(composedRoot, "package.json"), "utf-8")).toBe(
+                await readFile(joinPath(QUEUE_BASE_ROOT_PATH, "overrides/app-root-package.json"), "utf-8")
+            );
+            expect(existsSync(joinPath(QUEUE_BASE_ROOT_PATH, "package.json"))).toBe(false);
+        });
+
+        test("lets a case's own override of a path replace the file the base adds there", async () => {
+            const caseOwnPackageJson = "{ \"name\": \"a-case-of-its-own\" }\n";
+            const composedRoot = await LiveApp.composeFrom(QueueLiveApp.BASE, null, {
+                "package.json": { inlineSource: caseOwnPackageJson },
+            });
+
+            expect(await readFile(joinPath(composedRoot, "package.json"), "utf-8")).toBe(caseOwnPackageJson);
         });
 
         test("names an override's path under the base it is given, and under live-app without one", () => {

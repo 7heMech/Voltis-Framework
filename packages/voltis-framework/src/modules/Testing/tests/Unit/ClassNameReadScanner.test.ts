@@ -8,7 +8,9 @@ import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScrip
 /**
  * The scanner finds each way code reads a class's or a function's
  * name, and passes over the `name` data carries, an error instance's
- * included.
+ * included. It judges a read by its type, so it also refuses a file
+ * whose import does not resolve: a scan that could not see an imported
+ * class would report no read of its name and pass while seeing nothing.
  * Each case builds a small project in a temp directory and scans it with
  * the real compiler.
  */
@@ -136,6 +138,42 @@ describe("ClassNameReadScanner", () => {
         const reads = new ClassNameReadScanner(project.tsconfigPath).scan(project.filePaths);
 
         expect(reads.map((read) => [read.filePath.endsWith("reader.ts"), read.line, read.expression])).toEqual([[true, 2, "Widget.name"]]);
+    });
+
+    test("follows an import the project's package.json declares for its own files, finding a read through it", async () => {
+        await writeFixtureFile(joinPath(projectPath, "package.json"), JSON.stringify({ name: "widgets", imports: { "#widgets/*": "./*.ts" } }));
+
+        const project = await writeProject({
+            "widget.ts": "export class Widget {}",
+            "reader.ts": ['import { Widget } from "#widgets/widget";', "export const imported = Widget.name;"].join("\n"),
+        });
+
+        const reads = new ClassNameReadScanner(project.tsconfigPath).scan(project.filePaths);
+
+        expect(reads.map((read) => [read.filePath.endsWith("reader.ts"), read.line, read.expression])).toEqual([[true, 2, "Widget.name"]]);
+    });
+
+    test("fails naming an import that does not resolve, rather than reading its class as untyped and counting no read of its name", async () => {
+        // The same import as the case above, with no package.json to declare it.
+        const project = await writeProject({
+            "widget.ts": "export class Widget {}",
+            "reader.ts": ['import { Widget } from "#widgets/widget";', "export const imported = Widget.name;"].join("\n"),
+        });
+        const readerPath = joinPath(projectPath, "reader.ts");
+
+        expect(() => new ClassNameReadScanner(project.tsconfigPath).scan(project.filePaths))
+            .toThrow(`The scan cannot judge '${readerPath}': its import '#widgets/widget' does not resolve`);
+    });
+
+    test("accepts an import of a file that has no import or export of its own", async () => {
+        const project = await writeProject({
+            "side-effect.ts": "const sideEffectMarker = 1; void sideEffectMarker;",
+            "reader.ts": ['import "./side-effect";', "export class Widget {}", "export const own = Widget.name;"].join("\n"),
+        });
+
+        const reads = new ClassNameReadScanner(project.tsconfigPath).scan([joinPath(projectPath, "reader.ts")]);
+
+        expect(reads.map((read) => [read.line, read.expression])).toEqual([[3, "Widget.name"]]);
     });
 
     test("fails naming a file the program does not hold, rather than scanning nothing", async () => {

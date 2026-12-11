@@ -13,6 +13,12 @@ import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
  *
  * Every case spawns the composed app as a real OS process, since the test
  * runner takes uncaught failures in its own process for itself.
+ *
+ * The `package.json` is committed as `app-root-package.json` and composed
+ * in under its real name. A file named `package.json` among the committed
+ * overrides would make them a package of their own, and the files beside
+ * it would no longer resolve the imports the framework's `package.json`
+ * declares for the framework's own files.
  */
 export class UncaughtFailuresAppFixture
 {
@@ -40,8 +46,8 @@ export class UncaughtFailuresAppFixture
             "env.schema.ts": { copyFrom: overridePath("env.schema.ts") },
             "config/app.ts": { copyFrom: overridePath("app-uncaught-failure-settings.ts") },
             "config/logging.ts": { copyFrom: overridePath("logging-console-and-file.ts") },
+            "package.json": { copyFrom: overridePath("app-root-package.json") },
             ...FeatureFixtureComposer.overridesAtTheirPaths("uncaught-failures-app", [
-                "package.json",
                 "bootstrap/App.ts",
                 "modules/CrashProbe/CrashProbeModule.ts",
                 "modules/CrashProbe/Infrastructure/Logging/HandedLaterFileTransport.ts",

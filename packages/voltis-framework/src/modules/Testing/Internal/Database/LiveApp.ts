@@ -22,6 +22,14 @@ import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures
 export type LiveAppBase = {
     readonly fixturesRootPath: string;
     readonly fixtureName: string;
+
+    /**
+     * Files every composition of the base adds, ahead of the generated
+     * database config and a case's own overrides: a file the app needs
+     * at its root that the committed tree cannot hold, such as its
+     * `package.json`.
+     */
+    readonly filesEveryCompositionAdds?: FixtureOverrides;
 };
 
 /**
@@ -87,9 +95,10 @@ export class LiveApp
     }
 
     /**
-     * Composes `base` as `compose()` composes `live-app`: its
-     * `config/database.ts` generated from `databaseConfig`, or kept for
-     * `null`, then the scenario's own overrides.
+     * Composes `base` as `compose()` composes `live-app`: the files the
+     * base says every composition adds, its `config/database.ts`
+     * generated from `databaseConfig`, or kept for `null`, then the
+     * scenario's own overrides.
      */
     public static composeFrom(
         base: LiveAppBase,
@@ -98,6 +107,7 @@ export class LiveApp
     ): Promise<string>
     {
         return LiveApp.composerFor(base).compose(base.fixtureName, {
+            ...base.filesEveryCompositionAdds,
             ...(databaseConfig === null
                 ? {}
                 : { "config/database.ts": { inlineSource: LiveApp.databaseConfigSource(base, databaseConfig) } }),

@@ -79,9 +79,26 @@ export class QueueLiveApp
 {
     public static readonly displayName: string = "QueueLiveApp";
 
+    private static readonly FIXTURES_ROOT_PATH: string = fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url));
+
+    /**
+     * The fixture, and the `package.json` every composition of it adds.
+     * An app root holds a `package.json`, which the `queue:start` and
+     * `server:*` commands look for, but the committed tree cannot: a
+     * `package.json` there would make the fixture a package of its own,
+     * and a file loaded from the tree where it sits would no longer
+     * resolve the imports the framework's `package.json` declares for
+     * the framework's own files. So it is committed as
+     * `overrides/app-root-package.json` and composed in.
+     */
     public static readonly BASE: LiveAppBase = {
-        fixturesRootPath: fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url)),
+        fixturesRootPath: QueueLiveApp.FIXTURES_ROOT_PATH,
         fixtureName: "queue-live-app",
+        filesEveryCompositionAdds: {
+            "package.json": {
+                copyFrom: joinPath(QueueLiveApp.FIXTURES_ROOT_PATH, "queue-live-app", "overrides", "app-root-package.json"),
+            },
+        },
     };
 
     /** The database connection `compose()` makes the default, which the fixture's `database` queue connection writes through. */
