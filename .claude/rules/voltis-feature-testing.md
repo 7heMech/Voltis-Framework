@@ -111,7 +111,9 @@ The escape hatch is for when boot becomes genuinely expensive — e.g. once a re
 
 ### Alias resolution in composed roots
 
-A composed app lives outside the package, where the package tsconfig's `@voltis/*` mapping cannot reach. The composer therefore writes a generated `tsconfig.json` into each composed root mapping `@voltis/*` to the framework's absolute `src/` path — Bun resolves `paths` from the imported file's nearest tsconfig, so the alias works natively for in-process boots and spawned subprocesses alike, and file contents are **never edited** (`@voltis/` inside a comment or string literal survives byte-for-byte; the harness unit tests pin this). Corollaries: composition bases must not carry their own `tsconfig.json`, and no override may target it.
+The framework's files import each other through `#voltis/*`, which the framework's `package.json` declares for its own files. A composed app lives outside the package, so those imports do not resolve from its files. The composer therefore writes a generated `tsconfig.json` into each composed root mapping `#voltis/*` to the framework's absolute `src/` path — Bun resolves `paths` from the imported file's nearest tsconfig, so the alias works natively for in-process boots and spawned subprocesses alike, and file contents are **never edited** (`#voltis/` inside a comment or string literal survives byte-for-byte; the harness unit tests pin this). Corollaries: composition bases must not carry their own `tsconfig.json`, and no override may target it.
+
+**A committed fixture tree holds no file named `package.json`.** A file resolves `#voltis/*` through the nearest `package.json` above it, so one inside a fixture tree would stop the fixture's files, loaded where they sit, from resolving the framework's imports. A fixture that must be an app root, as the `server:*` commands and `dev` require, commits the file as `overrides/app-root-package.json` and composes it in as `package.json` (`DetachedServerAppFixture`, `UncaughtFailuresAppFixture`). `Testing/tests/Unit/FixtureTreesHoldNoPackageJson.test.ts` enforces it over both tiers.
 
 ### Adding a new required config file
 

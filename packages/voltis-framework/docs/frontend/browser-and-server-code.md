@@ -35,7 +35,7 @@ Each sits beside the class it describes, so a change to one side is made next to
 **The build and the development server** refuse a value import of server code, through the `voltis()` Vite plugin, before anything of it reaches the browser. It refuses, from a file under a `resources/` folder, or from a server file such a file imports:
 
 - a `voltis` or `voltis/*` path other than `voltis/client`;
-- a `@voltis/*` path, the framework's own source;
+- a `#voltis/*` path, the framework's own source;
 - `bun`, a `bun:` module, or a `node:` module, which no browser has;
 - a file only the server reads: the app's configuration (`config/`, and a module's own `config/`), its environment (`env.schema.ts`, `.env` and every `.env.*`), and the files that start it (`bootstrap/` and `main.ts`). Each can hold secrets or read them, so none may become part of the browser's code.
 
@@ -70,6 +70,14 @@ A new app has three tsconfig files:
 | `tsconfig.json` | The compiler options and the `@` aliases, which Bun reads when it runs the app. It checks no files itself: it names the two below, so an editor gives each file the settings of the one that holds it |
 | `tsconfig.server.json` | The server's code: everything but the `resources/` folders, `vite.config.ts`, `public/`, `storage/` and `dist/` |
 | `tsconfig.resources.json` | The browser's code: the `resources/` folders and `vite.config.ts`, with the browser's own types (the DOM, Vite's) and the paths that refuse server code |
+
+Check the server's code with:
+
+```bash
+bun run typecheck:server
+```
+
+which runs `tsc` over `tsconfig.server.json`. A bare `bunx tsc` at the app's root checks nothing, since `tsconfig.json` holds no files.
 
 Check the browser's code with:
 

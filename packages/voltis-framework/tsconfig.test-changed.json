@@ -1,0 +1,20 @@
+/**
+ * The tsconfig `bun run test:changed` runs with. Nothing else uses it.
+ *
+ * `bun test --changed` finds the tests a changed file affects by
+ * following imports. It follows a tsconfig path, but not the `#voltis/*`
+ * name the framework's package.json declares under `imports`, so this
+ * file maps that name for the one script. Every other run resolves it
+ * through package.json, as an installed application does.
+ *
+ * TODO (VOLT-1094): remove this file, and the flag in the script, once
+ * `bun test --changed` follows package.json imports.
+ */
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "#voltis/*": ["./src/*"]
+    }
+  }
+}

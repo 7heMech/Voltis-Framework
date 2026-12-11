@@ -4,7 +4,7 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
 
 /**
  * Drift guard over the real shipped template: what a new app's `public/`
- * holds, and the two scripts the docs tell its developer to run.
+ * holds, and the scripts the docs tell its developer to run.
  *
  * Everything in `public/` is served to anyone who asks for it by name,
  * so the template ships only the files a site serves, and nothing that
@@ -12,9 +12,11 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
  * is pinned whole: a file added there is a file every new app serves,
  * and the guard makes that a decision.
  *
- * `bun run dev` and `bun run typecheck:resources` are named by the docs
- * and run by this repository's gates against the example app, so both
- * apps' `package.json` files carry them, with the same commands.
+ * `bun run dev`, `bun run typecheck:server` and
+ * `bun run typecheck:resources` are named by the docs and run by this
+ * repository's gates against the example app, so both apps'
+ * `package.json` files carry them, with the same commands, and both
+ * declare `typescript`, which `typecheck:server` runs.
  */
 
 const REPOSITORY_ROOT = resolvePath(new URL("../../../../../../../", import.meta.url).pathname);
@@ -44,6 +46,14 @@ function scriptsOf(applicationPath: string): Readonly<Record<string, string>>
     return packageJson.scripts ?? {};
 }
 
+/** The development dependencies of a shipped application's `package.json`. */
+function devDependenciesOf(applicationPath: string): Readonly<Record<string, string>>
+{
+    const packageJson = JSON.parse(readFileSync(joinPath(REPOSITORY_ROOT, applicationPath, "package.json"), "utf-8")) as { readonly devDependencies?: Readonly<Record<string, string>> };
+
+    return packageJson.devDependencies ?? {};
+}
+
 describe("the shipped template's files", () =>
 {
     test("its public/ holds the favicon and nothing else: no README, no dotfile, no source file", () =>
@@ -54,11 +64,19 @@ describe("the shipped template's files", () =>
         expect(publicFiles.filter((path) => /readme/iu.test(path) || path.split("/").some((segment) => segment.startsWith(".")))).toEqual([]);
     });
 
-    test.each(SHIPPED_APPLICATIONS)("%s's package.json runs bun voltis dev as dev, and the front end's type-check as typecheck:resources", (applicationPath) =>
+    test.each(SHIPPED_APPLICATIONS)("%s's package.json runs bun voltis dev as dev, the server's type-check as typecheck:server and the front end's as typecheck:resources", (applicationPath) =>
     {
         const scripts = scriptsOf(applicationPath);
 
         expect(scripts["dev"]).toBe("bun voltis dev");
+        expect(scripts["typecheck:server"]).toBe("tsc --noEmit -p tsconfig.server.json");
         expect(scripts["typecheck:resources"]).toBe("bun --bun vue-tsc --noEmit -p tsconfig.resources.json");
+    });
+
+    test.each(SHIPPED_APPLICATIONS)("%s declares typescript itself, so its typecheck:server script runs the app's own tsc", (applicationPath) =>
+    {
+        // A script finds only the commands of the packages its own package.json
+        // declares, so tsc must be one of the app's dependencies, not only the framework's.
+        expect(Object.keys(devDependenciesOf(applicationPath))).toContain("typescript");
     });
 });

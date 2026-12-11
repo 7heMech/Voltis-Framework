@@ -112,10 +112,10 @@ Queue module sits after Database, so the queue closes first, while a job still
 running can still query.
 
 ```ts
-import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { config } from "@voltis/modules/Config/Helpers/config";
+import type { FactoryResolutionContext } from "#voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
 
 class WidgetRegistry
 {
@@ -157,7 +157,7 @@ export class WidgetFrameworkModule extends FrameworkModule
 
 A framework module can ship background work of its own, which an app runs with no wiring of its own. The framework ships these: the Queue module's `PruneFinishedJobsJob`, which removes rows from the finished jobs table once they pass their retention; the Session module's `PruneExpiredSessionsJob`, which deletes expired sessions; the Mail module's `DeliverQueuedMailOnceJob` and `DeliverQueuedMailJob`, which send a mail queued with `queue()`, and `PruneMailHistoryJob`, which removes rows from the mail history once they pass its retention; and the Auth module's `SendAuthMailJob`, which sends a queued auth email, and `PruneAuthTokensJob`, which deletes the reset links, magic links and verification codes that have expired, and the changes of email address that waited too long to be confirmed.
 
-- **The class** extends the `Job` base (`@voltis/modules/Application/Job`), declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: the container injects a method's parameters from scanned metadata, and the framework's classes are not scanned.
+- **The class** extends the `Job` base (`#voltis/modules/Application/Job`), declares a `displayName`, and takes its dependencies through its constructor. Its `handle()` takes no parameters: the container injects a method's parameters from scanned metadata, and the framework's classes are not scanned.
 - **Registration is two calls**, each naming the class with a string literal: a transient framework factory on the container, then the class on the `FrameworkJobRegistry`, which finds a framework job again by that name. The registry refuses a class with no transient framework factory, a name or a class registered twice, and a class that is not a job. The Queue module's own registration:
 
   ```ts

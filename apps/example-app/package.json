@@ -10,6 +10,7 @@
         "start": "bun main.ts",
         "build": "bun voltis build --minify",
         "start:prod": "bun dist/main.compiled.js",
+        "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
         "typecheck:resources": "bun --bun vue-tsc --noEmit -p tsconfig.resources.json",
         "test:e2e:build": "bun scripts/e2e-build-smoke-test.ts"
     },
@@ -19,6 +20,7 @@
     "devDependencies": {
         "@types/bun": "1.4.5",
         "@vitejs/plugin-vue": "6.0.11",
+        "typescript": "6.0.3",
         "vite": "8.3.8",
         "vue": "3.5.45",
         "vue-router": "5.5.1",

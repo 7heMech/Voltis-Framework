@@ -92,7 +92,7 @@ The fork that matters most: **a fixed input you read → static fixture; filesys
 
 ### Composed fixtures (module tier)
 
-`FixtureComposer` (`src/modules/Testing/Internal/Fixtures/`) copies a committed base fixture into a fresh temp root, writes a generated `tsconfig.json` so `@voltis/*` resolves there natively, and applies per-file overrides — so a boot-scenario variant commits only the files it changes instead of a whole duplicated app. It is the same mechanism the feature tier binds as `FeatureFixtureComposer`; the full compose-vs-commit decision, override conventions, and the **identity-coupling rule** (a fixture whose classes the test itself imports must STAY committed — composition would fork the class into a second module instance) live in [Feature testing](./voltis-feature-testing.md) and apply unchanged at this tier.
+`FixtureComposer` (`src/modules/Testing/Internal/Fixtures/`) copies a committed base fixture into a fresh temp root, writes a generated `tsconfig.json` so `#voltis/*` resolves there natively, and applies per-file overrides — so a boot-scenario variant commits only the files it changes instead of a whole duplicated app. It is the same mechanism the feature tier binds as `FeatureFixtureComposer`; the full compose-vs-commit decision, override conventions, and the **identity-coupling rule** (a fixture whose classes the test itself imports must STAY committed — composition would fork the class into a second module instance) live in [Feature testing](./voltis-feature-testing.md) and apply unchanged at this tier.
 
 A module-local suite that adopts it binds its own instance for composing and owns its cleanup through the static registry:
 
@@ -148,6 +148,7 @@ The input must be content that is clearer authored as real, browsable, version-c
 
 - **Scenario folders use kebab-case descriptive names** that say what the scenario is: `single-namespace`, `multi-namespace`, `invalid-env`, `no-config-directory`, `application-boot-runtime`, `application-boot-app-missing-port`.
 - **A fixture that mocks a userland app mirrors real userland naming exactly** — because that is what the scanner / loader expects to find. Inside such a fixture: lowercase `config/`, `modules/`, `shared/`, `storage/`; PascalCase module directories (`Hello`, `Billing`, `Cycle`); lowercase config files (`app.ts`, `cors.ts`, `env.schema.ts`). The fixture should be indistinguishable from a real Voltis app of the same shape.
+- **A fixture tree holds no file named `package.json`.** A fixture's files import the framework through `#voltis/*`, which resolves through the nearest `package.json` above the file, so one inside the tree would break those imports for a file loaded where it sits. A fixture that must be an app root commits the file as `overrides/app-root-package.json` and composes it in under its real name, as `QueueLiveApp.BASE` does. `Testing/tests/Unit/FixtureTreesHoldNoPackageJson.test.ts` enforces it.
 
 ### Referencing static fixtures from tests
 
@@ -303,7 +304,7 @@ Do not build a custom test runner or console abstraction.
 
 The suite has over 30,000 cases, and feedback while working has to stay quick. Every tier is valued equally; they differ in cost, so each is run when its answer is needed:
 
-- **While working, the quick tiers, sized to the change.** `bun run test:changed` runs only the module-local files a change reaches through its imports, and `bun run test:<module>` runs one module where the root `package.json` has a script for it, such as `test:http`, `test:database` or `test:auth`; a module with none runs with `bun test --parallel src/modules/<Module>/tests` from `packages/voltis-framework`. Most runs are these. These scripts, `test:changed`, `test:all:serial` and `test:live` among them, are the repository root's.
+- **While working, the quick tiers, sized to the change.** `bun run test:changed` runs only the module-local files a change reaches through its imports (with a tsconfig of its own, `tsconfig.test-changed.json`, since `bun test --changed` follows a tsconfig path and not the `#voltis/*` entry in the framework's `package.json`), and `bun run test:<module>` runs one module where the root `package.json` has a script for it, such as `test:http`, `test:database` or `test:auth`; a module with none runs with `bun test --parallel src/modules/<Module>/tests` from `packages/voltis-framework`. Most runs are these. These scripts, `test:changed`, `test:all:serial` and `test:live` among them, are the repository root's.
 - **At the end of a task, the quick tiers in full** (`bun run test:all`, `bun run test:feature:all`), with the type-check, and the live tier of each module whose code the task changed.
 - **At the end of a checkpoint, every tier,** the slow variants and the live tiers included (`bun run test:live` runs all of them at once).
 - **`bun run test:full` is not a default, and its name is not a reason to run it.** Never reach for it because "full" sounds thorough, or to avoid working out which tiers a change needs. The sizing above is the rule, and it still applies every time: while working, run the tiers the change reaches; at the end of an ordinary task, run the quick tiers in full and the live tier of each module the task changed. Run `test:full` only when it has been worked out that every tier, every slow case and every live tier really must run, such as at the end of a checkpoint or as the last run before a merge, or when the user asks for it. It is one tool in the kit, kept so the whole gate is one command when the whole gate is wanted, and it takes several minutes.
@@ -331,7 +332,7 @@ The mechanism, declared at the top of the file with the other helpers (`slowTest
 
 ```ts
 import { test } from "bun:test";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 

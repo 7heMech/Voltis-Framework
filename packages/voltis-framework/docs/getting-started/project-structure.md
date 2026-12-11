@@ -43,7 +43,7 @@ my-app/
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
 | `public/` | The one folder whose files a browser can request: a file there is served at its path under the folder, so `public/favicon.ico` is `/favicon.ico`. A front-end build is written to `public/build/`, which the template's `.gitignore` ignores. |
-| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. |
+| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. The server's code is checked with `bun run typecheck:server`, which runs `tsc --noEmit -p tsconfig.server.json`; a bare `bunx tsc` at the app's root checks nothing. |
 | `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
 | `package.json` | The app's dependencies and scripts. It also names the Bun the app runs on: the supported range in `engines.bun`, and `@types/bun` pinned to the version Voltis is tested on ([The Bun version](./running-your-app.md#the-bun-version)). |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
@@ -315,7 +315,7 @@ An app's code imports through these paths: `voltis/*` from the installed `voltis
 | `@bootstrap/*` | `bootstrap/*` | the bootstrap files |
 | `@app/*` | the app's root | anything else at the root |
 
-A relative path is used only between files in one directory (`./PlaceOrderAction`). The `@voltis/*` alias is the framework's own, for its internal code; an app never uses it.
+A relative path is used only between files in one directory (`./PlaceOrderAction`). `#voltis/*` is the framework's own, for its internal files; an app cannot import through it.
 
 ---
 

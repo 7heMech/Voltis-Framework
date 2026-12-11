@@ -62,6 +62,7 @@ bun voltis db:migrate
 | `bun run dev` | The server and the front end, for development |
 | `bun run build` | A production build: the front end into `public/build/`, and the server into `dist/` |
 | `bun run start:prod` | The production build |
+| `bun run typecheck:server` | Checks the server's types, which running the app does not |
 | `bun run typecheck:resources` | Checks the front end's types, which a build does not |
 
 ## Where to read next

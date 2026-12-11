@@ -245,7 +245,7 @@ Anything a route group registers is pushed into the router's route definitions, 
 
 ### Module boundary scans are comment-blind text scans
 
-`Console/tests/Unit/ConsoleModuleBoundary.test.ts` fails on the text `@voltis/modules/Http` anywhere in Console source, and `Pagination/tests/Unit/PaginationModuleBoundary.test.ts` fails on `@voltis/modules/Pagination/` anywhere in Http source — value imports, `import type` lines and docblocks alike. Check: a type an Http or Console file needs from the banned module is reached structurally or through a module both may import (Container), and comments name the concept, not the path. Why it bites: a type-only import or a path in a docblock trips the scan, and the fix is a placement decision, not an edit.
+`Console/tests/Unit/ConsoleModuleBoundary.test.ts` fails on the text `#voltis/modules/Http` anywhere in Console source, and `Pagination/tests/Unit/PaginationModuleBoundary.test.ts` fails on `#voltis/modules/Pagination/` anywhere in Http source — value imports, `import type` lines and docblocks alike. Check: a type an Http or Console file needs from the banned module is reached structurally or through a module both may import (Container), and comments name the concept, not the path. Why it bites: a type-only import or a path in a docblock trips the scan, and the fix is a placement decision, not an edit.
 
 ### A table declaration's names are derived in one place, for its writer and its importers
 
@@ -269,7 +269,7 @@ A `RequestValidation` builds its `schema()` once per instance with no access to 
 
 ### `DomainPurityBoundary`'s non-vacuity check names a file through `DomainEvent`
 
-`Domain/tests/Unit/DomainPurityBoundary.test.ts` lists the specifiers Domain may import AND asserts, to prove its scan sees outside imports, that the list includes `@voltis/modules/DateTime/Clock` — imported only by `DomainEvent.ts`. Check: a change to what `DomainEvent` imports retargets that assertion in the same change, and admitting a new specifier pins what that file itself imports. Why it bites: moving `DomainEvent`'s clock read elsewhere turns the non-vacuity check red although Domain stayed pure.
+`Domain/tests/Unit/DomainPurityBoundary.test.ts` lists the specifiers Domain may import AND asserts, to prove its scan sees outside imports, that the list includes `#voltis/modules/DateTime/Clock` — imported only by `DomainEvent.ts`. Check: a change to what `DomainEvent` imports retargets that assertion in the same change, and admitting a new specifier pins what that file itself imports. Why it bites: moving `DomainEvent`'s clock read elsewhere turns the non-vacuity check red although Domain stayed pure.
 
 ### The lists of the bases that carry the commit methods
 

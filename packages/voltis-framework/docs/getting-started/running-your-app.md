@@ -35,6 +35,12 @@ bun run dev
 Bun runs TypeScript without checking its types, and so does Vite's build. Check them yourself, as an editor does as you write:
 
 ```bash
+bun run typecheck:server
+```
+
+checks the server's code, and
+
+```bash
 bun run typecheck:resources
 ```
 

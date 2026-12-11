@@ -13,7 +13,7 @@
         "test:all": "cd packages/voltis-framework && bun test --parallel ./src/modules",
         "test:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test --parallel ./src/modules",
         "test:all:serial": "cd packages/voltis-framework && bun test ./src/modules",
-        "test:changed": "cd packages/voltis-framework && bun test --parallel --changed ./src/modules",
+        "test:changed": "cd packages/voltis-framework && bun test --parallel --changed --tsconfig-override tsconfig.test-changed.json ./src/modules",
         "test:coverage": "cd packages/voltis-framework && bun test --coverage ./src/modules",
         "test:http": "cd packages/voltis-framework && bun test --parallel ./src/modules/Http/tests",
         "test:http:only": "cd packages/voltis-framework && FILES=$(find ./src/modules/Http/tests/Unit ./src/modules/Http/tests/Integration -maxdepth 1 -name '*.test.ts' 2>/dev/null); if [ -n \"$FILES\" ]; then bun test $FILES; else echo 'No top-level Http module tests are defined yet.'; fi",
