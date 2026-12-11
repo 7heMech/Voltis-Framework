@@ -1,5 +1,17 @@
 {
     "compilerOptions": {
+        /**
+         * Bun reads this file when it runs the app, and compiles the
+         * framework's files by it too. Keep "target", "module" and
+         * "moduleResolution" as they are, and never set
+         * "useDefineForClassFields" to false: it changes how the
+         * framework's classes are compiled.
+         *
+         * The type-checking settings ("strict" and the like) are the
+         * app's to change. An installed framework gives its types as
+         * declaration files, so a stricter setting reports no error
+         * inside it.
+         */
         "lib": ["ESNext"],
         "target": "esnext",
         "module": "esnext",

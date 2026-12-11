@@ -7,7 +7,10 @@ import { SystemKernel } from "#voltis/modules/System/SystemKernel";
 And we should not do internal framework imports like:
 import { HttpKernel } from "../Http/HttpKernel";
 
-The one exception is the `Client` module (`voltis/client`), which runs in a browser. An application's bundler and its front-end type-check read that module's source directly, and the framework's `#voltis/*` imports lead to server code, so every import inside `src/modules/Client` is relative, and none reaches outside that folder. Nothing else imports relatively.
+Two places import relatively, and nothing else does:
+
+- **The `Client` module** (`voltis/client`), which runs in a browser. An application's bundler reads that module's source directly, and the framework's `#voltis/*` imports lead to server code, so every import inside `src/modules/Client` is relative, and none reaches outside that folder.
+- **The release tooling** in `packages/voltis-framework/release/`, which builds the published package and is not part of it. `#voltis/*` names the framework's source under `src/`, which that folder is not, so its files import each other relatively. They may still import a file of the framework through `#voltis/*`.
 
 `#voltis/*` resolves only from the framework's own files, wherever the package is installed and with nothing in an app's tsconfig. An app's code cannot import through it.
 

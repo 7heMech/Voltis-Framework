@@ -40,7 +40,7 @@ A runtime dependency of the framework (`dependencies` in `packages/voltis-framew
 | An exact version (`1.2.3`) | A package the framework leans on: it parses outside input, talks to an outside system, does cryptography, or has behaviour the code and tests pin | `pg`, `pg-cursor`, `fast-xml-parser`, `fast-xml-validator`, `fast-xml-builder`, `@noble/ciphers`, `@noble/hashes`, `nodemailer`, `sanitize-html`, `luxon`, `bowser`, `typescript` |
 | Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-spinners`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
 
-- **A type package for one of those dependencies is a runtime dependency too, and exact** (`@types/pg`, `@types/pg-cursor`, `@types/luxon`, `@types/sanitize-html`, `@types/cli-progress`, `@types/figlet`). The package ships its TypeScript source, so an application's type-check reads the framework's files and needs the types of what they import. `System/tests/Unit/FrameworkTypePackages.test.ts` fails when one is left among the development dependencies.
+- **A type package for one of those dependencies is a runtime dependency too, and exact** (`@types/pg`, `@types/pg-cursor`, `@types/luxon`, `@types/sanitize-html`, `@types/cli-progress`, `@types/figlet`). An application's type-check reads the framework's declaration files, and those name types from the framework's dependencies, so the type packages are installed with it. `System/tests/Unit/FrameworkTypePackages.test.ts` fails when one is left among the development dependencies.
 - When it is unclear which kind a dependency is, it is exact. A cosmetic package may be exact too.
 - Never declare a runtime dependency with `^`, `*`, `latest` or any wider range.
 
@@ -60,9 +60,19 @@ The other kinds of dependency:
 - **Run every tier after an update,** on macOS and Linux.
 - **When a dependency the framework leans on moves, check again what its adapter relies on.** `PgClientAdapter` records the facts about `pg` it builds on, and wraps an internal method of `pg-cursor`.
 
+## The published package
+
+- **The repository holds source only.** The package ships its `.ts` source, which Bun runs, and declaration files (`.d.ts`), which an application's type-check reads. The declarations are generated when the package is built, and never committed.
+- **`bun run build:package` builds the file that is published** (`release/PackageBuilder`). It packs what the `files` list names, builds the declarations from those files alone, writes the published `package.json`, and packs the result into `packages/voltis-framework/dist/`.
+- **The committed `package.json` names one source file for each entry point, and no `types` entry.** `release/ReleaseManifest` adds the `types` entries to the published one. Committed, they would send the repository's own type-checks to a declarations folder left behind.
+- **`bun run typecheck:declarations`** type-checks the framework's tests against the declarations (*Type checking* in the code-quality rules).
+- **A release publishes the built file, never the folder.** The `prepublishOnly` script refuses a publish from the folder. Publishing is the maintainer's to do.
+- **`release/` is tooling.** It is not in the `files` list, so it never ships. Its tests are in `release/tests/`.
+- **User-facing docs do not describe any of this.** How the framework is built and released is for contributors: these rules, and the tickets.
+
 ## TypeScript
 
-`tsc` is the type-checker, and the `typescript` package stays on TypeScript 6:
+`tsc` is the type-checker and builds the declarations, and the `typescript` package stays on TypeScript 6:
 
 - The container's scan and `Console/Manifest/StaticSignatureExtractor.ts` use TypeScript's JavaScript API, which TypeScript 7 does not have yet.
 - The front end's type-check is `vue-tsc`, which runs on TypeScript 6.

@@ -10,6 +10,8 @@ It is written to:
 
 It is not internal implementation documentation. Documentation should be written as if it will eventually be published publicly.
 
+It never describes how the framework itself is built, packaged or released. That is for contributors, and lives in these rules and the tickets. A page may say what an installed framework gives an application, such as declaration files for its type-check.
+
 ## Documentation location
 
 - All Voltis documentation lives in `packages/voltis-framework/docs`

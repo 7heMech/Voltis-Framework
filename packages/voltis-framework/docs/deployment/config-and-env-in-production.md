@@ -73,6 +73,9 @@ WORKDIR /app
 # Copy source tree (config, env.schema.ts, main.ts, modules, etc.)
 COPY . .
 
+# Install the dependencies: the build needs the development ones too
+RUN bun install
+
 # Build — embeds /app as applicationBasePath
 RUN bun voltis build --minify
 
@@ -81,6 +84,16 @@ CMD ["bun", "dist/main.compiled.js"]
 ```
 
 The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them.
+
+### What your config files import
+
+A config file is TypeScript the bundle loads from disk, so its imports are resolved on the server, not from the bundle:
+
+- **The framework** (`voltis/config` and the like) is found in `node_modules/`, so the app's dependencies are installed there: `bun install --production`.
+- **An `@` alias** is mapped by `tsconfig.json`, so that file is there too.
+- **A file of the app** a config file imports is there as well. The starter kit's `config/auth.ts` imports its page paths from `modules/Users/`.
+
+A server missing one of these stops as it boots, naming the import it could not find. [Production builds](./production-builds.md#what-the-server-needs-beside-the-bundle) lists everything a bundle needs beside it.
 
 ---
 
@@ -166,6 +179,7 @@ An app that signs users in also works through [Authentication — Going to produ
 - [ ] **For a bundle, `public/` is deployed beside `dist/`, from the same `voltis build`.** The bundle does not hold it: the server serves its files from disk, and reads the front end's manifest from `public/build/` as it starts, so a manifest that cannot be read stops the server. See [Static files](../core-concepts/http/static-files.md) and [Assets and Vite](../frontend/assets-and-vite.md#deploying).
 - [ ] **For a bundle:** `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
 - [ ] **For a bundle:** `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
+- [ ] **For a bundle:** what the config files import is on the server: `node_modules/` (installed with `bun install --production`), `tsconfig.json`, and each app file a config file imports. See [What your config files import](#what-your-config-files-import).
 - [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
 - [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).

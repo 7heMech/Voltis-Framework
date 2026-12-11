@@ -5,16 +5,16 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 /**
- * The type packages an application needs come with the framework. The
- * package ships its TypeScript source, so an application's type-check
- * reads the framework's files and follows their imports of the
- * framework's dependencies. A dependency whose types come from an
- * `@types` package is typed in an application only when that package is
- * installed with the framework, which a development dependency is not:
- * left there, a new application's server type-check fails inside
- * `node_modules`. This file asks the compiler where each runtime
- * dependency's types come from, and holds every `@types` package it
- * names among the runtime dependencies, at an exact version.
+ * The type packages an application needs come with the framework. An
+ * application's type-check reads the framework's declaration files,
+ * and those name types from the framework's dependencies. A dependency
+ * whose types come from an `@types` package is typed in an application
+ * only when that package is installed with the framework, which a
+ * development dependency is not: left there, a type the framework
+ * names would be missing in a new application. This file asks the
+ * compiler where each runtime dependency's types come from, and holds
+ * every `@types` package it names among the runtime dependencies, at an
+ * exact version.
  */
 
 type FrameworkManifest = {

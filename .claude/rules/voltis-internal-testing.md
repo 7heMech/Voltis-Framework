@@ -14,6 +14,8 @@ Voltis internal tests are used to verify framework behaviour during development.
 
 Tests must live inside their respective modules.
 
+The one exception is the release tooling, which is not a module: the tests of `packages/voltis-framework/release/` are in `release/tests/`, as plain `*.test.ts` files. The scripts that run the module-local suites (`test:all`, `test:all:slow`, `test:all:serial`) run them too.
+
 Structure:
 
 src/modules/Http/tests/
@@ -298,14 +300,14 @@ The framework should support:
 
 Do not build a custom test runner or console abstraction.
 
-**The Bun test runner never type-checks the files it runs** — a fully green suite can still hide type errors in test files. Finishing any change that touches TypeScript therefore includes a clean `bun run typecheck` (`tsc --noEmit`), not just a passing suite — see *Type checking* in the code-quality rules for the command and the type-clean test conventions.
+**The Bun test runner never type-checks the files it runs** — a fully green suite can still hide type errors in test files. Finishing any change that touches TypeScript therefore includes a clean `bun run typecheck` (`tsc --noEmit`), not just a passing suite — see *Type checking* in the code-quality rules for the command and the type-clean test conventions. A change to a type an application can reach also includes a clean `bun run typecheck:declarations`, which checks the tests against the declaration files a release builds.
 
 ### When each tier is run
 
 The suite has over 30,000 cases, and feedback while working has to stay quick. Every tier is valued equally; they differ in cost, so each is run when its answer is needed:
 
 - **While working, the quick tiers, sized to the change.** `bun run test:changed` runs only the module-local files a change reaches through its imports (with a tsconfig of its own, `tsconfig.test-changed.json`, since `bun test --changed` follows a tsconfig path and not the `#voltis/*` entry in the framework's `package.json`), and `bun run test:<module>` runs one module where the root `package.json` has a script for it, such as `test:http`, `test:database` or `test:auth`; a module with none runs with `bun test --parallel src/modules/<Module>/tests` from `packages/voltis-framework`. Most runs are these. These scripts, `test:changed`, `test:all:serial` and `test:live` among them, are the repository root's.
-- **At the end of a task, the quick tiers in full** (`bun run test:all`, `bun run test:feature:all`), with the type-check, and the live tier of each module whose code the task changed.
+- **At the end of a task, the quick tiers in full** (`bun run test:all`, `bun run test:feature:all`), with the type-check, `bun run typecheck:declarations` for a change to a type an application can reach, and the live tier of each module whose code the task changed.
 - **At the end of a checkpoint, every tier,** the slow variants and the live tiers included (`bun run test:live` runs all of them at once).
 - **`bun run test:full` is not a default, and its name is not a reason to run it.** Never reach for it because "full" sounds thorough, or to avoid working out which tiers a change needs. The sizing above is the rule, and it still applies every time: while working, run the tiers the change reaches; at the end of an ordinary task, run the quick tiers in full and the live tier of each module the task changed. Run `test:full` only when it has been worked out that every tier, every slow case and every live tier really must run, such as at the end of a checkpoint or as the last run before a merge, or when the user asks for it. It is one tool in the kit, kept so the whole gate is one command when the whole gate is wanted, and it takes several minutes.
 

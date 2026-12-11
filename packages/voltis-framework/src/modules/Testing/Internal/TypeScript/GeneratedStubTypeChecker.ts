@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import ts from "typescript";
+
 /**
  * The named outcome of one type-check run. `diagnostics` carries tsc's own
  * output verbatim so a failing suite shows the real compiler errors, not a
@@ -188,7 +190,7 @@ export class GeneratedStubTypeChecker
         const templateResourcesTsconfigPath = joinPath(
             frameworkRootPath, "..", "create-voltis", "template", "tsconfig.resources.json"
         );
-        const templateResourcesTsconfig = await Bun.file(templateResourcesTsconfigPath).json() as {
+        const templateResourcesTsconfig = this.readTsconfig(templateResourcesTsconfigPath) as {
             readonly compilerOptions: Record<string, unknown> & { readonly paths: Record<string, string[]> };
             readonly include: readonly string[];
         };
@@ -244,11 +246,27 @@ export class GeneratedStubTypeChecker
     private async readTemplateAliasPaths(frameworkRootPath: string): Promise<Record<string, string[]>>
     {
         const templateTsconfigPath = joinPath(frameworkRootPath, "..", "create-voltis", "template", "tsconfig.json");
-        const templateTsconfig = await Bun.file(templateTsconfigPath).json() as {
+        const templateTsconfig = this.readTsconfig(templateTsconfigPath) as {
             readonly compilerOptions: { readonly paths: Record<string, string[]> };
         };
 
         return templateTsconfig.compilerOptions.paths;
+    }
+
+    /**
+     * A tsconfig file's content. A tsconfig may hold comments, which a
+     * plain JSON read refuses, so it is read as the compiler reads it.
+     */
+    private readTsconfig(tsconfigPath: string): unknown
+    {
+        const readResult = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+
+        if (readResult.error !== undefined)
+        {
+            throw new Error(`${tsconfigPath} could not be read as a tsconfig.`);
+        }
+
+        return readResult.config as unknown;
     }
 
     private async runTypeScriptCompiler(projectPath: string): Promise<StubTypeCheckResult>

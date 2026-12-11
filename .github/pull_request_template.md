@@ -15,6 +15,7 @@
 ### Test commands
 
 - [ ] `bun run typecheck` — TypeScript check (`tsc --noEmit`) over framework source and tests; the test runner itself never checks types
+  - [ ] `bun run typecheck:declarations` — the tests, checked against the declaration files a release builds. Run it for a change to a type an application can reach
 - [ ] `bun run test:full` — every test tier below in one run, slow cases and live tiers included, apart from the build smoke test. Needs the dev container's database.
 - [ ] `bun run test:all` — full framework unit + integration suite
   - [ ] `bun run test:all:slow` — the slow-gated cases (`/run-ci` always runs the `:slow` variants)

@@ -46,6 +46,10 @@ bun run typecheck:resources
 
 checks the browser's code, `.vue` files included ([What browser code may import](../frontend/browser-and-server-code.md#the-type-checks)).
 
+Both checks read the framework's types from the declaration files the installed `voltis` package carries, and none of its source. So the type-checking settings in `tsconfig.json` are yours to change: a stricter one, such as `noUncheckedIndexedAccess` or `exactOptionalPropertyTypes`, reports errors in your own code and never inside the framework.
+
+The settings that say how code is compiled are different. Bun reads `tsconfig.json` when it runs the app, and it compiles the framework's files by it too. Keep `target`, `module` and `moduleResolution` as the app was made with them, and never set `useDefineForClassFields` to `false`: it changes how the framework's classes are compiled, and the framework is not tested that way.
+
 ### In a container, and on macOS
 
 `dev` runs on Ubuntu Linux and macOS, on the machine or in a container. In a container, the server listens on `APP_HOSTNAME=0.0.0.0`, both ports are published, and `server: { host: true }` is uncommented in `vite.config.ts`. `APP_URL` is the address the browser uses in each environment, so it differs between a container and a Mac; set it in the environment to switch:
@@ -84,8 +88,14 @@ The server needs, beside the bundle:
 dist/main.compiled.js    ← the server
 public/                  ← the files it serves, the front end's build in public/build/ among them
 config/                  ← every config file, which the bundle does not hold
-database/migrations/     ← the app's migrations, which db:migrate reads on the server
 env.schema.ts
+tsconfig.json            ← the app's @ aliases, which a config file may import through
+modules/                 ← the app files a config file imports: the starter kit's
+                           config/auth.ts imports its page paths from modules/Users/
+node_modules/            ← the framework, which the config files import from disk:
+                           bun install --production, on the server or in the image
+package.json             ← what that install reads
+database/migrations/     ← the app's migrations, which db:migrate reads on the server
 .env                     ← or the variables set by the environment
 storage/                 ← writable: logs and the running server's files
 ```
