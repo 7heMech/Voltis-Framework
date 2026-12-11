@@ -1,18 +1,18 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import { KeysetPageUrlBuilder } from "@voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { KeysetPageRequest } from "@voltis/modules/Pagination/Request/KeysetPageRequest";
-import { OffsetPageRequest } from "@voltis/modules/Pagination/Request/OffsetPageRequest";
-import type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
-import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { humaniseAttribute } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import { KeysetPageUrlBuilder } from "#voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { KeysetPageRequest } from "#voltis/modules/Pagination/Request/KeysetPageRequest";
+import { OffsetPageRequest } from "#voltis/modules/Pagination/Request/OffsetPageRequest";
+import type { KeysetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
+import type { OffsetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { humaniseAttribute } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /** The size a request gets when it names none, and the most it may name — both resolved from the call and the settings. */
 type SizeBounds = {

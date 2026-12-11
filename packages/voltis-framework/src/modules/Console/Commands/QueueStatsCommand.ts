@@ -1,17 +1,17 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { QueueHistoryCommand } from "@voltis/modules/Console/QueueControl/QueueHistoryCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
-import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
-import { UnservedWork } from "@voltis/modules/Queue/History/UnservedWork";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { MissedScheduledRun } from "@voltis/modules/Queue/Types/MissedScheduledRun";
-import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
-import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { QueueHistoryCommand } from "#voltis/modules/Console/QueueControl/QueueHistoryCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { DatabaseJobHistory } from "#voltis/modules/Queue/History/DatabaseJobHistory";
+import { FinishedJobPruning } from "#voltis/modules/Queue/History/FinishedJobPruning";
+import { UnservedWork } from "#voltis/modules/Queue/History/UnservedWork";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { MissedScheduledRun } from "#voltis/modules/Queue/Types/MissedScheduledRun";
+import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "#voltis/modules/Queue/Types/QueueStatsSnapshot";
+import type { ScheduledRunRecord } from "#voltis/modules/Queue/Types/ScheduledRunRecord";
 
 /**
  * Implements `voltis queue:stats`: what a database queue connection holds

@@ -1,26 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { MessageChannel } from "node:worker_threads";
 
-import type { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { LeaseRenewalUnconfirmedError } from "@voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import type { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LeaseRenewalUnconfirmedError } from "#voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "#voltis/modules/Queue/Types/JobSettlement";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import type { DeadlinePhase } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessLeaseThreads } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
-import { ManualLeaseThreadTimers } from "@voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
-import type { ManualTimer } from "@voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
-import { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { DeadlinePhase } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessLeaseThreads } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
+import { ManualLeaseThreadTimers } from "#voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
+import type { ManualTimer } from "#voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
+import { ScriptedLeaseRenewer } from "#voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * The lease thread's own side: a real `LeaseThread`, run in-process over

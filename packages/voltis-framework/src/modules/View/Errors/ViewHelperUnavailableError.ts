@@ -1,4 +1,4 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown when a view calls one of its helpers where the helper has

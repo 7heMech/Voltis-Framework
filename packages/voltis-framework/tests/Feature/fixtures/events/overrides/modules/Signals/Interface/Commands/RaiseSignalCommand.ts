@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Signals/Interface/Commands/RaiseSignalCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
-import { log } from "@voltis/modules/Logging/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
+import { log } from "#voltis/modules/Logging/main";
 import { SignalRaisedEvent } from "../../Application/Events/SignalRaisedEvent";
 import { SignalTrail } from "../../Application/Services/SignalTrail";
 

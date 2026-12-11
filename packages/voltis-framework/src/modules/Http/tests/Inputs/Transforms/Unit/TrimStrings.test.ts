@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+import { TrimStrings } from "#voltis/modules/Http/Inputs/Transforms/TrimStrings";
 
 /**
  * `TrimStrings.apply(input)` is the built-in input transform that trims leading and

@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
-import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueConfigInvalidError } from "#voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueConfigValidator } from "#voltis/modules/Queue/Internal/QueueConfigValidator";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { DeadlineTimer } from "#voltis/modules/Queue/Worker/DeadlineTimer";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `QueueConfigValidator` judges the whole `queue.*` tree at boot, so a

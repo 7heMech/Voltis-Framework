@@ -1,26 +1,26 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import type { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
-import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
-import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { EventStreamHeartbeat } from "#voltis/modules/Http/Streaming/EventStreamHeartbeat";
+import { EventStreamClosedError } from "#voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
+import { StreamClosedError } from "#voltis/modules/Http/Streaming/Errors/StreamClosedError";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { RequestLogFrame } from "#voltis/modules/Logging/Internal/RequestLogFrame";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 // Engine failure paths log via log().channel("HTTP") — a global logger must
 // exist even in tests that do not install the capturing one.

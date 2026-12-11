@@ -3,15 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
-import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
-import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
-import { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { PageAssetLinks } from "#voltis/modules/View/Assets/PageAssetLinks";
+import { AssetEntryNotFoundError } from "#voltis/modules/View/Errors/AssetEntryNotFoundError";
+import { AssetManifestInvalidError } from "#voltis/modules/View/Errors/AssetManifestInvalidError";
+import { AssetManifestMissingError } from "#voltis/modules/View/Errors/AssetManifestMissingError";
 
 /**
  * The tags `assets()` writes. Against a build they name the built files

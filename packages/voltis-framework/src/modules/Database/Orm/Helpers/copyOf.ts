@@ -1,4 +1,4 @@
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 
 /**
  * A copy of a row, or of anything read off one, that belongs to no

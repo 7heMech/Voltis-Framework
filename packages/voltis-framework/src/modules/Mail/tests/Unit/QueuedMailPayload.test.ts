@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
-import { QueuedMailPayload } from "@voltis/modules/Mail/Internal/QueuedMailPayload";
+import { QueuedMailPayloadError } from "#voltis/modules/Mail/Errors/QueuedMailPayloadError";
+import { QueuedMailPayload } from "#voltis/modules/Mail/Internal/QueuedMailPayload";
 
 /**
  * A queued mail read back from the queue's row. The row is outside the

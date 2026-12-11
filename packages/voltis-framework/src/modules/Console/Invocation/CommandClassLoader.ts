@@ -1,6 +1,6 @@
-import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { CommandManifestCommand } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * Turns a manifest entry into a real command class through the

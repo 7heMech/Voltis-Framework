@@ -8,7 +8,7 @@
 // development dependency.
 
 // The plugin, for the `plugins` list of a Vite config
-export { voltis } from "@voltis/modules/View/Vite/Helpers/voltis";
+export { voltis } from "#voltis/modules/View/Vite/Helpers/voltis";
 
 // What the plugin is given
-export type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
+export type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/Types/VoltisVitePluginOptions";

@@ -1,16 +1,16 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
 import { Duration } from "voltis/datetime";
-import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
+import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "#voltis/modules/Validation/FieldValidator";
 import {
     DateTimeAfterOrEqualRule,
     DateTimeAfterRule,
     DateTimeBeforeOrEqualRule,
     DateTimeBeforeRule,
     DateTimeBetweenRule,
-} from "@voltis/modules/Validation/Rules/DateTimeComparisonRules";
-import type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
-import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
+} from "#voltis/modules/Validation/Rules/DateTimeComparisonRules";
+import type { DateTimeBetweenOptions } from "#voltis/modules/Validation/Types/DateTimeBetweenOptions";
+import type { DateTimeComparand } from "#voltis/modules/Validation/Types/DateTimeComparand";
 
 export type DurationFieldOptions = {
     /**

@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { NoCreationSchemaError } from "@voltis/modules/Database/Errors/NoCreationSchemaError";
-import { SearchPathSchemaMissingError } from "@voltis/modules/Database/Errors/SearchPathSchemaMissingError";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
-import type { FakeCatalogueRelation } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
-import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { NoCreationSchemaError } from "#voltis/modules/Database/Errors/NoCreationSchemaError";
+import { SearchPathSchemaMissingError } from "#voltis/modules/Database/Errors/SearchPathSchemaMissingError";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeSearchPathCatalogue } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import type { FakeCatalogueRelation } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * How a framework module's table name is judged on the search path, and

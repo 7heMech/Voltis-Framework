@@ -1,5 +1,5 @@
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { HelloService } from "./Application/Services/HelloService";
 
 export class HelloModule extends Module

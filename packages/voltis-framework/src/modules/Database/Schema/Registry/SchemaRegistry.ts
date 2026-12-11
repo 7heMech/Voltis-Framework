@@ -1,13 +1,13 @@
-import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
-import type { EnumTypeIdentity } from "@voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
-import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { RegisteredEnum } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
-import type { RegisteredTable } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import { EnumColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { EnumSite } from "#voltis/modules/Database/Schema/Registry/Types/EnumSite";
+import type { EnumTypeIdentity } from "#voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
+import type { ExportSite } from "#voltis/modules/Database/Schema/Registry/Types/ExportSite";
+import type { RegisteredEnum } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
+import type { RegisteredTable } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 type RegisteredTableEntry = {
     readonly definition: TableDefinition;

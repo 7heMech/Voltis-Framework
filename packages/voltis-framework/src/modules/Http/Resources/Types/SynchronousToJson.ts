@@ -1,5 +1,5 @@
-import type { Resource } from "@voltis/modules/Http/Resources/Resource";
-import type { ResourceOutput } from "@voltis/modules/Http/Resources/Types/ResourceConstructor";
+import type { Resource } from "#voltis/modules/Http/Resources/Resource";
+import type { ResourceOutput } from "#voltis/modules/Http/Resources/Types/ResourceConstructor";
 
 /**
  * What a resource class must also be for `make()`, `collection()` and

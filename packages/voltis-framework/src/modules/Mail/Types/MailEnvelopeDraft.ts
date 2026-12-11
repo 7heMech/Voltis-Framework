@@ -1,4 +1,4 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
 
 /**
  * Who a send is addressed to, as the call named them: every address

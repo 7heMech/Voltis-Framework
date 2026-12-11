@@ -1,5 +1,5 @@
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
 
 export class RequestScopedInstanceStore
 {

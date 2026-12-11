@@ -1,16 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { SynchronousDispatchOutcome } from "#voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
 import {
     CannotWriteImmediatelyTransport,
     CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The logger's answers to a caller whose record must not be lost: what

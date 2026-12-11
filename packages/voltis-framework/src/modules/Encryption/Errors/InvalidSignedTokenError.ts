@@ -1,4 +1,4 @@
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
 
 /**
  * Thrown when a signed token is structurally malformed — the wrong

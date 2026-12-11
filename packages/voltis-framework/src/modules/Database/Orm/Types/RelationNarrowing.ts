@@ -1,4 +1,4 @@
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * The conditions `where()` put on one relation of a handle, each over

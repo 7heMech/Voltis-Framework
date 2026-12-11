@@ -1,11 +1,11 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { QuerySource, SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { FamiliesOfSelection, RowOfSelection } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { Selectable } from "@voltis/modules/Database/Query/Expressions/Types/Selectable";
-import type { SelectionOf } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { QuerySource, SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { FamiliesOfSelection, RowOfSelection } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { Selectable } from "#voltis/modules/Database/Query/Expressions/Types/Selectable";
+import type { SelectionOf } from "#voltis/modules/Database/Query/Builders/Types/SelectionOf";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { WritableKeys } from "#voltis/modules/Database/Schema/Types/WritableKeys";
 
 /** What a write targets: a declared table, or an alias of one — never a named query. */
 export type WriteTarget = TableReference<string, ColumnDefinitions>;

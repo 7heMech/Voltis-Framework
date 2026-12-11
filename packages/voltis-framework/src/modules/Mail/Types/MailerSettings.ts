@@ -1,4 +1,4 @@
-import type { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
+import type { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
 
 /** An SMTP mailer's settings, with each default applied and every duration in milliseconds. */
 export type SmtpMailerSettings = {

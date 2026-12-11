@@ -1,7 +1,7 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
-import type { JsonOperators } from "@voltis/modules/Database/Query/Expressions/Types/JsonOperators";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { JsonExpression } from "#voltis/modules/Database/Query/Expressions/JsonExpression";
+import type { JsonOperators } from "#voltis/modules/Database/Query/Expressions/Types/JsonOperators";
 
 /**
  * The jsonb family's operators: everything `json` has, plus what only

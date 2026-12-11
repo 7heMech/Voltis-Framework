@@ -1,8 +1,8 @@
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import { PostgresDriver } from "#voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { StandaloneConnectionTarget } from "#voltis/modules/Database/Types/StandaloneConnectionTarget";
 
 /**
  * One physical connection opened from a `StandaloneConnectionTarget`,

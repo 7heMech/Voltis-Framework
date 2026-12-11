@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
 
 // A transaction logs as it settles, so the logger must exist before one runs.
 ensureTestLoggerBootstrapped();

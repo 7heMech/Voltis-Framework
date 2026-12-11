@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { BackoffPlainData } from "@voltis/modules/Job/Types/BackoffPlainData";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResolver";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { BackoffPlainData } from "#voltis/modules/Job/Types/BackoffPlainData";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { JobOptionResolver } from "#voltis/modules/Queue/Internal/JobOptionResolver";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import type { DeclaredQueueOptions } from "#voltis/modules/Queue/Types/DeclaredQueueOptions";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
+import type { ResolvedJobOptions } from "#voltis/modules/Queue/Types/ResolvedJobOptions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `JobOptionResolver` merges a job's options — the call, then its class,

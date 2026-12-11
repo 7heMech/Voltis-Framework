@@ -1,5 +1,5 @@
-import type { TagContent } from "@voltis/modules/View/Enums/TagContent";
-import type { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
+import type { TagContent } from "#voltis/modules/View/Enums/TagContent";
+import type { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
 
 /**
  * What a start tag means for the text after it, as the template compiler

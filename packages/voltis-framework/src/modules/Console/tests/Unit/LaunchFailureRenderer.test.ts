@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { LaunchFailureRenderer } from "#voltis/modules/Console/ServerControl/LaunchFailureRenderer";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `LaunchFailureRenderer` renders the parts of a failed detached start

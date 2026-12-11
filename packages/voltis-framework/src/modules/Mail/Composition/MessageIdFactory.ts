@@ -1,6 +1,6 @@
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import type { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailEnvelopeDraft } from "#voltis/modules/Mail/Types/MailEnvelopeDraft";
 
 /**
  * Makes the id every mail carries in its `Message-ID` header. The

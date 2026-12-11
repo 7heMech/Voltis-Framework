@@ -1,4 +1,4 @@
-import type { StringLeafTransform } from "@voltis/modules/Utilities/StringLeafWalker/Types/StringLeafTransform";
+import type { StringLeafTransform } from "#voltis/modules/Utilities/StringLeafWalker/Types/StringLeafTransform";
 
 /**
  * Recursively applies a per-leaf function to every string value within a nested

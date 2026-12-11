@@ -1,14 +1,14 @@
-import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { ConnectionTargetDescriber } from "@voltis/modules/Database/Internal/ConnectionTargetDescriber";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { BootCheckOutcome, BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { ConnectionTargetDescriber } from "#voltis/modules/Database/Internal/ConnectionTargetDescriber";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { BootCheckOutcome, BootCheckReport } from "#voltis/modules/Database/Types/BootCheckReport";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 type DatabaseBootCheckerDependencies = {
     readonly databaseConfig: DatabaseConfigShape;

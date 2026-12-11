@@ -1,5 +1,5 @@
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
 /** What one of auth's table names reaches on the connection's search path. */
 export type AuthTableState = {

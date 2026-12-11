@@ -1,4 +1,4 @@
-import type { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
+import type { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
 
 /**
  * Whether the template compiler could follow an end tag: `followed` when

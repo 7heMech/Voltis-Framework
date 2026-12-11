@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { archive, authors, books } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { archive, authors, books } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * How the soft-delete opt-outs are typed: `withTrashed()` and

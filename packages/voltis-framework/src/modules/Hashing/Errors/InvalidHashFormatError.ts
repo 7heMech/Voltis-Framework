@@ -1,5 +1,5 @@
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
 
 /**
  * Returned (inside a `Result.error(...)`) by `Hash.inspect` and held

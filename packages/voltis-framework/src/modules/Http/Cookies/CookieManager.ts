@@ -1,20 +1,20 @@
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
 import {
     DEFAULT_COOKIE_MAX_BYTES,
     type HttpCookieConfigShape,
     type ResolvedCookieConfig,
-} from "@voltis/modules/Http/Cookies/Config/CookieConfig";
-import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
-import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
-import { CookieTooLargeError } from "@voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookiePrefixError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
-import { SetCookieSerializer, type ResolvedSetCookieAttributes } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
+} from "#voltis/modules/Http/Cookies/Config/CookieConfig";
+import { CookiePrefix } from "#voltis/modules/Http/Cookies/CookiePrefix";
+import { CookieProtection } from "#voltis/modules/Http/Cookies/Enums/CookieProtection";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import type { CookieResolver } from "#voltis/modules/Http/Cookies/CookieResolver";
+import { CookieTooLargeError } from "#voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookiePrefixError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
+import { SetCookieSerializer, type ResolvedSetCookieAttributes } from "#voltis/modules/Http/Cookies/SetCookieSerializer";
 
 /**
  * Owns cookie encryption / signing policy and the outbound flush. One

@@ -1,4 +1,4 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown by `Auth.configure()` when the table it is given cannot be the

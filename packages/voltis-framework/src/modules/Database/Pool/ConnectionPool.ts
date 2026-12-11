@@ -1,18 +1,18 @@
-import { AcquireQueue } from "@voltis/modules/Database/Pool/AcquireQueue";
-import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { PoolDrainResult } from "@voltis/modules/Database/Types/PoolDrainResult";
-import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
-import type { ServedAcquireWaiter } from "@voltis/modules/Database/Pool/AcquireQueue";
+import { AcquireQueue } from "#voltis/modules/Database/Pool/AcquireQueue";
+import { ConnectionAcquireTimeoutError } from "#voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PoolClosedError } from "#voltis/modules/Database/Errors/PoolClosedError";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { SessionResetMode } from "#voltis/modules/Database/Types/SessionResetMode";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { ConnectionFactory } from "#voltis/modules/Database/Types/ConnectionFactory";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { PoolDrainResult } from "#voltis/modules/Database/Types/PoolDrainResult";
+import type { PoolStats } from "#voltis/modules/Database/Types/PoolStats";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
+import type { ServedAcquireWaiter } from "#voltis/modules/Database/Pool/AcquireQueue";
 
 export type ConnectionPoolOptions = {
     /**

@@ -1,4 +1,4 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
+import { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** `Bun.cron.parse`, typed: the occurrence strictly after `from`, or `null` when there is none. */
 type CronParser = (expression: string, from: number, options: { readonly tz: string }) => Date | null;

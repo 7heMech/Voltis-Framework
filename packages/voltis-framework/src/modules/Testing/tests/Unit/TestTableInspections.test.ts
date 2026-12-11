@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
+import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 /**
  * The inspections a case builds a refusal from, without a database. Each

@@ -1,5 +1,5 @@
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import { GlobalOptionDefinitions } from "@voltis/modules/Console/Signature/GlobalOptionDefinitions";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import { GlobalOptionDefinitions } from "#voltis/modules/Console/Signature/GlobalOptionDefinitions";
 import {
     ArgumentKind,
     type ArgumentDeclarationOptions,
@@ -8,7 +8,7 @@ import {
     type FlagDeclarationOptions,
     type OptionDeclarationOptions,
     type OptionDefinition,
-} from "@voltis/modules/Console/Signature/SignatureDefinitions";
+} from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 /**
  * Derives the runtime value type of one valued option from its literal

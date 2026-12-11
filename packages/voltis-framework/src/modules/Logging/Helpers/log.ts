@@ -1,5 +1,5 @@
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
 
 /**
  * Global accessor for the application's root Logger.

@@ -1,7 +1,7 @@
-import { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { NumericColumnDefinition } from "#voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * What distinguishes one `numeric` declaration from another: its

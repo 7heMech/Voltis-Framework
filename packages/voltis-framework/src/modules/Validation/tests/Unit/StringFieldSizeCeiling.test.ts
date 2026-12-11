@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 import {
     resetGlobalValidationConfig,
     setGlobalMaxStringLength,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
 
 /**
  * The string ceiling as an application meets it, through `v.string()`,

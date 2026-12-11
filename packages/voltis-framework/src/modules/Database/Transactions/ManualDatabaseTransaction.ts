@@ -1,4 +1,4 @@
-import { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
 
 /**
  * The manual escape hatch's handle — `beginTransaction()` returns

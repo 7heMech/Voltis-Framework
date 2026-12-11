@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { QueueLaunchReport } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
-import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
-import type { QueueStartCheckReport } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import type { WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { QueueLaunchReport } from "#voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import { QueueLaunchReportRenderer } from "#voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
+import type { QueueStartCheckReport } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import type { WorkerSlotSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * How `queue:start` and `queue:restart` tell the operator how a start

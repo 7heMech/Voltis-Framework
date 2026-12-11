@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Clock, FrozenClock, Instant } from "voltis/datetime";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end conditional-request flow (RFC 9110 §13) through the HTTP kernel.

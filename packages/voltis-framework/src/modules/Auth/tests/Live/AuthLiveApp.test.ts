@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore, AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * The auth live fixture end to end, as every auth live suite uses it:

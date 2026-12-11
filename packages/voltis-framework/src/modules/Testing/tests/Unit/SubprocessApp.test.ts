@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * The spawn primitive every process suite shares: the feature tier's signal

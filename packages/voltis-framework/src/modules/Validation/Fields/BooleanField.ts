@@ -1,4 +1,4 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
 
 /**
  * Chainable boolean field validator.

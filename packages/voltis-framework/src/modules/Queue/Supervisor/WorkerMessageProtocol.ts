@@ -1,5 +1,5 @@
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
-import type { WorkerMessage, WorkerReadyMessage } from "@voltis/modules/Queue/Supervisor/Types/WorkerMessage";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import type { WorkerMessage, WorkerReadyMessage } from "#voltis/modules/Queue/Supervisor/Types/WorkerMessage";
 
 /**
  * The messages a worker sends its supervisor over the IPC channel, built

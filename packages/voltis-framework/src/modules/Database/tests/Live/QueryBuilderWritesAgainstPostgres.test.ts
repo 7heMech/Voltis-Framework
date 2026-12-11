@@ -1,24 +1,24 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { DB } from "@voltis/modules/Database/DB";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
-import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { DB } from "#voltis/modules/Database/DB";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { UnrestrictedWriteError } from "#voltis/modules/Database/Errors/UnrestrictedWriteError";
+import { backendStates, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { mergeAction } from "#voltis/modules/Database/Query/Helpers/mergeAction";
+import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The builder's WRITE surface against a real server: what actually

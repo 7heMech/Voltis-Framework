@@ -1,4 +1,4 @@
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
 
 /**
  * Thrown by a page class's constructor when the fields it was given

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
 
 /**
  * Every class in the Auth module's `Events/` folder, found by reading

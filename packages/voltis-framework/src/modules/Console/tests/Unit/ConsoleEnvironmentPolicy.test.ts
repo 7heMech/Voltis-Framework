@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { ConsoleEnvironmentPolicy } from "@voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import type { ConsoleConfigShape } from "#voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleEnvironmentPolicy } from "#voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { GlobalFlagSet } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
 
 /**
  * The policy probes `process.stdin.isTTY` / `process.stdout.isTTY`

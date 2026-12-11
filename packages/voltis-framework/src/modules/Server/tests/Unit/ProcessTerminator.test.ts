@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import type { TerminationOutcome } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import type { TerminationOutcome } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { ScriptedProcessSignaller } from "#voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
 
 /**
  * `ProcessTerminator` stops one process by its pid for `server:stop`,

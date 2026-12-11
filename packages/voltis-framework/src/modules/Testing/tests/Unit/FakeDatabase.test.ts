@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { hasGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
-import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { getGlobalDatabaseManager, hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { FakeConnectionPreparer, FakeDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { DatabaseClosedError } from "#voltis/modules/Database/Errors/DatabaseClosedError";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseNotConfiguredError } from "#voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { UnknownConnectionError } from "#voltis/modules/Database/Errors/UnknownConnectionError";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalDatabaseManager, hasGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { FakeConnectionPreparer, FakeDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
 
 /**
  * The shared fake database every suite without a server builds its

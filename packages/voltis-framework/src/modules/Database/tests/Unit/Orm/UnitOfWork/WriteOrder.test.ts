@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
-import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { WriteOrderCycleError } from "#voltis/modules/Database/Errors/WriteOrderCycleError";
+import { WriteOrder } from "#voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { PlannedWrite } from "#voltis/modules/Database/Orm/Types/PlannedWrite";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * The order a commit's writes go out in. INSERTs come first, a

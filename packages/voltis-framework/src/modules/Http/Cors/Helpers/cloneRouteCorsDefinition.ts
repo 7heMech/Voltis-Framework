@@ -1,4 +1,4 @@
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import type { RouteCorsDefinition } from "#voltis/modules/Http/Cors/Types/RouteCors";
 
 /**
  * An independent copy of a route's CORS holder — group inheritance clones

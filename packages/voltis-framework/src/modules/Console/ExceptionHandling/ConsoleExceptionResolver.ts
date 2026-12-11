@@ -1,13 +1,13 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import type { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import type { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
 import type {
     ConsoleExceptionHandlerConstructor,
     ConsoleExceptionHandlerMapping,
-} from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import { writeConsoleExceptionReport } from "@voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
-import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+} from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { writeConsoleExceptionReport } from "#voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
+import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
 
 /**
  * Outcome of running the global console handler chain for one

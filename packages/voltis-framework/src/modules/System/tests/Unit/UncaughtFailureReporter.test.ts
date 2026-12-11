@@ -1,16 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
-import { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { UncaughtFailureOrigin } from "#voltis/modules/System/Enums/UncaughtFailureOrigin";
+import { UncaughtFailureReporter } from "#voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
 import {
     CannotWriteImmediatelyTransport,
     CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * How the record of a failure no kernel caught reaches the log, and the

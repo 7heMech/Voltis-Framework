@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { JobEnvelopeFactory } from "@voltis/modules/Queue/Internal/JobEnvelopeFactory";
-import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResolver";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { JobEnvelopeFactory } from "#voltis/modules/Queue/Internal/JobEnvelopeFactory";
+import { JobOptionResolver } from "#voltis/modules/Queue/Internal/JobOptionResolver";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
+import type { ResolvedJobOptions } from "#voltis/modules/Queue/Types/ResolvedJobOptions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `JobEnvelopeFactory` makes the envelope a driver stores or runs from

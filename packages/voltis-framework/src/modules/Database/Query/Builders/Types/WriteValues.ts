@@ -1,10 +1,10 @@
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { CiphertextMark, NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { RequiredInsertKeys } from "@voltis/modules/Database/Schema/Types/InsertOf";
-import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { CiphertextMark, NoCiphertext } from "#voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { RequiredInsertKeys } from "#voltis/modules/Database/Schema/Types/InsertOf";
+import type { WritableKeys } from "#voltis/modules/Database/Schema/Types/WritableKeys";
 
 /**
  * What a column accepts in a write: a value of its cell type, or an

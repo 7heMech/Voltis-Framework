@@ -1,10 +1,10 @@
-import { AliasedExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import { AliasedExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { VectorExpression } from "#voltis/modules/Database/Query/Expressions/VectorExpression";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { ProjectionItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
 
 /**
  * Turns what `select()` and `returning()` are handed into selected

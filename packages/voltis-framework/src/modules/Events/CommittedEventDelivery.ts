@@ -1,4 +1,4 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * The dispatcher's routines a `CommittedEventDelivery` calls, one per

@@ -1,8 +1,8 @@
-import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { DomainEventNotReleasedError } from "#voltis/modules/Domain/Errors/DomainEventNotReleasedError";
+import { DomainEventProtocol } from "#voltis/modules/Domain/Internal/DomainEventProtocol";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * The base for domain events: something that happened in the domain,

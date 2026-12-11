@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import type { UserIdType as UserIdTypeValue } from "@voltis/modules/Auth/Enums/UserIdType";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import type { UserIdType as UserIdTypeValue } from "#voltis/modules/Auth/Enums/UserIdType";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { TemporalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * `userColumns()`, the framework's part of an app's users table, spread

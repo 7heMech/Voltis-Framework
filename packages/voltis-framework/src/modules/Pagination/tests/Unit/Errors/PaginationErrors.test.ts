@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigMissingError } from "#voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
 
 /**
  * One row per concrete error class: how to construct a representative

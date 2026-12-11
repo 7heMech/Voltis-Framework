@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
+import { Command } from "#voltis/modules/Console/Command";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { InvalidExitCodeError } from "#voltis/modules/Console/Errors/InvalidExitCodeError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { TrappableSignal } from "#voltis/modules/Console/Types/TrappableSignal";
 
 // ---------------------------------------------------------------------------
 // Helpers

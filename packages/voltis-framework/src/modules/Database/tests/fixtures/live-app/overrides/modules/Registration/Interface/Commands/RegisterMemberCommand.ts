@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/Registration/Interface/Commands/RegisterMemberCommand.ts`.
-import { Command, CommandValidation, defineSignature, Input } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
-import { v } from "@voltis/modules/Validation/main";
+import { Command, CommandValidation, defineSignature, Input } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
+import { v } from "#voltis/modules/Validation/main";
 import { members } from "../../Infrastructure/Persistence/Schema/MembersTable";
 import { teams } from "../../Infrastructure/Persistence/Schema/TeamsTable";
 

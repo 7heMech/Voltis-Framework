@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import { ServiceProvider } from "#voltis/modules/System/ModuleRegistry/ServiceProvider";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // ---------------------------------------------------------------------------
 // Test fixtures

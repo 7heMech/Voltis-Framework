@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
     defineMiddlewareGroups,
     HttpGroup,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 
 describe("MiddlewareGroupKey", () => {
     describe("defineMiddlewareGroups", () => {

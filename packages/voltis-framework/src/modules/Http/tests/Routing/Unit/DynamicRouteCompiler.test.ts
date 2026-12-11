@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
 import {
     DynamicRouteCompiler,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
-import { createDynamicRouteCompileEntry } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
+import { createDynamicRouteCompileEntry } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 describe("DynamicRouteCompiler", () => {
     describe("compile", () => {

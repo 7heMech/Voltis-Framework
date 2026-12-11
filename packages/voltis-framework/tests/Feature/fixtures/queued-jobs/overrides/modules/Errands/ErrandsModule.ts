@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/Errands/ErrandsModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import type { EventRegistrar } from "@voltis/modules/Events/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import type { EventRegistrar } from "#voltis/modules/Events/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { ErrandFiledEvent } from "./Application/Events/ErrandFiledEvent";
 import { RecordErrandFiled } from "./Application/Listeners/RecordErrandFiled";
 import { ErrandScope } from "./Application/Services/ErrandScope";

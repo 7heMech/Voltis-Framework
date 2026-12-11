@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { MailConfigShape, SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import { MailConfigValidator } from "@voltis/modules/Mail/Internal/MailConfigValidator";
-import { MailValueDomain } from "@voltis/modules/Mail/Internal/MailValueDomain";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { MailConfigShape, SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailConfigInvalidError } from "#voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import { MailConfigValidator } from "#voltis/modules/Mail/Internal/MailConfigValidator";
+import { MailValueDomain } from "#voltis/modules/Mail/Internal/MailValueDomain";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
 
 /**
  * The boot check of `config/mail.ts`. A mistake there must fail the boot

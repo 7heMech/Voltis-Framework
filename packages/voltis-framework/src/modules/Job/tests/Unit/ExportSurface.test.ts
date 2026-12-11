@@ -4,22 +4,22 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import * as jobBarrel from "@voltis/modules/Job/main";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import { JobKernelDefinition } from "#voltis/modules/Job/JobKernelDefinition";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import * as jobBarrel from "#voltis/modules/Job/main";
 import type {
     JobClass,
     JobContext,
     JobExceptionHandlerConstructor,
     JobExceptionHandlerMapping,
     WorkerLossReason,
-} from "@voltis/modules/Job/main";
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+} from "#voltis/modules/Job/main";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * `voltis/job`, the job channel's public surface: what a job reads and

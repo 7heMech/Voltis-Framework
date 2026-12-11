@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
-import { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
-import { RoutePatternSegmentKind } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
-import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { NamedRouteRegistry } from "#voltis/modules/Http/Routing/NamedRouteRegistry";
+import { DuplicateRouteNameError } from "#voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { RoutePatternSegmentKind } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import { createRouteDefinition } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 // NamedRouteRegistry is the compile-time index of addressable (named) routes,
 // the lookup half of reverse routing. These tests construct RouteDefinition[]

@@ -1,4 +1,4 @@
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
 
 /**
  * Thrown by `PayloadSerializer.decode` when a token cannot be parsed

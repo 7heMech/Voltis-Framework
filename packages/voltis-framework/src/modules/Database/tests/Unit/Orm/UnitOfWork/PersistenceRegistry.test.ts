@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { ScopeEndReporter } from "#voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * Why the registry is a `WeakMap`, and why it must stay one.

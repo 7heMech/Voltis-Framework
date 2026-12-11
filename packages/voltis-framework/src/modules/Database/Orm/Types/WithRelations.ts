@@ -1,4 +1,4 @@
-import type { AnyRelationLoad } from "@voltis/modules/Database/Orm/Types/RelationLoad";
+import type { AnyRelationLoad } from "#voltis/modules/Database/Orm/Types/RelationLoad";
 
 /** What one loaded relation's property holds. */
 type LoadedValue<Load> = Load extends AnyRelationLoad

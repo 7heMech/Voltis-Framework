@@ -1,8 +1,8 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 import type {
     CommitSpansConnectionsDetails,
     CommitSpansConnectionsReason,
-} from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
+} from "#voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 
 /**
  * One commit would have to write through more than one connection: the

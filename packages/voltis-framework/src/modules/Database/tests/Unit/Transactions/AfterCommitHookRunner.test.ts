@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { AfterCommitHookRunner } from "#voltis/modules/Database/Transactions/AfterCommitHookRunner";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The one rule set for the hooks a transaction runs after its COMMIT and

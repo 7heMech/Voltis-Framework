@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
     ExceptionHandlerIndex,
     type ExceptionHandlerIndexEntry,
-} from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+} from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { DuplicateExceptionMappingError } from "#voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
 
 // ---------------------------------------------------------------------------
 // Test fixtures

@@ -1,5 +1,5 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { PhoneFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/PhoneFieldNotSupportedError";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { PhoneFieldNotSupportedError } from "#voltis/modules/Validation/Fields/Errors/PhoneFieldNotSupportedError";
 
 /**
  * TODO:

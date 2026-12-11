@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ArgumentKind, type SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/SignatureUsageComposer";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ArgumentKind, type SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { SignatureUsageComposer } from "#voltis/modules/Console/Signature/SignatureUsageComposer";
 
 /**
  * The composer turns a signature grammar into plain usage/help text:

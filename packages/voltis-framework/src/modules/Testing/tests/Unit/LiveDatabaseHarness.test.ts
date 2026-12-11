@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 
 /**
  * The harness behaviours that need NO server: the wrong-database
@@ -27,7 +27,7 @@ const HARNESS_CONSTRUCTION = /new LiveDatabaseHarness\(\{ fileTag: "([^"]*)"/g;
  * these, such as the Mail tier's tests of its local mail server, talks to
  * no database, so it needs no harness and no schema of its own.
  */
-const DATABASE_REACHING_IMPORT = /from "@voltis\/modules\/(?:Testing\/Internal\/Database\/(?!LiveDatabaseGate")[^"]+|Database\/Drivers\/[^"]+|Testing\/Internal\/[A-Za-z]+\/[A-Za-z]*LiveApp)"/;
+const DATABASE_REACHING_IMPORT = /from "#voltis\/modules\/(?:Testing\/Internal\/Database\/(?!LiveDatabaseGate")[^"]+|Database\/Drivers\/[^"]+|Testing\/Internal\/[A-Za-z]+\/[A-Za-z]*LiveApp)"/;
 
 function captureFailure(work: () => unknown): Error
 {

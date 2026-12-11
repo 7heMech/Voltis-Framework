@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CookieKeepingFetch } from "@voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
+import { CookieKeepingFetch } from "#voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
 
 /**
  * The live suites that drive `VoltisClient` keep the session's cookie

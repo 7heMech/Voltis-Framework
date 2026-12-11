@@ -1,18 +1,18 @@
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { CursorDirection, CursorPayload, EncodedCell } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { KeysetFingerprint } from "#voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { BoundLockbox } from "#voltis/modules/Encryption/BoundLockbox";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { CursorDirection, CursorPayload, EncodedCell } from "#voltis/modules/Database/Query/Execution/Types/CursorPayload";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /** A boundary as the paginator holds it: the boundary row's ordering values as the values they were, the side to walk, and whether the row itself is included. */
 export type CursorBoundary = {

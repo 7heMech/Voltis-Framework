@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
 
 /**
  * A named query is a SOURCE once declared, so the columns it exposes

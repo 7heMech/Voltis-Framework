@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
+import { ConfigSetError } from "#voltis/modules/Config/ConfigSetError";
 
 describe("ConfigSetError", () => {
     test("extends the native Error so instanceof Error holds", () => {

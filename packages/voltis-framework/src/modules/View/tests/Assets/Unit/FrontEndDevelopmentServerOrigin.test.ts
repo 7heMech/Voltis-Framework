@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { FrontEndDevelopmentServerOrigin } from "@voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
+import { FrontEndDevelopmentServerOrigin } from "#voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
 
 /**
  * The check every development server address passes, whoever wrote it:

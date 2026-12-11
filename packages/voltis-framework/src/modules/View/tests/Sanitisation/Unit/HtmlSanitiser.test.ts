@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
-import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
-import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InvalidSanitisationPolicyError } from "#voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { TrustedHtmlSource } from "#voltis/modules/View/Enums/TrustedHtmlSource";
+import { InvalidSanitiserInputError } from "#voltis/modules/View/Errors/InvalidSanitiserInputError";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { SanitisationPolicy } from "#voltis/modules/View/Sanitisation/SanitisationPolicy";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * The sanitiser cleans HTML a visitor wrote, a comment or a post from a

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { archive, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { ColumnSet } from "#voltis/modules/Database/Schema/ColumnSet";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { archive, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * What `table.$except(...)` hands back: the table's remaining columns

@@ -1,4 +1,4 @@
-import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
+import type { RelationCardinality } from "#voltis/modules/Database/Orm/Types/RelationCardinality";
 
 /**
  * One step of a relation handle's path, as the type of what loading it

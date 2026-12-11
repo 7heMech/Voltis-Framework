@@ -1,4 +1,4 @@
-import type { TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { TransactionOptions } from "#voltis/modules/Database/Types/TransactionOptions";
 
 /**
  * Options for `db().batch(...)`.

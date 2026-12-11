@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { Application } from "@voltis/modules/System/Application";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { SystemKernel } from "@voltis/modules/System/SystemKernel";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { Application } from "#voltis/modules/System/Application";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { SystemKernel } from "#voltis/modules/System/SystemKernel";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 import {
     resetCompiledArtefactsForTesting,
     setCompiledArtefacts,
-} from "@voltis/modules/System/CompiledArtefacts";
-import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+} from "#voltis/modules/System/CompiledArtefacts";
+import type { CompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import { dependencyMapCacheSchemaVersion } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * The SystemKernel's boot over a real app: the container guard before and

@@ -1,4 +1,4 @@
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 
 /**
  * How a class declaration is exported from its source module. Drives the

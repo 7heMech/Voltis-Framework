@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { DEFAULT_COOKIE_MAX_BYTES } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { HttpKernel } from "#voltis/modules/Http/HttpKernel";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { DEFAULT_COOKIE_MAX_BYTES } from "#voltis/modules/Http/Cookies/Config/CookieConfig";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createJsonRequestContext, createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Integration coverage for the kernel's cookie flush at response finalisation

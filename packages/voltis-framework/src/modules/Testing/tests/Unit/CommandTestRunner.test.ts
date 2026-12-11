@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { ScriptedConsoleIo } from "@voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
+import { Command } from "#voltis/modules/Console/Command";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { ScriptedConsoleIo } from "#voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
 
 /**
  * `CommandTestRunner` runs a command as the console invoker does, so a

@@ -1,8 +1,8 @@
-import { RequestScopedResolutionWithoutStoreError } from "@voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { RequestScopedTransformDependencyError } from "@voltis/modules/Http/Inputs/Transforms/Errors/RequestScopedTransformDependencyError";
-import type { InputTransform, InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { RequestScopedResolutionWithoutStoreError } from "#voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { RequestScopedTransformDependencyError } from "#voltis/modules/Http/Inputs/Transforms/Errors/RequestScopedTransformDependencyError";
+import type { InputTransform, InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 /**
  * Resolves an input-transform class reference to an instance through

@@ -1,12 +1,12 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import type { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { DeclaredUniqueKeys } from "@voltis/modules/Database/Orm/Repositories/Internal/DeclaredUniqueKeys";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import type { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { UntrackedRowError } from "#voltis/modules/Database/Errors/UntrackedRowError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { DeclaredUniqueKeys } from "#voltis/modules/Database/Orm/Repositories/Internal/DeclaredUniqueKeys";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DuplicateTranslation } from "#voltis/modules/Database/Orm/Types/DuplicateTranslation";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
 
 /**
  * Decides which error a commit throws when writing one of a

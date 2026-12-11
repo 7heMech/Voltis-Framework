@@ -1,4 +1,4 @@
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
 
 // Deliberately left unexported: this is the mistake the fixture exists to
 // show. An event with no static export path is not registered by a

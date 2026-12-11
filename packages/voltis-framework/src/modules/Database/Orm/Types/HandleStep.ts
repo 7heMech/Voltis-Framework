@@ -1,5 +1,5 @@
-import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import type { RelationNarrowing } from "@voltis/modules/Database/Orm/Types/RelationNarrowing";
+import type { RelationNode } from "#voltis/modules/Database/Orm/Relations/RelationNode";
+import type { RelationNarrowing } from "#voltis/modules/Database/Orm/Types/RelationNarrowing";
 
 /**
  * One step of a relation handle's path from the repository's table: the

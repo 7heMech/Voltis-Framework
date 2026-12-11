@@ -5,7 +5,7 @@
 // backspace) to its output, which the queue's capture log receives: what
 // a restart shows of a check's output must reach the terminal without
 // them. Run with anything else, it is the fixture's own entry.
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "#voltis/modules/System/Application";
 
 if (process.argv.includes("--check"))
 {

@@ -1,35 +1,35 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, spyOn, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
-import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
-import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
-import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
-import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
-import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
-import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
-import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
-import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { ErrorPageRenderer } from "#voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "#voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "#voltis/modules/Http/Exceptions/GoneException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { InternalServerErrorException } from "#voltis/modules/Http/Exceptions/InternalServerErrorException";
+import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { NotAcceptableException } from "#voltis/modules/Http/Exceptions/NotAcceptableException";
+import { ConflictingForwardedHeadersException } from "#voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { UntrustedHostException } from "#voltis/modules/Http/Exceptions/UntrustedHostException";
+import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeilingRejection";
+import { InvalidHttpDateError } from "#voltis/modules/DateTime/Errors/InvalidHttpDateError";
+import { EntityNotFoundError } from "#voltis/modules/Database/Errors/EntityNotFoundError";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { StaleEntityError } from "#voltis/modules/Database/Errors/StaleEntityError";
 import {
     installCapturingLogger,
     ensureTestLoggerBootstrapped,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
 
 function createContext(path: string, method: string = "GET"): Context
 {

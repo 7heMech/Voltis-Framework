@@ -1,13 +1,13 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ProjectionEntry } from "@voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
-import type { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import type { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { ProjectionEntry } from "#voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
+import type { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import type { RowDecoder } from "#voltis/modules/Database/Query/Execution/RowDecoder";
 
 /**
  * Builds the output rows from the driver's flat rows and the

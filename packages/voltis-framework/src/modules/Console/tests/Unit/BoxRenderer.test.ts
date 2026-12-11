@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { BoxDrawingCharacters } from "@voltis/modules/Console/Io/BoxDrawingCharacters";
-import { BoxRenderer } from "@voltis/modules/Console/Io/BoxRenderer";
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
+import { BoxDrawingCharacters } from "#voltis/modules/Console/Io/BoxDrawingCharacters";
+import { BoxRenderer } from "#voltis/modules/Console/Io/BoxRenderer";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
 
 /**
  * Frame geometry for the hand-rolled unicode box. The invariant every

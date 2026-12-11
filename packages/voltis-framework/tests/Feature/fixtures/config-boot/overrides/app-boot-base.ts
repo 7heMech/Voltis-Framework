@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `config/app.ts`.
-import { env } from "@voltis/modules/Config/Helpers/env";
-import type { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import type { ApplicationEnvironment } from "#voltis/modules/Config/Types/ApplicationEnvironment";
 
 export const appConfig = {
     name: env<string>("APP_NAME", "AppBootFixture"),

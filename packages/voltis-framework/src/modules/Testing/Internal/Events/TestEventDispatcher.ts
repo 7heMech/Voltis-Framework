@@ -1,7 +1,7 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
-import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { DomainEventReleaser } from "#voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
+import { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
 
 /**
  * A real event dispatcher for a suite that builds the framework by

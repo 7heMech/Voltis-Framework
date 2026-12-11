@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueValueRule } from "#voltis/modules/Queue/Types/QueueValueRule";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * The domains every queue value is judged against, wherever it is

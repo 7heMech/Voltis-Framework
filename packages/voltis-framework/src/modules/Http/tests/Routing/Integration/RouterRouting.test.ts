@@ -1,17 +1,17 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteParamValues } from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The router on its own, through its public surface: compiling routes

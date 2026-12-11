@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * How long a live queue case waits before it starts its workers, so none

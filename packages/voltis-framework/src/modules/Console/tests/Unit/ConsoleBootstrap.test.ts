@@ -5,7 +5,7 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 import packageDefinition from "../../../../../package.json" with { type: "json" };
 
-import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
+import { ConsoleBootstrap } from "#voltis/modules/Console/ConsoleBootstrap";
 
 /**
  * ConsoleBootstrap has no stream seam by design — it IS the process

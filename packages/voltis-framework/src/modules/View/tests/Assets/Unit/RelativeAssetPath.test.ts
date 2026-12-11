@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath";
+import { RelativeAssetPath } from "#voltis/modules/View/Assets/RelativeAssetPath";
 
 /**
  * A front-end path from the manifest or from `assets()` is joined to a

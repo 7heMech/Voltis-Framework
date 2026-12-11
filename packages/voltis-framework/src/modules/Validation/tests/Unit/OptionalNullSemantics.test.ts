@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 
 /**
  * Pins the contract that `.optional()` and `.nullable()` are

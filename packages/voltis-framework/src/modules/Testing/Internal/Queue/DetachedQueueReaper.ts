@@ -1,9 +1,9 @@
 import { afterEach } from "bun:test";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * Guaranteed teardown for the queue supervisors a test starts with

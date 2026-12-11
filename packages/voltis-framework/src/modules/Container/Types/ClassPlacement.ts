@@ -1,4 +1,4 @@
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
 
 /**
  * Where the container places a class it may have to find again by its

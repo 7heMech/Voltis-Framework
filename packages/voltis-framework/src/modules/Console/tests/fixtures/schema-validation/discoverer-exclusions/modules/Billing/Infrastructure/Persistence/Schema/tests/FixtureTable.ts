@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // Under a `tests/` directory: excluded by the directory segment.
 export const users = table("users", {

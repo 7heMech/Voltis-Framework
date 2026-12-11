@@ -1,8 +1,8 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
 
 export class CorsMiddleware extends Middleware
 {

@@ -1,4 +1,4 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown by `attributes()` for a name it will not write: one that is not

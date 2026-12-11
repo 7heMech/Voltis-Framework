@@ -1,13 +1,13 @@
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import type { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import type { ScopeStack } from "#voltis/modules/Database/Query/Grammar/ScopeStack";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
 
 /**
  * One compilation in progress: the sink its text pieces and binds

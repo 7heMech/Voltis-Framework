@@ -1,12 +1,12 @@
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
-import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { RegisteredTable } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
-import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { EnumSite } from "#voltis/modules/Database/Schema/Registry/Types/EnumSite";
+import type { ExportSite } from "#voltis/modules/Database/Schema/Registry/Types/ExportSite";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { RegisteredTable } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
+import type { ResolvedForeignKey } from "#voltis/modules/Database/Schema/Types/ResolvedForeignKey";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
 
 /**
  * The checks `schema:validate` runs across every declaration a scan

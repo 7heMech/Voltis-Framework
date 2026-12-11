@@ -1,8 +1,8 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionInvalidationRequest } from "@voltis/modules/Session/Types/SessionInvalidationRequest";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionUserChange } from "@voltis/modules/Session/Types/SessionUserChange";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionInvalidationRequest } from "#voltis/modules/Session/Types/SessionInvalidationRequest";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionUserChange } from "#voltis/modules/Session/Types/SessionUserChange";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Who one request's session is: the stored session it loaded, if any,

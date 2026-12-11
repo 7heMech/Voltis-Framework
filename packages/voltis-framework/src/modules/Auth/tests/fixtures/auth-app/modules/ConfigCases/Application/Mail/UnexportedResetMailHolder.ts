@@ -1,4 +1,4 @@
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
 
 /**
  * An auth mail class the scan finds but that its file does not export,

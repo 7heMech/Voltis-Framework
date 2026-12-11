@@ -1,7 +1,7 @@
-import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
-import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
+import type { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { SessionResetMode } from "#voltis/modules/Database/Types/SessionResetMode";
+import type { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
+import type { SslMode } from "#voltis/modules/Database/Types/SslMode";
 
 /**
  * Type definitions for `config/database.ts` in userland. The whole

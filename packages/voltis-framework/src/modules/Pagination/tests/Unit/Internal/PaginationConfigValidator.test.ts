@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import { PaginationConfigValidator } from "@voltis/modules/Pagination/Internal/PaginationConfigValidator";
-import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigValidator } from "#voltis/modules/Pagination/Internal/PaginationConfigValidator";
+import type { PaginationConfigShape } from "#voltis/modules/Pagination/Config/PaginationConfig";
 
 /**
  * The boot-time judgement of `config/pagination.ts`. Every refusal is

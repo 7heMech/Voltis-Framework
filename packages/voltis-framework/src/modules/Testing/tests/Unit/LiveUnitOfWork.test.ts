@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { getGlobalDatabaseManager, hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { getGlobalDatabaseManager, hasGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveUnitOfWork } from "#voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * What the live unit-of-work binding does that needs no server: a

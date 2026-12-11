@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { DB } from "#voltis/modules/Database/DB";
+import { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * Transactions over the whole boot-wired stack: a genuine

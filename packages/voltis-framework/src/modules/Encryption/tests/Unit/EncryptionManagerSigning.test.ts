@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
-import { InvalidSignatureError } from "@voltis/modules/Encryption/Errors/InvalidSignatureError";
-import { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { InvalidSignatureError } from "#voltis/modules/Encryption/Errors/InvalidSignatureError";
+import { InvalidSignedTokenError } from "#voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * Signed tokens are value-preserving: `sign(value)` produces

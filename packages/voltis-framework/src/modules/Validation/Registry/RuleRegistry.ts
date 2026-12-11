@@ -1,9 +1,9 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { RuleLifetimeMismatchError } from "@voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { RuleLifetimeMismatchError } from "#voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
 
 export type RuleClass = ServiceConstructor<ValidationRule<unknown>>;
 

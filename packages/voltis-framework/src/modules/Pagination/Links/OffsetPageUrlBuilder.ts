@@ -1,11 +1,11 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import { PageLinkBuilder } from "@voltis/modules/Pagination/Links/PageLinkBuilder";
-import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import { PageLinkBuilder } from "#voltis/modules/Pagination/Links/PageLinkBuilder";
+import type { OffsetPageLinks } from "#voltis/modules/Pagination/Links/Types/OffsetPageLinks";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import type { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
 
 /**
  * The URL of any page number, and the links of a numbered page, from

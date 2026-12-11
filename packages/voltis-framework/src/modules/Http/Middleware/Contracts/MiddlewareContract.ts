@@ -1,6 +1,6 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
  * Contract every middleware must satisfy.

@@ -1,9 +1,9 @@
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
-import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { PlainCookieResolver } from "@voltis/modules/Http/Cookies/PlainCookieResolver";
+import type { CookieResolver } from "#voltis/modules/Http/Cookies/CookieResolver";
+import { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { PlainCookieResolver } from "#voltis/modules/Http/Cookies/PlainCookieResolver";
 
 /**
  * Integration tests for the cookie read surface on {@link HttpRequest}:

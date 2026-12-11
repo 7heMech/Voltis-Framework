@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
+import { XmlSerialiser } from "#voltis/modules/Http/Xml/XmlSerialiser";
 
 /**
  * `XmlSerialiser.serialise(object)` is the XML counterpart to `JSON.stringify`

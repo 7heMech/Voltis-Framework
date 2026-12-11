@@ -1,5 +1,5 @@
-import { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
-import type { InvalidEntityKeyReason } from "@voltis/modules/Domain/Types/InvalidEntityKeyReason";
+import { DomainModelError } from "#voltis/modules/Domain/Errors/DomainModelError";
+import type { InvalidEntityKeyReason } from "#voltis/modules/Domain/Types/InvalidEntityKeyReason";
 
 /**
  * Thrown by `Identity.of()` for an id no entity can be identified by: a

@@ -1,8 +1,8 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { FrameworkJobRegistrationError } from "@voltis/modules/Job/Errors/FrameworkJobRegistrationError";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { FrameworkJobRegistrationError } from "#voltis/modules/Job/Errors/FrameworkJobRegistrationError";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
 
 /**
  * The framework's own jobs, by the key each is queued under. A scanned

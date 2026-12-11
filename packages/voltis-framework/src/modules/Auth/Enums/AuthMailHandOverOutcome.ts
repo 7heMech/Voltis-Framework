@@ -1,4 +1,4 @@
-import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
+import { AuthMailSendOutcome } from "#voltis/modules/Auth/Enums/AuthMailSendOutcome";
 
 /**
  * What handing one auth email on came to. It is the `outcome` of the

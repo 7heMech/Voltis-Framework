@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
-import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { FakeRuleDatabase } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { DatabaseClosedError } from "#voltis/modules/Database/Errors/DatabaseClosedError";
+import { DatabaseNotConfiguredError } from "#voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { FakeRuleDatabase } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { UnknownConnectionError } from "#voltis/modules/Database/Errors/UnknownConnectionError";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { exists } from "#voltis/modules/Database/Query/Helpers/exists";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { resetGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 import {
     accounts,
     badges,
@@ -26,9 +26,9 @@ import {
     subscribers,
     teams,
     warehouseRows,
-} from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
-import type { FakeRuleDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import type { ValidationResult } from "@voltis/modules/Validation/ValidationResult";
+} from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+import type { FakeRuleDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import type { ValidationResult } from "#voltis/modules/Validation/ValidationResult";
 
 /**
  * `.unique()` and `.exists()` against a fake-driver database bound to

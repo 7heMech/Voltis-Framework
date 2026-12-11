@@ -1,10 +1,10 @@
-import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { FragmentSplicer } from "#voltis/modules/Database/Sql/FragmentSplicer";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
 
 /**
  * Compiles a tagged-template fragment tree into the `CompiledStatement`

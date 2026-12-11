@@ -1,9 +1,9 @@
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { QueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { QueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 
 /**
  * Runs each job at once, inside the process that queued it, while keeping the

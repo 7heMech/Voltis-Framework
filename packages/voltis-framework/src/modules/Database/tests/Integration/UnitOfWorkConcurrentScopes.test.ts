@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
+import { RequestOwnedObjectError } from "#voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { MutableRow } from "#voltis/modules/Database/Orm/Types/MutableRow";
 
 /**
  * Request scopes running at once over the same rows keep apart: each

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ShippedConfigFile } from "@voltis/modules/Testing/Internal/Config/ShippedConfigFile";
+import { ShippedConfigFile } from "#voltis/modules/Testing/Internal/Config/ShippedConfigFile";
 
 /**
  * Drift guard over the real shipped files: every `config/*.ts` file of

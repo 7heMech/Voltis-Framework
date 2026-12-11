@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { LoggerConfigurator } from "#voltis/modules/Logging/Config/LoggerConfigurator";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * End-to-end test for the dispatch pipeline: log call → level gate →

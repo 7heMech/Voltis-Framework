@@ -1,6 +1,6 @@
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import type { ResolvedJobOptions } from "#voltis/modules/Queue/Types/ResolvedJobOptions";
 
 /**
  * One piece of work the queue has checked and can queue: its class found,

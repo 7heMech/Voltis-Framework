@@ -1,5 +1,5 @@
 // Composed over `live-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * The base fixture's HTTP config with method spoofing on, so a POST that

@@ -1,13 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { RecordingQueryTarget, driverResult, positionalRow } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { EmptyResultError } from "#voltis/modules/Database/Errors/EmptyResultError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { RecordingQueryTarget, driverResult, positionalRow } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * What a terminal asks the target for, and what it makes of the answer.

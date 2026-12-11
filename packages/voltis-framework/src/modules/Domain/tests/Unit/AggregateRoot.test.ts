@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock, Instant } from "@voltis/modules/DateTime/main";
-import { AggregateRoot, DomainEvent, Identity } from "@voltis/modules/Domain/main";
+import { Clock, Instant } from "#voltis/modules/DateTime/main";
+import { AggregateRoot, DomainEvent, Identity } from "#voltis/modules/Domain/main";
 
 /**
  * An aggregate root records the domain events its changes raise, and

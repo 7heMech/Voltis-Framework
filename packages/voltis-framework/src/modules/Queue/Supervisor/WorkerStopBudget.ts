@@ -1,6 +1,6 @@
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "#voltis/modules/System/Config/ShutdownConfig";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * How long a worker may take to stop once it is asked to: its drain

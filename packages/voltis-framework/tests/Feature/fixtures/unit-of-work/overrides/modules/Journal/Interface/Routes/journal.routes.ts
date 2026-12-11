@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Journal/Interface/Routes/journal.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { JournalController } from "../Controllers/JournalController";
 
 // The routes the unit-of-work feature suite drives, each to a

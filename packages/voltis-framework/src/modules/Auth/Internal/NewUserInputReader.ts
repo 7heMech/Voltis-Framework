@@ -1,10 +1,10 @@
-import { InvalidNewUserError } from "@voltis/modules/Auth/Errors/InvalidNewUserError";
-import { ReservedUserColumnError } from "@voltis/modules/Auth/Errors/ReservedUserColumnError";
-import { UnknownUserColumnError } from "@voltis/modules/Auth/Errors/UnknownUserColumnError";
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
-import type { NewUserValues } from "@voltis/modules/Auth/Types/NewUserValues";
-import type { ReservedUserColumn } from "@voltis/modules/Auth/Types/ReservedUserColumn";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { InvalidNewUserError } from "#voltis/modules/Auth/Errors/InvalidNewUserError";
+import { ReservedUserColumnError } from "#voltis/modules/Auth/Errors/ReservedUserColumnError";
+import { UnknownUserColumnError } from "#voltis/modules/Auth/Errors/UnknownUserColumnError";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
+import type { NewUserValues } from "#voltis/modules/Auth/Types/NewUserValues";
+import type { ReservedUserColumn } from "#voltis/modules/Auth/Types/ReservedUserColumn";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * Judges what `Auth.createUser()` was given, before any SQL. The types

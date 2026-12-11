@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { StreamSlot } from "@voltis/modules/Database/Transactions/StreamSlot";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
+import { StreamSlot } from "#voltis/modules/Database/Transactions/StreamSlot";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
 
 /**
  * The token a transaction's one stream is held by. It carries no

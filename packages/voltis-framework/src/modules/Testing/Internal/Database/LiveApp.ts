@@ -3,15 +3,15 @@ import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { Application } from "@voltis/modules/System/Application";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { Application } from "#voltis/modules/System/Application";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
  * A committed fixture app a live case composes over: the directory that
@@ -302,7 +302,7 @@ export class LiveApp
     private static databaseConfigSource(base: LiveAppBase, databaseConfig: DatabaseConfigShape): string
     {
         return `// Composed over \`${base.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
-            + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+            + "import type { DatabaseConfigShape } from \"#voltis/modules/Database/Config/DatabaseConfig\";\n\n"
             + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
     }
 }

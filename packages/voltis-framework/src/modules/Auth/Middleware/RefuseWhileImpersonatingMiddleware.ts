@@ -1,9 +1,9 @@
-import type { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
-import { ImpersonationActiveException } from "@voltis/modules/Auth/Exceptions/ImpersonationActiveException";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { AuthLifecycle } from "#voltis/modules/Auth/AuthLifecycle";
+import { ImpersonationActiveException } from "#voltis/modules/Auth/Exceptions/ImpersonationActiveException";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
  * Keeps a route out of reach of a user who is signed in as another

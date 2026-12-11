@@ -1,5 +1,5 @@
-import type { HttpRequestIdConfigShape } from "@voltis/modules/Http/RequestId/Config/RequestIdConfig";
-import { InvalidRequestIdConfigError } from "@voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
+import type { HttpRequestIdConfigShape } from "#voltis/modules/Http/RequestId/Config/RequestIdConfig";
+import { InvalidRequestIdConfigError } from "#voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
 
 /**
  * What the running application does with request ids, read once from the

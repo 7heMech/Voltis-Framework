@@ -1,12 +1,12 @@
-import { StandaloneConnection } from "@voltis/modules/Database/Standalone/StandaloneConnection";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
-import { LeaseRenewalUnconfirmedError } from "@voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
-import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import { StandaloneConnection } from "#voltis/modules/Database/Standalone/StandaloneConnection";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LeaseRenewer } from "#voltis/modules/Queue/Drivers/LeaseRenewer";
+import { LeaseRenewalUnconfirmedError } from "#voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "#voltis/modules/Queue/Types/JobSettlement";
+import type { DatabaseLeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
 
 /**
  * Renews leases from a worker's lease thread over a connection of its own,

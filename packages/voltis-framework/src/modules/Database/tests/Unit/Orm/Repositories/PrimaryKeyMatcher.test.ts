@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
-import { date } from "@voltis/modules/Database/Schema/Helpers/date";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { bytea } from "#voltis/modules/Database/Schema/Helpers/bytea";
+import { date } from "#voltis/modules/Database/Schema/Helpers/date";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 const arrayKeys = table("array_keys", { id: text().array().primaryKey() });
 const compositeKeys = table("composite_array_keys", { tenant: text(), id: text().array() }, { primaryKey: ["tenant", "id"] });

@@ -9,10 +9,10 @@
  * `HttpConfigMissingError`.
  */
 
-import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
-import type { HttpStreamingConfigShape } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import type { HttpSecurityHeadersConfigShape } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
-import type { HttpRequestIdConfigShape } from "@voltis/modules/Http/RequestId/Config/RequestIdConfig";
+import type { HttpCookieConfigShape } from "#voltis/modules/Http/Cookies/Config/CookieConfig";
+import type { HttpStreamingConfigShape } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { HttpSecurityHeadersConfigShape } from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import type { HttpRequestIdConfigShape } from "#voltis/modules/Http/RequestId/Config/RequestIdConfig";
 
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be

@@ -1,4 +1,4 @@
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
 
 export type DependencyMap = ReadonlyMap<string, ClassMetadata>;
 

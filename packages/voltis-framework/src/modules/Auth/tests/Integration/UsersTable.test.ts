@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
-import { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { authConfig } from "@voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
-import { AuthTableCatalogue } from "@voltis/modules/Testing/Internal/Auth/AuthTableCatalogue";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { TestUsersTableForm } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
-import type { FakeCatalogueRelation } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthTableMissingError } from "#voltis/modules/Auth/Errors/AuthTableMissingError";
+import { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import type { LockedUserRow } from "#voltis/modules/Auth/Types/LockedUserRow";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { authConfig } from "#voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
+import { AuthTableCatalogue } from "#voltis/modules/Testing/Internal/Auth/AuthTableCatalogue";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { TestUsersTableForm } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeSearchPathCatalogue } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import type { FakeCatalogueRelation } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `UsersTable`, the one class that holds a statement against the app's

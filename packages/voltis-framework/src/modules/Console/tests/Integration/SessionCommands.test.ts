@@ -1,30 +1,30 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { SessionInstallTableCommand } from "@voltis/modules/Console/Commands/SessionInstallTableCommand";
-import { SessionPruneCommand } from "@voltis/modules/Console/Commands/SessionPruneCommand";
-import { SessionRevokeCommand } from "@voltis/modules/Console/Commands/SessionRevokeCommand";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionTableMismatchError } from "@voltis/modules/Session/Errors/SessionTableMismatchError";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { ScriptedConsoleIo } from "@voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Command } from "#voltis/modules/Console/Command";
+import { SessionInstallTableCommand } from "#voltis/modules/Console/Commands/SessionInstallTableCommand";
+import { SessionPruneCommand } from "#voltis/modules/Console/Commands/SessionPruneCommand";
+import { SessionRevokeCommand } from "#voltis/modules/Console/Commands/SessionRevokeCommand";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionTableMismatchError } from "#voltis/modules/Session/Errors/SessionTableMismatchError";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import type { CommandRunOutcome } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { ScriptedConsoleIo } from "#voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeSearchPathCatalogue } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { SessionTestWiringOptions } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * The session's commands, run as the console runs them against a booted

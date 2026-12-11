@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
 
 /**
  * A browser's form can only send GET and POST, so a form's POST may name

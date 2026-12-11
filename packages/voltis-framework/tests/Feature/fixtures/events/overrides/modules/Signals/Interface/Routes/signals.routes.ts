@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Signals/Interface/Routes/signals.routes.ts`.
-import { Events, events } from "@voltis/modules/Events/main";
-import type { Router } from "@voltis/modules/Http/main";
+import { Events, events } from "#voltis/modules/Events/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { SignalRaisedEvent } from "../../Application/Events/SignalRaisedEvent";
 import { SignalsController } from "../Controllers/SignalsController";
 import { Trail } from "../Facades/Trail";

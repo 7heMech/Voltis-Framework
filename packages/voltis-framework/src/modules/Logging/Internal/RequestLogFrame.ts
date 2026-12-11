@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { RequestLogUserIds, RequestLogUserIdsReader } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
+import type { RequestLogUserIds, RequestLogUserIdsReader } from "#voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE

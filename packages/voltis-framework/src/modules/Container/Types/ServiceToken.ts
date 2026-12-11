@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * The unified key type used to identify and resolve services in the container.

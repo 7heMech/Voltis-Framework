@@ -1,5 +1,5 @@
-import type { PendingEmailChangeCodeState } from "@voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { PendingEmailChangeCodeState } from "#voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * A change of email address a user asked for and has not confirmed, as

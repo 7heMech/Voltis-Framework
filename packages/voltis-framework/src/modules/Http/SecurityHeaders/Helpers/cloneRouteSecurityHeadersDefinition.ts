@@ -1,4 +1,4 @@
-import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
+import type { RouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 
 /**
  * An independent copy of a route's security-headers holder — group

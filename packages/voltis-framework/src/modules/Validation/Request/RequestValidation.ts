@@ -1,4 +1,4 @@
-import { ValidationDefinition } from "@voltis/modules/Validation/ValidationDefinition";
+import { ValidationDefinition } from "#voltis/modules/Validation/ValidationDefinition";
 
 /**
  * Abstract base class for userland Form Request classes.

@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
 import {
     getGlobalEncryptionManager,
     hasGlobalEncryptionManager,
     resetGlobalEncryptionManager,
     setGlobalEncryptionManager,
-} from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+} from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 describe("GlobalEncryptionManagerAccessor (cross-bundle global slot)", () =>
 {

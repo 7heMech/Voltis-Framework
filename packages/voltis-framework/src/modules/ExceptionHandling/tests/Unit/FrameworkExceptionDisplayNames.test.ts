@@ -1,21 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import { AppException } from "@voltis/modules/ExceptionHandling/AppException";
-import { DomainException } from "@voltis/modules/ExceptionHandling/DomainException";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
-import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
-import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { AppException } from "#voltis/modules/ExceptionHandling/AppException";
+import { DomainException } from "#voltis/modules/ExceptionHandling/DomainException";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
+import { ConflictException } from "#voltis/modules/Http/Exceptions/ConflictException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { GoneException } from "#voltis/modules/Http/Exceptions/GoneException";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { InternalServerErrorException } from "#voltis/modules/Http/Exceptions/InternalServerErrorException";
+import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import { InvalidCursorException } from "#voltis/modules/Pagination/Exceptions/InvalidCursorException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Every framework-shipped exception class must carry a

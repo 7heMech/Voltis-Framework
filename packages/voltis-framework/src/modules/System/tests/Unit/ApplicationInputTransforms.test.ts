@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { Application } from "@voltis/modules/System/Application";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { Application } from "#voltis/modules/System/Application";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { resetCompiledArtefactsForTesting } from "#voltis/modules/System/CompiledArtefacts";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { InputTransform } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 /**
  * Verifies the COLLECT half of the input-transform declare→collect wiring: the

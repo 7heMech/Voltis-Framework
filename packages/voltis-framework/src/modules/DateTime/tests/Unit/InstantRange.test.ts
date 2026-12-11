@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { Duration, Instant } from "voltis/datetime";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
 
 /**
  * An `Instant` lies within the range of a JavaScript date, ±8.64e15

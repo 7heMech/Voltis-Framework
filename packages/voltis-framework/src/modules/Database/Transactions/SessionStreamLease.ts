@@ -1,13 +1,13 @@
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
-import type { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import type { StreamSlot } from "@voltis/modules/Database/Transactions/StreamSlot";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import type { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverCursorBatch } from "#voltis/modules/Database/Types/DriverCursorBatch";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import type { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import type { StreamSlot } from "#voltis/modules/Database/Transactions/StreamSlot";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * A stream's lease inside a transaction: the cursor runs on the

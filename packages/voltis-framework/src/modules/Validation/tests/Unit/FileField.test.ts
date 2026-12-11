@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { FileFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/FileFieldNotSupportedError";
-import { FileField } from "@voltis/modules/Validation/Fields/FileField";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { FileFieldNotSupportedError } from "#voltis/modules/Validation/Fields/Errors/FileFieldNotSupportedError";
+import { FileField } from "#voltis/modules/Validation/Fields/FileField";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * `v.file()` while file-upload validation is not supported. The field

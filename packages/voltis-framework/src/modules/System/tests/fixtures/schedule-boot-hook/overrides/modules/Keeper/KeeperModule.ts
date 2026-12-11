@@ -1,7 +1,7 @@
 // Composed over `app` as `modules/Keeper/KeeperModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { BootTrail } from "../Zeta/Application/BootTrail";
 import { SendDigestJob } from "../Zeta/Application/Jobs/SendDigestJob";
 

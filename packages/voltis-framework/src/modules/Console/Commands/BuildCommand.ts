@@ -1,13 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
-import { ViteProject } from "@voltis/modules/View/Vite/ViteProject";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { CommandManifestCompiler } from "#voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { RelativeEsmImportSpecifier } from "#voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
+import { ViteProject } from "#voltis/modules/View/Vite/ViteProject";
 
 const defaultEntryRelativePath = "main.ts";
 const wrapperRelativePath = "storage/framework/cache/main.compiled.ts";

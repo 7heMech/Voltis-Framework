@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Lifecycle/LifecycleModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { RequestScopeToken } from "./Application/Services/RequestScopeToken";
 import { Scope } from "./Interface/Facades/Scope";
 import { registerLifecycleRoutes } from "./Interface/Routes/lifecycle.routes";

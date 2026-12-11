@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { VaryHeader } from "@voltis/modules/Http/Headers/VaryHeader";
+import { VaryHeader } from "#voltis/modules/Http/Headers/VaryHeader";
 
 describe("VaryHeader", () =>
 {

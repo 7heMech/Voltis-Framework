@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { CommandSourceDiscoverer } from "@voltis/modules/Console/Manifest/CommandSourceDiscoverer";
+import { CommandSourceDiscoverer } from "#voltis/modules/Console/Manifest/CommandSourceDiscoverer";
 
 async function writeFixtureFile(absolutePath: string, contents: string): Promise<void>
 {

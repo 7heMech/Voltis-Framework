@@ -1,26 +1,26 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
-import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { GlobalExceptionResolver } from "#voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
+import { DuplicateExceptionMappingError } from "#voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 ensureTestLoggerBootstrapped();
 

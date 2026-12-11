@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { InstanceTimeDescriber } from "@voltis/modules/Console/ServerControl/InstanceTimeDescriber";
-import { Clock, Instant } from "@voltis/modules/DateTime/main";
+import { InstanceTimeDescriber } from "#voltis/modules/Console/ServerControl/InstanceTimeDescriber";
+import { Clock, Instant } from "#voltis/modules/DateTime/main";
 
 /**
  * `InstanceTimeDescriber` renders the timestamps a detached process

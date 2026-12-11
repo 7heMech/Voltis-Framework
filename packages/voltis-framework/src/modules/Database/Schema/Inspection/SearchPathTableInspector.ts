@@ -1,10 +1,10 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { NoCreationSchemaError } from "@voltis/modules/Database/Errors/NoCreationSchemaError";
-import { SearchPathSchemaMissingError } from "@voltis/modules/Database/Errors/SearchPathSchemaMissingError";
-import { SearchPathSettingParser } from "@voltis/modules/Database/Schema/Inspection/SearchPathSettingParser";
-import type { SearchPathPlacement } from "@voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import type { TableInstallStep } from "@voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { NoCreationSchemaError } from "#voltis/modules/Database/Errors/NoCreationSchemaError";
+import { SearchPathSchemaMissingError } from "#voltis/modules/Database/Errors/SearchPathSchemaMissingError";
+import { SearchPathSettingParser } from "#voltis/modules/Database/Schema/Inspection/SearchPathSettingParser";
+import type { SearchPathPlacement } from "#voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { TableInstallStep } from "#voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
 
 type RelationRow = {
     readonly creation_schema: string | null;

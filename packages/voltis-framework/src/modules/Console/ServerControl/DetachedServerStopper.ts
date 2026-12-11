@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { ServerInstanceRecorder } from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
 
 export type StopReport =
     | { readonly outcome: "not-running"; readonly cleanedStaleFiles: boolean }

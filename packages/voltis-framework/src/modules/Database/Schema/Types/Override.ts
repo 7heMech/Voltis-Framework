@@ -1,4 +1,4 @@
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * Rewrites the fields of a `ColumnState` that a patch names and keeps

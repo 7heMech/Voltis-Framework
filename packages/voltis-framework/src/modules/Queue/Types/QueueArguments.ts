@@ -1,4 +1,4 @@
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /**
  * What follows the job class in a `queue()` call: its payload, required

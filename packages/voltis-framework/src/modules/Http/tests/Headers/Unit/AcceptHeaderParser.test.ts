@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AcceptHeaderParser } from "@voltis/modules/Http/Headers/AcceptHeaderParser";
-import type { ParsedAcceptHeader, ParsedMediaRange } from "@voltis/modules/Http/Headers/AcceptHeaderParser";
+import { AcceptHeaderParser } from "#voltis/modules/Http/Headers/AcceptHeaderParser";
+import type { ParsedAcceptHeader, ParsedMediaRange } from "#voltis/modules/Http/Headers/AcceptHeaderParser";
 
 /**
  * Convenience wrapper: every test parses through the same single-use parser

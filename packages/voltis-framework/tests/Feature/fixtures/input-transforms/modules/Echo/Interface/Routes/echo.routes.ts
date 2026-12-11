@@ -1,5 +1,5 @@
-import type { Router } from "@voltis/modules/Http/main";
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/main";
 import { EchoController } from "../Controllers/EchoController";
 
 // Routes exercised by the input-transform feature suite. Each maps to an

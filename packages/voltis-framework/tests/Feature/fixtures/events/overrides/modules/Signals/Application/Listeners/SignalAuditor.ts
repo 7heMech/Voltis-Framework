@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Signals/Application/Listeners/SignalAuditor.ts`.
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/main";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/main";
 import { Subscriber } from "../../../../shared/Application/Listeners/Subscriber";
 import { SignalRaisedEvent } from "../Events/SignalRaisedEvent";
 import { SignalTrail } from "../Services/SignalTrail";

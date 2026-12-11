@@ -1,13 +1,13 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { ScheduleTaskKey } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
-import { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
-import type { ScheduleDefinitionReason } from "@voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { ScheduleTaskKey } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
+import { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import type { ScheduleDefinitionReason } from "#voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
 
 /**
  * One schedule entry while it is being declared: the work it queues,

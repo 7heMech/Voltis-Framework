@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * A queue worker's lease thread did not start, so the worker takes no job:

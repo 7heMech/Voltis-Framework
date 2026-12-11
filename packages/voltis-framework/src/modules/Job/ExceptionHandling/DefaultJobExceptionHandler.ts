@@ -1,7 +1,7 @@
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /**
  * The framework's job-channel safety floor: it always runs last and

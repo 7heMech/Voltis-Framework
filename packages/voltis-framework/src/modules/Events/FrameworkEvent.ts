@@ -1,4 +1,4 @@
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * The root of the events the framework itself dispatches: something a

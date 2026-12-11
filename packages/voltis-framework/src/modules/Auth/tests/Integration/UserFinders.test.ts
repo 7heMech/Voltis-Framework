@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { UserNotFoundError } from "#voltis/modules/Auth/Errors/UserNotFoundError";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * `Auth.findUser()`, `findUserOrFail()` and `findUserByEmail()`. What

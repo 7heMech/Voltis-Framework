@@ -1,4 +1,4 @@
-import type { Resource } from "@voltis/modules/Http/Resources/Resource";
+import type { Resource } from "#voltis/modules/Http/Resources/Resource";
 
 /** A concrete resource class, as the static methods receive it in `this`. */
 export type ResourceConstructor<ResourceType> = new () => ResourceType;

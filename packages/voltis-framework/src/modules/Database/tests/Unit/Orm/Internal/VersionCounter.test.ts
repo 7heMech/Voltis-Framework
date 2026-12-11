@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { VersionCounter } from "@voltis/modules/Database/Orm/Internal/VersionCounter";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { VersionCounter } from "#voltis/modules/Database/Orm/Internal/VersionCounter";
 
 /**
  * The one judge of what a version is, shared by the commit planner,

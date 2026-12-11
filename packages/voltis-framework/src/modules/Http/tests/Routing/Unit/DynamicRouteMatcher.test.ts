@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
 import {
     DynamicRouteCompiler,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
-import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import { createDynamicRouteCompileEntry } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
+import { materialiseMatchedRouteParameters } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { resolveCompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import type { RouteParamValues } from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import { createDynamicRouteCompileEntry } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 function matchDynamicRoute(
     routePaths: readonly string[],

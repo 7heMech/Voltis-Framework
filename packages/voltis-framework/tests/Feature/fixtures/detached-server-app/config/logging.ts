@@ -1,4 +1,4 @@
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * Console + file transports: the detached child suppresses its console

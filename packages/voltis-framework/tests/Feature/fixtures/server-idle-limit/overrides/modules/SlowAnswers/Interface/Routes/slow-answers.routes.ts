@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/SlowAnswers/Interface/Routes/slow-answers.routes.ts`.
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 import { SlowWork } from "../../Application/Services/SlowWork";
 
 /** Below the server's idle limit, and above the thirty seconds a page's client waits by default. */

@@ -1,31 +1,31 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { date } from "@voltis/modules/Database/Schema/Helpers/date";
-import { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { time } from "@voltis/modules/Database/Schema/Helpers/time";
-import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { uuidv7 } from "@voltis/modules/Database/Query/Helpers/uuidv7";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { UnrepresentableNumericValueError } from "#voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { date } from "#voltis/modules/Database/Schema/Helpers/date";
+import { doublePrecision } from "#voltis/modules/Database/Schema/Helpers/doublePrecision";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { genRandomUuid } from "#voltis/modules/Database/Query/Helpers/genRandomUuid";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { time } from "#voltis/modules/Database/Schema/Helpers/time";
+import { timestamp } from "#voltis/modules/Database/Schema/Helpers/timestamp";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { uuidv7 } from "#voltis/modules/Database/Query/Helpers/uuidv7";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
 
 /**
  * What a scalar becomes on the way back, proven where the answer is

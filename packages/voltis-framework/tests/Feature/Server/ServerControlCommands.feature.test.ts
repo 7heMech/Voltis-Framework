@@ -3,22 +3,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 
-import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
-import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { Application } from "@voltis/modules/System/main";
+import { ConsoleBootstrap } from "#voltis/modules/Console/ConsoleBootstrap";
+import { ServerAlreadyRunningError } from "#voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { Application } from "#voltis/modules/System/main";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 import { DetachedServerAppFixture } from "../Support/DetachedServerAppFixture";
 import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 // The two full serve round-trips (start → ready → live traffic → stop)
 // each pay a fixture compose plus a real detached child boot and land

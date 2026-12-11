@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 import { DropJobExceptionHandler } from "./Exceptions/DropJobExceptionHandler";
 import type { ProbeJobPayload } from "./ProbeJobPayload";
 

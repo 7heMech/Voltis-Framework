@@ -1,6 +1,6 @@
-import { ImpersonationRefusal } from "@voltis/modules/Auth/Enums/ImpersonationRefusal";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { ImpersonationRefusal } from "#voltis/modules/Auth/Enums/ImpersonationRefusal";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
 
 /**
  * Thrown by `context.auth.impersonate()` when the signed-in user may

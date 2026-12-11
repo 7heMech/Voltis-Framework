@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Registration/Infrastructure/Persistence/Schema/MembersTable.ts`.
-import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 import { teams } from "./TeamsTable";
 
 // The registered members — the table `unique()` checks. The email

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { PageLinkBuilder } from "@voltis/modules/Pagination/Links/PageLinkBuilder";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { PageLinkBuilder } from "#voltis/modules/Pagination/Links/PageLinkBuilder";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import { testRequest, testRequestBehindTrustedProxy } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The one place a link touches the request URL: what a link is built

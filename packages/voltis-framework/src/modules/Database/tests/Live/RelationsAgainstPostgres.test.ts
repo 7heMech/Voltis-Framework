@@ -1,23 +1,23 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 
-import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
-import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
-import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
-import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
-import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { RelationIntegrityError } from "#voltis/modules/Database/Errors/RelationIntegrityError";
+import { belongsTo } from "#voltis/modules/Database/Orm/Helpers/belongsTo";
+import { belongsToMany } from "#voltis/modules/Database/Orm/Helpers/belongsToMany";
+import { hasMany } from "#voltis/modules/Database/Orm/Helpers/hasMany";
+import { relations } from "#voltis/modules/Database/Orm/Helpers/relations";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { boolean } from "#voltis/modules/Database/Schema/Helpers/boolean";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveUnitOfWork } from "#voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * Table repositories' relations as PostgreSQL evaluates them: every

@@ -1,5 +1,5 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import type { QueuedClassRole } from "#voltis/modules/Job/Types/QueuedClassRole";
 
 /**
  * Thrown when queued work names a class this process does not know — a

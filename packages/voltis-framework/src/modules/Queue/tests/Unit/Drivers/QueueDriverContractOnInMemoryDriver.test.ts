@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 
-import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
-import { runQueueDriverContract } from "@voltis/modules/Testing/Internal/Queue/QueueDriverContract";
+import { InMemoryQueueDriver } from "#voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
+import { runQueueDriverContract } from "#voltis/modules/Testing/Internal/Queue/QueueDriverContract";
 
 // This file binds the queue driver contract to the in-memory driver: its
 // cases are the contract's own, declared by runQueueDriverContract(), so the

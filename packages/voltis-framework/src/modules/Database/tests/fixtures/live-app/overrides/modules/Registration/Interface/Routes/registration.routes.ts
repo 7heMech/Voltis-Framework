@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/Registration/Interface/Routes/registration.routes.ts`.
-import { HttpStatus } from "@voltis/modules/Http/main";
-import { db } from "@voltis/modules/Database/main";
-import type { Router } from "@voltis/modules/Http/main";
+import { HttpStatus } from "#voltis/modules/Http/main";
+import { db } from "#voltis/modules/Database/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { RegisterMemberRequest } from "../Requests/RegisterMemberRequest";
 import { members } from "../../Infrastructure/Persistence/Schema/MembersTable";
 

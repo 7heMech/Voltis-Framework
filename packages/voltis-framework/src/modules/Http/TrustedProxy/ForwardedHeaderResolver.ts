@@ -1,11 +1,11 @@
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import { ForwardedFacts } from "@voltis/modules/Http/TrustedProxy/ForwardedFacts";
-import { ForwardedHop } from "@voltis/modules/Http/TrustedProxy/ForwardedHop";
-import { ForwardedHeaderParser } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedHeaderParser";
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { ForwardedFacts } from "#voltis/modules/Http/TrustedProxy/ForwardedFacts";
+import { ForwardedHop } from "#voltis/modules/Http/TrustedProxy/ForwardedHop";
+import { ForwardedHeaderParser } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedHeaderParser";
+import { normaliseRoutePath } from "#voltis/modules/Http/Routing/RoutePath";
 
 /**
  * The per-request facts the resolver needs, gathered by the server: the

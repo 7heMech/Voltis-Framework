@@ -1,7 +1,7 @@
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Reads what the unit of work records about an object from the row the

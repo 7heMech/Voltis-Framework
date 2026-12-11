@@ -5,27 +5,27 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/RunningProcesses";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import { DetachedQueueReaper } from "@voltis/modules/Testing/Internal/Queue/DetachedQueueReaper";
-import { QueueInstanceFiles } from "@voltis/modules/Testing/Internal/Queue/QueueInstanceFiles";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
+import { QueueStartCheck } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { RunningProcesses } from "#voltis/modules/Testing/Internal/Process/RunningProcesses";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { DetachedQueueReaper } from "#voltis/modules/Testing/Internal/Queue/DetachedQueueReaper";
+import { QueueInstanceFiles } from "#voltis/modules/Testing/Internal/Queue/QueueInstanceFiles";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { TestQueueSnapshots } from "#voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
 
 /**
  * The queue's detached control commands as an operator runs them: real

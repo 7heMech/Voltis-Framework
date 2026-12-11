@@ -1,4 +1,4 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown by `MailFrameworkModule.register` when a required `mail.*` config

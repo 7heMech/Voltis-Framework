@@ -3,13 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
-import { ViewRenderHarness } from "@voltis/modules/Testing/Internal/View/ViewRenderHarness";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { html } from "@voltis/modules/View/Helpers/html";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { ScriptedViewRenderContext } from "#voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { ViewRenderHarness } from "#voltis/modules/Testing/Internal/View/ViewRenderHarness";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { html } from "#voltis/modules/View/Helpers/html";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A page calls `assets()` from many places: its layout for the entry

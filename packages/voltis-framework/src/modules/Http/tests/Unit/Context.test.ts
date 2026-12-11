@@ -1,20 +1,20 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
-import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
-import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnavailableError";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { RespondToMap } from "@voltis/modules/Http/Context";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { RequestAuth } from "#voltis/modules/Auth/RequestAuth";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { RequestAuthBinding } from "#voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import { AuthUnavailableError } from "#voltis/modules/Http/Auth/Errors/AuthUnavailableError";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { NotAcceptableException } from "#voltis/modules/Http/Exceptions/NotAcceptableException";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareIdentity } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { RespondToMap } from "#voltis/modules/Http/Context";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `Context`, the object every handler and middleware is given for one

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { ConnectionSideConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { PostgresDriver } from "#voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { ConnectionSideConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 const driver = new PostgresDriver();
 

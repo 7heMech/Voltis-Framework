@@ -1,29 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { Context } from "@voltis/modules/Http/Context";
-import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
-import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SentRequest, SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import type { Context } from "#voltis/modules/Http/Context";
+import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { CsrfOriginException } from "#voltis/modules/Http/Exceptions/CsrfOriginException";
+import { CsrfTokenMismatchException } from "#voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import { VerifyCsrfTokenMiddleware } from "#voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest, SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * What the default exception handler answers when the CSRF check refuses

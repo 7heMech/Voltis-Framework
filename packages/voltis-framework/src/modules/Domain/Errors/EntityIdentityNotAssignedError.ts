@@ -1,4 +1,4 @@
-import { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
+import { DomainModelError } from "#voltis/modules/Domain/Errors/DomainModelError";
 
 /**
  * Thrown by `Entity.getId()` while the entity's id is still pending:

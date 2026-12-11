@@ -1,4 +1,4 @@
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
+import { normaliseRoutePath } from "#voltis/modules/Http/Routing/RoutePath";
 
 /**
  * A tiny, segment-bounded path matcher backing `request.url.is(...)`.

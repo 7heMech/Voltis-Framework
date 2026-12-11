@@ -1,12 +1,12 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * What `table.$except(...columns)` returns: every column of the table

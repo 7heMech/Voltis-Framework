@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LogLevel, logLevelName, parseLogLevelName } from "@voltis/modules/Logging/LogLevel";
+import { LogLevel, logLevelName, parseLogLevelName } from "#voltis/modules/Logging/LogLevel";
 
 describe("LogLevel", () => {
     describe("numeric ordering", () => {

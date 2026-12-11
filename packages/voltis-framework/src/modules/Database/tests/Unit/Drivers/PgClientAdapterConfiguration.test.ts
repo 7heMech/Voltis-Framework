@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
-import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { PgClientAdapter } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
+import { PgErrorTranslator } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { UnrepresentableTemporalValueError } from "#voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 const FAKE_TARGET_DESCRIPTION = "postgres://app_user:***@db.internal:5432/app";
 

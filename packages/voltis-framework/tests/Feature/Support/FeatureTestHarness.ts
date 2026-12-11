@@ -1,6 +1,6 @@
 import { afterEach, beforeEach } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { FeatureApp } from "./FeatureApp";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 

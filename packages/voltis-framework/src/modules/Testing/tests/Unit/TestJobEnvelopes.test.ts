@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { ScheduleRunner } from "#voltis/modules/Queue/Scheduling/ScheduleRunner";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * The envelopes the queue suites hand drivers directly. Their ids decide

@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
-import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
+import { BrowserImportGuard } from "#voltis/modules/View/Vite/BrowserImportGuard";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
 
 /**
  * Every import Vite resolves for a page passes the guard first. The
@@ -67,7 +67,7 @@ describe("BrowserImportGuard", () =>
             ["the framework's root", "voltis", "the framework's server code", true],
             ["a framework path", "voltis/http", "the framework's server code", true],
             ["a framework path with a query", "voltis/http?raw", "the framework's server code", true],
-            ["the framework's own source", "@voltis/modules/Http/main", "the framework's own source, which only the framework imports", true],
+            ["the framework's own source", "#voltis/modules/Http/main", "the framework's own source, which only the framework imports", true],
             ["Bun", "bun", "one of Bun's own modules, which no browser has", false],
             ["one of Bun's modules", "bun:sqlite", "one of Bun's own modules, which no browser has", false],
             ["one of Node's modules", "node:path", "one of Node's own modules, which no browser has", false],
@@ -123,6 +123,8 @@ describe("BrowserImportGuard", () =>
             ["a package's path", "vue-router/auto"],
             ["a package whose name starts with the framework's", "voltis-ui"],
             ["a scope whose name starts with the framework's", "@voltis-ui/button"],
+            ["a package in the scope named after the framework", "@voltis/button"],
+            ["a # path whose name starts with the framework's", "#voltis-ui/button"],
             ["a package named node", "node"],
             ["a package whose name starts with bun", "bunyan"],
             ["a relative path", "./App.vue"],

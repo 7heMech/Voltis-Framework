@@ -1,6 +1,6 @@
-import { ApplicationSourceWatch } from "@voltis/modules/Console/Development/ApplicationSourceWatch";
-import type { SourceWatch } from "@voltis/modules/Console/Development/Types/SourceWatch";
-import type { SourceWatchOptions } from "@voltis/modules/Console/Development/Types/SourceWatchOptions";
+import { ApplicationSourceWatch } from "#voltis/modules/Console/Development/ApplicationSourceWatch";
+import type { SourceWatch } from "#voltis/modules/Console/Development/Types/SourceWatch";
+import type { SourceWatchOptions } from "#voltis/modules/Console/Development/Types/SourceWatchOptions";
 
 /**
  * Thin injectable seam over the file system's change notifications for

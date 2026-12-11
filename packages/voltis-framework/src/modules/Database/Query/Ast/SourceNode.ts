@@ -1,9 +1,9 @@
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { ExpressionNode, SqlTypeNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /** One declared column as a table source carries it: the property the row is keyed by, the SQL column, and what the decoder needs. */
 export type TableSourceColumnNode = {

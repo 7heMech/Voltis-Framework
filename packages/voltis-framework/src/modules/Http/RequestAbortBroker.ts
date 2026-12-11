@@ -1,6 +1,6 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LoggedRequestAddress } from "#voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * The framework-owned, per-request abort authority — one composite

@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/SessionProbe/Interface/Routes/session-probe.routes.ts`.
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import type { Router } from "@voltis/modules/Http/main";
-import { SessionLockMiddleware, SessionMiddleware, SessionSchema } from "@voltis/modules/Session/main";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import type { Router } from "#voltis/modules/Http/main";
+import { SessionLockMiddleware, SessionMiddleware, SessionSchema } from "#voltis/modules/Session/main";
 
 const ProbeSession = SessionSchema.define("probe", { visits: SessionSchema.value<number>() });
 

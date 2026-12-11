@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * `validateParsedInput()` is the console entry point into the shared

@@ -1,20 +1,20 @@
-import { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
-import { ConstraintNameFactory } from "@voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
-import { ForeignKeyColumnsStep } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
-import { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ConstraintColumn } from "@voltis/modules/Database/Schema/Types/ConstraintColumn";
-import type { ResolvedCheckConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedCheckConstraint";
-import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
-import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
-import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
-import type { TableConstraintCallbacks } from "@voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
-import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import { CheckConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+import { ConstraintNameFactory } from "#voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
+import { ForeignKeyColumnsStep } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
+import { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import { IndexDefinition } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { UniqueConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ConstraintColumn } from "#voltis/modules/Database/Schema/Types/ConstraintColumn";
+import type { ResolvedCheckConstraint } from "#voltis/modules/Database/Schema/Types/ResolvedCheckConstraint";
+import type { ResolvedForeignKey } from "#voltis/modules/Database/Schema/Types/ResolvedForeignKey";
+import type { ResolvedIndex } from "#voltis/modules/Database/Schema/Types/ResolvedIndex";
+import type { ResolvedUniqueConstraint } from "#voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
+import type { TableConstraintCallbacks } from "#voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
+import type { TableConstraints } from "#voltis/modules/Database/Schema/Types/TableConstraints";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * Runs the four table-level callbacks of `table()` against the

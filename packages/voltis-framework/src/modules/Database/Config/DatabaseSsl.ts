@@ -1,8 +1,8 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
-import type { CertificateSource, DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseEnvInvalidError } from "#voltis/modules/Database/Errors/DatabaseEnvInvalidError";
+import type { CertificateSource, DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { SslMode } from "#voltis/modules/Database/Types/SslMode";
 
 /**
  * The one-line TLS wiring for config files: `ssl: DatabaseSsl.fromEnv()`

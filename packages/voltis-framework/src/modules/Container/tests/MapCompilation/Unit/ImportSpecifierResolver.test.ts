@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ImportSpecifierResolver } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
-import type { PathAliasMapping } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
+import { ImportSpecifierResolver } from "#voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
+import type { PathAliasMapping } from "#voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
 
 const exampleBasePath = "/app";
 

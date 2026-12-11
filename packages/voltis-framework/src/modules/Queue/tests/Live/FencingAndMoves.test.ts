@@ -1,26 +1,26 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
-import { FailureText } from "@voltis/modules/Queue/Internal/FailureText";
-import type { JobFailureRecord } from "@voltis/modules/Queue/Types/JobSettlement";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { DatabaseQueueDriver } from "#voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import { QueueTablesMissingError } from "#voltis/modules/Queue/Errors/QueueTablesMissingError";
+import { FailureText } from "#voltis/modules/Queue/Internal/FailureText";
+import type { JobFailureRecord } from "#voltis/modules/Queue/Types/JobSettlement";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { JobReservation } from "#voltis/modules/Queue/Types/JobReservation";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * What the database driver's settling verbs leave in the tables, read

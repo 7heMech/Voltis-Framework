@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
-import { LocalFile } from "@voltis/modules/Storage/LocalFile";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { PublicFolderBuilder } from "#voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+import { LocalFile } from "#voltis/modules/Storage/LocalFile";
 
 /**
  * `LocalFile` is the one wrapper the framework serves a file through. A

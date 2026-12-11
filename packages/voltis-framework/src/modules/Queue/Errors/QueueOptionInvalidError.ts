@@ -1,5 +1,5 @@
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * Thrown when a job, or a queued listener, declares or is queued with an

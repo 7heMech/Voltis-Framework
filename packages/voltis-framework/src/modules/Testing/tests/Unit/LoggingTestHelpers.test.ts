@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     CannotWriteImmediatelyTransport,
     CapturingTransport,
@@ -15,7 +15,7 @@ import {
     installCapturingLogger,
     recordsCapturedOnChannel,
     warningsCapturedBy,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * What a suite reads back from the capturing logger. A record reaches

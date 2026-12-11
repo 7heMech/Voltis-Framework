@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { MemoryProcessor } from "#voltis/modules/Logging/Processors/MemoryProcessor";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("MemoryProcessor", () => {
     test("attaches an extra.memory snapshot with rss and heapUsed in bytes", () => {

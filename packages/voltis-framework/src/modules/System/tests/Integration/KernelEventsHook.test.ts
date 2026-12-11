@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { Events } from "@voltis/modules/Events/Events";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Application } from "@voltis/modules/System/Application";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { SystemKernel } from "@voltis/modules/System/SystemKernel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { Events } from "#voltis/modules/Events/Events";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Application } from "#voltis/modules/System/Application";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { SystemKernel } from "#voltis/modules/System/SystemKernel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Where a module's `events()` hook runs in a boot: after every module's

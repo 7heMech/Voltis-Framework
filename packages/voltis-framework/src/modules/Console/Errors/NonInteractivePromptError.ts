@@ -1,4 +1,4 @@
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
 
 /**
  * Thrown when a prompt with no fallback value is reached while

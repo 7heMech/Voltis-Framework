@@ -1,4 +1,4 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
 
 /**
  * Thrown when a `Backoff` is given values it cannot honour: a duration

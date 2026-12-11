@@ -1,4 +1,4 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
 
 /**
  * Fail-closed emission for every operator, function name, join kind,

@@ -1,4 +1,4 @@
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * A timeout that can run longer than one `setTimeout` can: past

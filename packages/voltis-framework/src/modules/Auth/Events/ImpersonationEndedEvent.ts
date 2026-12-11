@@ -1,6 +1,6 @@
-import type { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Signing in as another user ended: the impersonator's session, saved,

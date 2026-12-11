@@ -1,4 +1,4 @@
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
 
 /**
  * Reads the method a submitted HTML form asks to be handled as.

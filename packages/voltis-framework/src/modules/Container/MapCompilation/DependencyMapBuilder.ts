@@ -1,5 +1,5 @@
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { MutableDependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { MutableDependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
 
 export class DependencyMapBuilder
 {

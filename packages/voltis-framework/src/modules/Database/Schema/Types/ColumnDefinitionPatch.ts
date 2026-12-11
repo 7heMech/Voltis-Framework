@@ -1,8 +1,8 @@
-import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
-import type { ColumnReferenceFacts } from "@voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { GeneratedColumnFacts } from "@voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
-import type { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import type { ColumnDefault } from "#voltis/modules/Database/Schema/Types/ColumnDefault";
+import type { ColumnReferenceFacts } from "#voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { GeneratedColumnFacts } from "#voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
+import type { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
 
 /**
  * The fields a modifier may rewrite when it clones a declaration —

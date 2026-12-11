@@ -3,13 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import type { ViteManifestChunkDescription } from "@voltis/modules/Testing/Internal/View/Types/ViteManifestChunkDescription";
-import { AssetManifest } from "@voltis/modules/View/Assets/AssetManifest";
-import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
-import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
-import { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import type { ViteManifestChunkDescription } from "#voltis/modules/Testing/Internal/View/Types/ViteManifestChunkDescription";
+import { AssetManifest } from "#voltis/modules/View/Assets/AssetManifest";
+import { AssetEntryNotFoundError } from "#voltis/modules/View/Errors/AssetEntryNotFoundError";
+import { AssetManifestInvalidError } from "#voltis/modules/View/Errors/AssetManifestInvalidError";
+import { AssetManifestMissingError } from "#voltis/modules/View/Errors/AssetManifestMissingError";
 
 /**
  * The build's manifest is a file on disk, and its paths are written

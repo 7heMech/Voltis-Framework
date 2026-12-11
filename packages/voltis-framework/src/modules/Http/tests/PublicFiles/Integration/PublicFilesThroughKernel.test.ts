@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync, symlinkSync } from "node:fs";
 
-import type { Context } from "@voltis/modules/Http/Context";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
-import { ensureTestLoggerBootstrapped, installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { Context } from "#voltis/modules/Http/Context";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { PublicFolderBuilder } from "#voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+import { ensureTestLoggerBootstrapped, installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * A public file is answered ahead of routing, as the last step of the

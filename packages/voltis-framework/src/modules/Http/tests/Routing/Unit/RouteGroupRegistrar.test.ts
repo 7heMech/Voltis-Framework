@@ -1,15 +1,15 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
-import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
-import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
-import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { RouteGroupRegistrar } from "#voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import { GroupSecurityHeadersOptOutError } from "#voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
+import type { RouteDefinitionMetadata } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 type CapturedRegistration = {
     method: HttpMethod;

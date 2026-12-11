@@ -1,4 +1,4 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * An `update` or `delete` reached execution with no `where` clause and

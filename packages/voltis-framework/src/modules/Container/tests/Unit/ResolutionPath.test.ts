@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
-import { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
-import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { CaptiveResolutionError } from "#voltis/modules/Container/Errors/CaptiveResolutionError";
+import { ResolutionPath } from "#voltis/modules/Container/ResolutionPath";
+import type { InFlightResolution } from "#voltis/modules/Container/Types/InFlightResolution";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 // The cycle and wait cases descend into transient keys: the lifetime no
 // lifetime rule applies to, so they pin the path's bookkeeping alone.

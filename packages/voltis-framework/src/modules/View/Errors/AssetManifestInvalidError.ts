@@ -1,4 +1,4 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown when the manifest of the front-end build cannot be read as

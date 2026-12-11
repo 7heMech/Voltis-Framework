@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Uri } from "@voltis/modules/Http/Url/Uri";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
 
 // The immutable, fluent Uri value object wraps the platform `URL` to add
 // immutability and a focused surface. Every `with*` method returns a NEW Uri,

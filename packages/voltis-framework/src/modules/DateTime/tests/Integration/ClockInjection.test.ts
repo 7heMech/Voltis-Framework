@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Clock, Duration, FrozenClock, Instant, SystemClock } from "voltis/datetime";
-import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { DateTimeFrameworkModule } from "#voltis/modules/DateTime/DateTimeFrameworkModule";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("DateTimeFrameworkModule — Clock DI registration is transient", () =>
 {

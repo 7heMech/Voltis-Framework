@@ -1,5 +1,5 @@
-import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { OwnedChildren } from "#voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * Which parts an object owns, read through its binding's part

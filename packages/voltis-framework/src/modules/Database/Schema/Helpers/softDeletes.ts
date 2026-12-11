@@ -1,5 +1,5 @@
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { SoftDeleteColumns } from "#voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 
 /**
  * The conventional soft-delete marker, spread into a column map —

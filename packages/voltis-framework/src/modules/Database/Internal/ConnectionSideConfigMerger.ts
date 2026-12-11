@@ -1,11 +1,11 @@
-import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { SessionResetMode } from "#voltis/modules/Database/Types/SessionResetMode";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 import type {
     ConnectionSideConfig,
     DatabaseConnectionConfig,
     DatabasePoolConfig,
-} from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
+} from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
 
 /**
  * The single owner of "what does one SIDE of a connection entry

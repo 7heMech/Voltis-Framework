@@ -1,5 +1,5 @@
-import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import type { PaginationConfigShape } from "#voltis/modules/Pagination/Config/PaginationConfig";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
 
 /**
  * Canonical `pagination.*` config payload for framework test fixtures.
@@ -15,7 +15,7 @@ import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtect
  * Re-export this from each fixture's `config/pagination.ts`:
  *
  * ```ts
- * export { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+ * export { paginationConfig } from "#voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
  * ```
  *
  * Mirrors the canonical defaults shipped to userland by

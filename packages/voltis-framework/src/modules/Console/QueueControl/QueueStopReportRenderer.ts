@@ -1,7 +1,7 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import type { QueueStopReport, StatusFileStanding, WorkerStopRecord } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { DetachedQueueStopper } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import type { QueueStopReport, StatusFileStanding, WorkerStopRecord } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 /** A status file the stop could not account for. */
 type UncheckedStatusFile = Exclude<StatusFileStanding, { readonly standing: "accounted-for" }>;

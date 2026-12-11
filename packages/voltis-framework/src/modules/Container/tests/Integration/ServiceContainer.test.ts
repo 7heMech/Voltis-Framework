@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "#voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 class ServiceExample
 {

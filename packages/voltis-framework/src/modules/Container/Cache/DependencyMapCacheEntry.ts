@@ -1,4 +1,4 @@
-import type { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 export type SerialisedParameterMetadata = {
     readonly name: string;

@@ -2,24 +2,24 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
-import { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/InvalidResetLinkException";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { ComposedAuthLiveApp, RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import type { ReadAuthMail } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import type { LiveAnsweredUser, SignedUpLiveUser } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { InvalidCredentialsException } from "#voltis/modules/Auth/Exceptions/InvalidCredentialsException";
+import { InvalidResetLinkException } from "#voltis/modules/Auth/Exceptions/InvalidResetLinkException";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { ComposedAuthLiveApp, RecordedAuthEvent } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import type { ReadAuthMail } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { LiveAnsweredUser, SignedUpLiveUser } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * The auth system run from a minified build, as a deploy runs it. The

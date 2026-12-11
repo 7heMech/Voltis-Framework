@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { Context } from "#voltis/modules/Http/Context";
+import { CorsMiddleware } from "#voltis/modules/Http/Cors/CorsMiddleware";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import {
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * The HTTP kernel's quiet-abort suppression, seen from the graceful-shutdown

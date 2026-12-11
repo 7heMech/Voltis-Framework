@@ -1,4 +1,4 @@
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * Options for `.exists(column, options)`, captured when the chain is

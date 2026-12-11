@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DeclaredPrimaryKeyTable } from "@voltis/modules/Database/Schema/Types/DeclaredPrimaryKeyTable";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DeclaredPrimaryKeyTable } from "#voltis/modules/Database/Schema/Types/DeclaredPrimaryKeyTable";
 
 /** The property names of the columns declared with `.primaryKey()`. */
 type FlaggedKeyNames<TableType extends AnyTable> = {

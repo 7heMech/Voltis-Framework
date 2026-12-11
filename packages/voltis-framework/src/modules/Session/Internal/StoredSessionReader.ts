@@ -1,13 +1,13 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
-import { SessionValueCodec } from "@voltis/modules/Session/Payload/SessionValueCodec";
-import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { StoredFrameworkValue } from "@voltis/modules/Session/Types/StoredFrameworkValue";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionDriverSource } from "#voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentifiers } from "#voltis/modules/Session/Internal/SessionIdentifiers";
+import { SessionValueCodec } from "#voltis/modules/Session/Payload/SessionValueCodec";
+import type { SessionSettings } from "#voltis/modules/Session/SessionSettings";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { StoredFrameworkValue } from "#voltis/modules/Session/Types/StoredFrameworkValue";
 
 /**
  * Reads stored sessions for another framework module, outside any

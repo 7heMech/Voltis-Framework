@@ -1,4 +1,4 @@
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
 
 /**
  * Thrown when a supplied route parameter value fails the route's own inline

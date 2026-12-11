@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
-import type { PublishableEventClass } from "@voltis/modules/Events/Types/PublishableEventClass";
-import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
-import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistryClosedError } from "#voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { ListenerRegistration } from "#voltis/modules/Events/Types/ListenerRegistration";
+import type { PublishableEventClass } from "#voltis/modules/Events/Types/PublishableEventClass";
+import type { QueuedListenerQueue } from "#voltis/modules/Events/Types/QueuedListenerQueue";
+import type { RegistrationOrigin } from "#voltis/modules/Events/Types/RegistrationOrigin";
 
 /**
  * The registry every event's listeners are read from: what an event of

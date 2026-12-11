@@ -1,30 +1,30 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { ManualTransactionOpenError } from "#voltis/modules/Database/Errors/ManualTransactionOpenError";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { UpsertRaceError } from "#voltis/modules/Database/Errors/UpsertRaceError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { duplicateOf } from "#voltis/modules/Database/Orm/Helpers/duplicateOf";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import { uuidPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
  * How a table repository's upserts write at once and hand back a

@@ -1,24 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
-import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
-import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
-import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { ensureTestLoggerBootstrapped, installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { InMemorySessionDriver } from "@voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SeededSession } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { SessionInTransactionError } from "#voltis/modules/Session/Errors/SessionInTransactionError";
+import { SessionNotStartedError } from "#voltis/modules/Session/Errors/SessionNotStartedError";
+import { SessionLockMiddleware } from "#voltis/modules/Session/Middleware/SessionLockMiddleware";
+import { SessionMiddleware } from "#voltis/modules/Session/Middleware/SessionMiddleware";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ensureTestLoggerBootstrapped, installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { InMemorySessionDriver } from "#voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SeededSession } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
  * The session lock, through the real kernel: on a route that reads a

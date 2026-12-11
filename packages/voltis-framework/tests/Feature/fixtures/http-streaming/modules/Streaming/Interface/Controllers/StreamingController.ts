@@ -1,4 +1,4 @@
-import { Context, Controller, HttpResponse, bindController } from "@voltis/modules/Http/main";
+import { Context, Controller, HttpResponse, bindController } from "#voltis/modules/Http/main";
 import { StreamProbeStore } from "../../Application/Services/StreamProbeStore";
 
 /**

@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "#voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ensureTestLoggerBootstrapped, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * Builders inside a transaction. The machinery is the raw verbs' own —

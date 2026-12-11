@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { join, relative, sep } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { ClassNameReadScanner } from "#voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
 
 /**
  * The ORM keys everything by identity: maps by the table declaration

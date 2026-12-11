@@ -1,21 +1,21 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import type { SmtpMailDriver } from "@voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { createWrittenTestLogRecord, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import type { SmtpMailDriver } from "#voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { createWrittenTestLogRecord, flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { ReceivedMail } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * The SMTP driver against a real mail server on the machine: how it

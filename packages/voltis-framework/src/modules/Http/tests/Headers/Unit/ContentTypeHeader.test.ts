@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { ContentTypeHeader } from "#voltis/modules/Http/Headers/ContentTypeHeader";
 
 describe("ContentTypeHeader", () =>
 {

@@ -1,6 +1,6 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * A check constraint declaration — what `check(name, condition)`

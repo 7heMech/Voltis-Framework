@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
 
 /**
  * The numbered page as a value: the facts it derives from its fields

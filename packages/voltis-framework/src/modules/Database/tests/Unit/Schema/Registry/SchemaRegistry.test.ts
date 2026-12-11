@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
-import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { RegisteredEnum } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
-import type { RegisteredTable } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
+import { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { EnumSite } from "#voltis/modules/Database/Schema/Registry/Types/EnumSite";
+import type { ExportSite } from "#voltis/modules/Database/Schema/Registry/Types/ExportSite";
+import type { RegisteredEnum } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
+import type { RegisteredTable } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
 
 /**
  * The registry is fed exactly what the schema scan's loader feeds it:

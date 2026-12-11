@@ -1,12 +1,12 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import type { ArrayOperators } from "@voltis/modules/Database/Query/Expressions/Types/ArrayOperators";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BindNodes } from "#voltis/modules/Database/Query/Expressions/Internal/BindNodes";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { ArrayOperators } from "#voltis/modules/Database/Query/Expressions/Types/ArrayOperators";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /** The element type of an array cell. */
 type ElementOf<Type> = NonNullable<Type> extends readonly (infer Element)[] ? Element : never;

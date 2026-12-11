@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
-import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { LinkedOffsetPageEnvelope, OffsetPageEnvelope } from "@voltis/modules/Pagination/Types/OffsetPageEnvelope";
-import type { LinkedPageEnvelope, PageEnvelope } from "@voltis/modules/Pagination/Types/PageEnvelope";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { KeysetPageLinks } from "#voltis/modules/Pagination/Links/Types/KeysetPageLinks";
+import type { OffsetPageLinks } from "#voltis/modules/Pagination/Links/Types/OffsetPageLinks";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { LinkedOffsetPageEnvelope, OffsetPageEnvelope } from "#voltis/modules/Pagination/Types/OffsetPageEnvelope";
+import type { LinkedPageEnvelope, PageEnvelope } from "#voltis/modules/Pagination/Types/PageEnvelope";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The page classes at the type level: the row type flows through the

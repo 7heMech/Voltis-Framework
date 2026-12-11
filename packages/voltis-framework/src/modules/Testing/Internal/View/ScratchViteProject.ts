@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { build, createServer } from "vite";
 import type { ViteDevServer } from "vite";
-import type { ViteBuildOutcome } from "@voltis/modules/Testing/Internal/View/Types/ViteBuildOutcome";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { voltis } from "@voltis/modules/View/Vite/Helpers/voltis";
+import type { ViteBuildOutcome } from "#voltis/modules/Testing/Internal/View/Types/ViteBuildOutcome";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { voltis } from "#voltis/modules/View/Vite/Helpers/voltis";
 
 /**
  * A small front end in a temp dir, built or served by a real Vite

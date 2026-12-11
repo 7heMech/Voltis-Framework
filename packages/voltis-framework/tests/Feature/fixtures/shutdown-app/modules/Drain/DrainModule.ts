@@ -1,6 +1,6 @@
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerDrainRoutes } from "./Interface/Routes/drain.routes";
 
 export class DrainModule extends Module

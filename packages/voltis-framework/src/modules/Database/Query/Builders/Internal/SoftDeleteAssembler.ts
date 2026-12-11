@@ -1,19 +1,19 @@
-import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
-import type { ColumnNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SoftDeleteMode } from "#voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import { UnaryOperator } from "#voltis/modules/Database/Query/Ast/UnaryOperator";
+import type { ColumnNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 import type {
     DeleteStatementNode,
     MergeStatementNode,
     SelectStatementNode,
     SetOperationNode,
     UpdateStatementNode,
-} from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { JoinNode, SourceNode, TableSourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+} from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { JoinNode, SourceNode, TableSourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { SoftDeleteScope } from "#voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
 
 /**
  * The read filter for tables declaring the `softDeletes` option: turns

@@ -1,8 +1,8 @@
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
-import type { StagedOperation } from "@voltis/modules/Database/Orm/Types/StagedOperation";
-import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { StagedEntry } from "#voltis/modules/Database/Orm/Types/StagedEntry";
+import type { StagedOperation } from "#voltis/modules/Database/Orm/Types/StagedOperation";
+import type { StagingPersistence } from "#voltis/modules/Database/Orm/Types/StagingPersistence";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * One request scope's staged writes: each object with what the next

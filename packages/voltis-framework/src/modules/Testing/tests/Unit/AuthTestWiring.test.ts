@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { SignedInClient } from "@voltis/modules/Testing/Internal/Auth/SignedInClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { SendAuthMailJob } from "#voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { AuthModuleBoot } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { SignedInClient } from "#voltis/modules/Testing/Internal/Auth/SignedInClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The Auth module as `AuthTestWiring` assembles it for the module's own

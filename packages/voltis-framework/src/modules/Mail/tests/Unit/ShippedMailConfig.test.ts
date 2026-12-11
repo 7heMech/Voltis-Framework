@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
 
 /**
  * Drift guard over the real shipped files, not a fixture: the

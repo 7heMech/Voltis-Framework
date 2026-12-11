@@ -1,21 +1,21 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendCount } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
-import type { LiveManagerOptions } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { EntityNotFoundError } from "#voltis/modules/Database/Errors/EntityNotFoundError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { bytea } from "#voltis/modules/Database/Schema/Helpers/bytea";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveUnitOfWork } from "#voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import type { LiveManagerOptions } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
 
 /**
  * Table repositories against a real PostgreSQL server: rows read,

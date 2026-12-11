@@ -1,5 +1,5 @@
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Channel-agnostic abstract base for userland exception handlers.

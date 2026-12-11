@@ -1,6 +1,6 @@
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { PageEnvelope } from "@voltis/modules/Pagination/Types/PageEnvelope";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { PageEnvelope } from "#voltis/modules/Pagination/Types/PageEnvelope";
 
 /**
  * What a keyset page is built from. The flags are DERIVED from the

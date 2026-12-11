@@ -1,5 +1,5 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
-import type { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import type { ApplicationEnvironment } from "#voltis/modules/Config/Types/ApplicationEnvironment";
 
 /**
  * `app.hostname` is present but `app.port` is intentionally omitted.

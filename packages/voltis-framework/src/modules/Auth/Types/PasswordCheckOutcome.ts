@@ -1,5 +1,5 @@
-import type { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * What checking an address and a password came to:

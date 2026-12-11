@@ -1,11 +1,11 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
-import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { IsoParser } from "#voltis/modules/DateTime/Internal/IsoParser";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import type { DurationFields } from "#voltis/modules/DateTime/Types/DurationFields";
+import type { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { resolveDefaultLocale, resolveIsoPrecision } from "#voltis/modules/DateTime/Internal/DefaultsResolver";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 const MILLISECONDS_PER_SECOND = 1_000;
 const MILLISECONDS_PER_MINUTE = 60 * MILLISECONDS_PER_SECOND;

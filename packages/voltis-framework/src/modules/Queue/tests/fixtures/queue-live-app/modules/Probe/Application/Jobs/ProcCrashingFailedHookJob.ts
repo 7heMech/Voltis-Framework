@@ -1,5 +1,5 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
+import { Job } from "#voltis/modules/Application/Job";
+import { JobWorkerLostError } from "#voltis/modules/Job/Errors/JobWorkerLostError";
 import { ProbeNotes } from "../Services/ProbeNotes";
 import type { ProbeJobPayload } from "./ProbeJobPayload";
 

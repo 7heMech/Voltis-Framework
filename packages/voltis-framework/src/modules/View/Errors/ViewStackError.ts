@@ -1,5 +1,5 @@
-import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewStackReason } from "#voltis/modules/View/Enums/ViewStackReason";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown while a page renders when a stack is used in a way that cannot

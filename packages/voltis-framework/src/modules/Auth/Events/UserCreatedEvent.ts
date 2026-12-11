@@ -1,5 +1,5 @@
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A user was created by `Auth.createUser()`.

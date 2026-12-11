@@ -1,4 +1,4 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * A commit or repository upsert was called while a `beginTransaction()`

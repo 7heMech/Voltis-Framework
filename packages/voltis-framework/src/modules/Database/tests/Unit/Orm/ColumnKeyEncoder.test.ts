@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import { ColumnKeyEncoder } from "#voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 
 describe("column key encoding respects SQL equality", () => {
     test("integer coercion never spreads into JSON primitives or text spelling", () => {

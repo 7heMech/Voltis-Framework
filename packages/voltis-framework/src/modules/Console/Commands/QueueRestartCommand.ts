@@ -1,16 +1,16 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
-import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
-import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import { QueueStopReportRenderer } from "@voltis/modules/Console/QueueControl/QueueStopReportRenderer";
-import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
-import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DetachedQueueStopper } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { QueueLaunchCommand } from "#voltis/modules/Console/QueueControl/QueueLaunchCommand";
+import { QueueLaunchReportRenderer } from "#voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
+import { QueueStartCheck } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import { QueueStopReportRenderer } from "#voltis/modules/Console/QueueControl/QueueStopReportRenderer";
+import { EntryResolver, type ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusFileReading } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
+import type { QueueStatusSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * Implements `voltis queue:restart`: stop the running queue workers, then

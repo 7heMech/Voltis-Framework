@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { Publisher } from "@voltis/modules/Application/Publisher";
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { PublicationRegistrar } from "@voltis/modules/Events/PublicationRegistrar";
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { Publisher } from "#voltis/modules/Application/Publisher";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { PublicationRegistrar } from "#voltis/modules/Events/PublicationRegistrar";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
 
 /**
  * How registrations are typed: a closure's event is the class it is

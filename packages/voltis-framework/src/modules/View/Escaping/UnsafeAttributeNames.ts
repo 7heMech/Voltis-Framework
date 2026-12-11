@@ -1,4 +1,4 @@
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
 
 /**
  * The attributes no value is ever written into, whoever asks: a template

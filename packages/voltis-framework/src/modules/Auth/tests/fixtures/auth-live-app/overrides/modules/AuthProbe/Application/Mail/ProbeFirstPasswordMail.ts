@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Mail/ProbeFirstPasswordMail.ts`.
-import { FirstPasswordMail } from "@voltis/modules/Auth/Mail/FirstPasswordMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { FirstPasswordMail } from "#voltis/modules/Auth/Mail/FirstPasswordMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The live fixture app's own mail class for the email that lets a new user choose a first password, as an

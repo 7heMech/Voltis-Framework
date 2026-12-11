@@ -1,4 +1,4 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 import { Listener } from "../../../../shared/Application/Listeners/Listener";
 import { DeliveryJournal } from "../Services/DeliveryJournal";
 

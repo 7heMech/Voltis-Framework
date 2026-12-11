@@ -1,7 +1,7 @@
-import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
-import type { FormerSessionValueDeclaration } from "@voltis/modules/Session/Schema/FormerSessionValueDeclaration";
-import type { SessionValueDeclaration } from "@voltis/modules/Session/Schema/SessionValueDeclaration";
-import type { SessionKey } from "@voltis/modules/Session/SessionKey";
+import type { FormerSessionKey } from "#voltis/modules/Session/FormerSessionKey";
+import type { FormerSessionValueDeclaration } from "#voltis/modules/Session/Schema/FormerSessionValueDeclaration";
+import type { SessionValueDeclaration } from "#voltis/modules/Session/Schema/SessionValueDeclaration";
+import type { SessionKey } from "#voltis/modules/Session/SessionKey";
 
 /** What `SessionSchema.define()` is given: each entry's name with its declaration. */
 export type SessionSchemaEntries = Readonly<Record<

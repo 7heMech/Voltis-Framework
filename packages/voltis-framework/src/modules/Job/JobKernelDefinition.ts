@@ -1,6 +1,6 @@
-import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import type { Application } from "@voltis/modules/System/Application";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import type { JobExceptionHandlerMapping } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import type { Application } from "#voltis/modules/System/Application";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
 
 /**
  * Userland-extension abstract base for the Job kernel definition.

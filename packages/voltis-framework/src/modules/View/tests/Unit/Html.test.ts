@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { html } from "@voltis/modules/View/Helpers/html";
-import { Template } from "@voltis/modules/View/Template";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { Template } from "#voltis/modules/View/Template";
 
 /**
  * The `html` tag makes a template, holding the template's text and its

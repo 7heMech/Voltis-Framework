@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * Thrown by `QueueFrameworkModule.register` when a required `queue.*` config

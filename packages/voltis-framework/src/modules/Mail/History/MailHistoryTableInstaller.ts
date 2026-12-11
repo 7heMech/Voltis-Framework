@@ -1,8 +1,8 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import { MailHistoryTableMismatchError } from "@voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import type { MailHistoryTableInstallReport } from "@voltis/modules/Mail/Types/MailHistoryTableInstallReport";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import { MailHistoryTableMismatchError } from "#voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import type { MailHistoryTableInstallReport } from "#voltis/modules/Mail/Types/MailHistoryTableInstallReport";
 
 /**
  * Creates the mail history table. Its statements run as one, so a

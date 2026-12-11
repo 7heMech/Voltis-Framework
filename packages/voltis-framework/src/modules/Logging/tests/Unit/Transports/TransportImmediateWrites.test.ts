@@ -3,22 +3,22 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
 import {
     createTempLogDirectory,
     createWrittenTestLogRecord,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * What each built-in transport answers when the logger asks it to write a

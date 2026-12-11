@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
-import { BootlessAccessErrorSignatures } from "@voltis/modules/Console/SchemaValidation/BootlessAccessErrorSignatures";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
+import { BootlessAccessErrorSignatures } from "#voltis/modules/Console/SchemaValidation/BootlessAccessErrorSignatures";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { NoActiveRequestScopeError } from "#voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
 
 // ---------------------------------------------------------------------------
 // Helpers

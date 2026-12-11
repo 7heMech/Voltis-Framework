@@ -1,5 +1,5 @@
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown when a template is compiled, which happens the first time it

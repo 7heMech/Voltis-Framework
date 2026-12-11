@@ -1,7 +1,7 @@
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 /** One mail the in-memory driver was handed, with the abort signal it was handed with. */
 export type InMemoryHandOver = {

@@ -1,8 +1,8 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import { QueueStopReportRenderer } from "@voltis/modules/Console/QueueControl/QueueStopReportRenderer";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DetachedQueueStopper } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { QueueStopReportRenderer } from "#voltis/modules/Console/QueueControl/QueueStopReportRenderer";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Implements `voltis queue:stop`: SIGTERM to the supervisor `queue:start`

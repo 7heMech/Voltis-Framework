@@ -1,7 +1,7 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
 
 export type QueuedListenerInvocation = {
     readonly listenerClass: ListenerConstructor;

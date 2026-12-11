@@ -5,17 +5,17 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ServerStartCommand } from "#voltis/modules/Console/Commands/ServerStartCommand";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { NotAVoltisAppRootError } from "#voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis server:start` driven directly through `handle()` on the

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `shared/Application/Mail/MailMessage.ts`.
-import { MailMessage as FrameworkMailMessage } from "@voltis/modules/Mail/main";
+import { MailMessage as FrameworkMailMessage } from "#voltis/modules/Mail/main";
 
 /**
  * The app-level base for mail classes, as a new app's shared tree

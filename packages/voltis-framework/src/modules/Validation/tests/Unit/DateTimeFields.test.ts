@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { Duration, type IanaTimeZone, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
-import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
+import { InvalidFormatError } from "#voltis/modules/DateTime/Errors/InvalidFormatError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
 const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;

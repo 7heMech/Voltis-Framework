@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { SessionLiveAnswer, SessionLiveRequest } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { SessionLiveAnswer, SessionLiveRequest } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 // A real app's sessions, end to end: a booted app served on a socket,
 // its sessions in Postgres, driven with fetch as a browser would. Every

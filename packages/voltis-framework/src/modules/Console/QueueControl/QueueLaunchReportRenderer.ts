@@ -1,9 +1,9 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { QueueLaunchReport } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
-import type { StatusFileStanding } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import type { QueueStartCheckReport } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { QueueLaunchReport } from "#voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import type { StatusFileStanding } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import type { QueueStartCheckReport } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import { LaunchFailureRenderer } from "#voltis/modules/Console/ServerControl/LaunchFailureRenderer";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 /**
  * Turns a {@link QueueLaunchReport} into terminal output and an exit code,

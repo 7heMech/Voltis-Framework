@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { FRAMEWORK_CHANNELS, isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
+import { FRAMEWORK_CHANNELS, isFrameworkChannel } from "#voltis/modules/Logging/FrameworkChannels";
 
 describe("FrameworkChannels", () => {
     describe("FRAMEWORK_CHANNELS", () => {

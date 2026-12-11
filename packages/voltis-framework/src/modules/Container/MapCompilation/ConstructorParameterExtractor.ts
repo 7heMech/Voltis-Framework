@@ -1,9 +1,9 @@
 import ts from "typescript";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 import type {
     NormalisedTypeReference,
     TypeReferenceNormaliser
-} from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+} from "#voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
 
 export type UnresolvedParameter = {
     readonly name: string;

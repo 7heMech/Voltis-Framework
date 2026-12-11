@@ -1,4 +1,4 @@
-import type { ErrorViewClass } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
+import type { ErrorViewClass } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
 
 /**
  * The error views an application declares on its HTTP kernel: a view

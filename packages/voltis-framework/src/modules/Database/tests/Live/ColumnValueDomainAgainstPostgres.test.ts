@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 
 /**
  * The finders' key judge against the server it models. Each spelling is

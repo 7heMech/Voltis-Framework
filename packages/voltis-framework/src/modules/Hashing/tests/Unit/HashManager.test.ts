@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
-import { MalformedPlaintextError } from "@voltis/modules/Hashing/Errors/MalformedPlaintextError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { InvalidHashOptionError } from "#voltis/modules/Hashing/Errors/InvalidHashOptionError";
+import { MalformedPlaintextError } from "#voltis/modules/Hashing/Errors/MalformedPlaintextError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
  * `HashManager`, the engine behind `Hash`, `hash()` and an injected

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
-import type { RawHttpResponse } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import type { RawHttpResponse } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

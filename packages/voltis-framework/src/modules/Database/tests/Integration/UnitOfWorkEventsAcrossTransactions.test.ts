@@ -1,28 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { Events } from "@voltis/modules/Events/Events";
-import { resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { AuditNoteRepository, Basket, BasketRenamed, BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { errorsCapturedBy, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { CommitSpansConnectionsError } from "#voltis/modules/Database/Errors/CommitSpansConnectionsError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { DomainEventNotReleasedError } from "#voltis/modules/Domain/Errors/DomainEventNotReleasedError";
+import { Events } from "#voltis/modules/Events/Events";
+import { resetGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { AuditNoteRepository, Basket, BasketRenamed, BasketRepository } from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { errorsCapturedBy, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { FakeOrmDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * A commit's events when the transactions around it are not one: nested

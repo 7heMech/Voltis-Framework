@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FakeRuleDatabase } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { accounts, teams } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+import { FakeRuleDatabase } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { accounts, teams } from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
 
 /**
  * Within one validation run, an identical database check runs one

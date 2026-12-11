@@ -9,7 +9,6 @@
         "noEmit": true,
         "types": ["bun"],
         "paths": {
-            "@voltis/*": ["./node_modules/voltis/src/*"],
             "@app/*": ["./*"],
             "@modules/*": ["./modules/*"],
             "@shared/*": ["./shared/*"],

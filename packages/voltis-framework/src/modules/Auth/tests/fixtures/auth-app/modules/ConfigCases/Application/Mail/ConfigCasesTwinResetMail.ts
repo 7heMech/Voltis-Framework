@@ -1,4 +1,4 @@
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
 
 /**
  * The first of two auth mail classes named `ConfigCasesTwinResetMail`;

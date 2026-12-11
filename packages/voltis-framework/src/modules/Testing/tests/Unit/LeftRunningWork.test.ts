@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LeftRunningWork } from "@voltis/modules/Testing/Internal/Async/LeftRunningWork";
+import { LeftRunningWork } from "#voltis/modules/Testing/Internal/Async/LeftRunningWork";
 
 /**
  * `LeftRunningWork` stands in for code that forgets an `await`. A case

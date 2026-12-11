@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventDeliveryFailedError } from "@voltis/modules/Events/Errors/EventDeliveryFailedError";
-import { DispatchChain } from "@voltis/modules/Events/Internal/DispatchChain";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventDeliveryFailedError } from "#voltis/modules/Events/Errors/EventDeliveryFailedError";
+import { DispatchChain } from "#voltis/modules/Events/Internal/DispatchChain";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
     AuditNoteRepository,
     Basket,
@@ -14,13 +14,13 @@ import {
     BasketRenamed,
     BasketReportedEvent,
     BasketRepository,
-} from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger, errorsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { installCapturingLogger, errorsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The hooks a commit runs once it stands: its afterCommit() callbacks,

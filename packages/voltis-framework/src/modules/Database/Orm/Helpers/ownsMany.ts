@@ -1,8 +1,8 @@
-import { OwnedPart } from "@voltis/modules/Database/Orm/Parts/OwnedPart";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
-import type { OwnedPartDeclaration } from "@voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
-import type { PartDeclarationsOf } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
+import { OwnedPart } from "#voltis/modules/Database/Orm/Parts/OwnedPart";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ColumnOf } from "#voltis/modules/Database/Orm/Types/ColumnOf";
+import type { OwnedPartDeclaration } from "#voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
+import type { PartDeclarationsOf } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
 
 /**
  * Declares a part the owner holds an array of, inside `parts()` or a

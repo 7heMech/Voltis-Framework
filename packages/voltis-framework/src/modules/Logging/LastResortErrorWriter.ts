@@ -1,5 +1,5 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
 
 /**
  * Writes one line to stderr, for a failure that cannot be logged: the

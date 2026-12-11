@@ -1,24 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { RequestScopedTransformDependencyError } from "@voltis/modules/Http/Inputs/Transforms/Errors/RequestScopedTransformDependencyError";
-import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { RequestScopedTransformDependencyError } from "#voltis/modules/Http/Inputs/Transforms/Errors/RequestScopedTransformDependencyError";
+import type { InputTransform } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 
 /**
  * The runner the HTTP kernel arms each request with: it resolves the

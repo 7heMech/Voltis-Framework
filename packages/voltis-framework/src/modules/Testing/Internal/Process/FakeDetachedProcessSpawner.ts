@@ -1,5 +1,5 @@
-import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { DetachedSpawnOptions, SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import { DetachedProcessSpawner } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import type { DetachedSpawnOptions, SpawnedDetachedProcess } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
 
 type KillSignalName = "SIGTERM" | "SIGKILL";
 

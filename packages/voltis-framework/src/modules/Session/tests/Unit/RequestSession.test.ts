@@ -1,24 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionReservedKeyError } from "@voltis/modules/Session/Errors/SessionReservedKeyError";
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
-import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionKey } from "@voltis/modules/Session/SessionKey";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
-import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionReservedKeyError } from "#voltis/modules/Session/Errors/SessionReservedKeyError";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import { FormerSessionKey } from "#voltis/modules/Session/FormerSessionKey";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentity } from "#voltis/modules/Session/Internal/SessionIdentity";
+import { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionKey } from "#voltis/modules/Session/SessionKey";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 /**
  * `RequestSession` is the session application code holds, through

@@ -2,18 +2,18 @@ import { createHmac, hkdfSync, randomBytes as nodeRandomBytes, randomInt as node
 
 import { blake3 as nobleBlake3 } from "@noble/hashes/blake3.js";
 
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { CryptoUtilities } from "@voltis/modules/Hashing/Internal/CryptoUtilities";
-import { SupportedAlgorithms } from "@voltis/modules/Hashing/Internal/SupportedAlgorithms";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
-import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
-import type { HasherOptions } from "@voltis/modules/Hashing/Types/HasherOptions";
-import type { HmacOptions } from "@voltis/modules/Hashing/Types/HmacOptions";
-import type { TokenPair } from "@voltis/modules/Hashing/Types/TokenPair";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { InvalidEncodingError } from "#voltis/modules/Hashing/Errors/InvalidEncodingError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { CryptoUtilities } from "#voltis/modules/Hashing/Internal/CryptoUtilities";
+import { SupportedAlgorithms } from "#voltis/modules/Hashing/Internal/SupportedAlgorithms";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
+import { DigestEncoding } from "#voltis/modules/Hashing/Types/DigestEncoding";
+import type { HasherOptions } from "#voltis/modules/Hashing/Types/HasherOptions";
+import type { HmacOptions } from "#voltis/modules/Hashing/Types/HmacOptions";
+import type { TokenPair } from "#voltis/modules/Hashing/Types/TokenPair";
 
 /**
  * Static facade for general-purpose, fast, deterministic hashing —

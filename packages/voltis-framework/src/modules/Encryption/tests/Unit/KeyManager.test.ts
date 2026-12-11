@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { KeyUsage } from "@voltis/modules/Encryption/Types/KeyUsage";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+import { InvalidKeyFormatError } from "#voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { KeyUsage } from "#voltis/modules/Encryption/Types/KeyUsage";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { TEST_APP_KEY } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
 
 // A second, distinct test key used for rotation scenarios.
 const SECONDARY_TEST_APP_KEY = "base64:WtEN6KOBnA1Q2Y5+iSJRbtJrk9HucW1dCxa1NdL6sJI=";

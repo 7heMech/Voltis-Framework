@@ -1,11 +1,11 @@
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
-import { SnapshotDiff } from "@voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
-import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { PartMembership } from "#voltis/modules/Database/Orm/Parts/PartMembership";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import { SnapshotDiff } from "#voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
+import type { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * What the unit of work reports when a request scope ends having

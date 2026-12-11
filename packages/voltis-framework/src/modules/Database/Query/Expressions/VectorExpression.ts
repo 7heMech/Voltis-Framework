@@ -1,15 +1,15 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { VectorDistanceOperator } from "@voltis/modules/Database/Query/Ast/VectorDistanceOperator";
-import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { VectorOperators } from "@voltis/modules/Database/Query/Expressions/Types/VectorOperators";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { VectorDistanceOperator } from "#voltis/modules/Database/Query/Ast/VectorDistanceOperator";
+import type { BindNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { VectorOperators } from "#voltis/modules/Database/Query/Expressions/Types/VectorOperators";
 
 /**
  * The pgvector family. A bound vector travels as pgvector's text form

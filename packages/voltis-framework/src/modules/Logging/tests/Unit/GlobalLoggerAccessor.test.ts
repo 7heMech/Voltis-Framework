@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
 import {
     getGlobalLogger,
     resetGlobalLogger,
     setGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
 
 function buildIsolatedLogger(): Logger
 {

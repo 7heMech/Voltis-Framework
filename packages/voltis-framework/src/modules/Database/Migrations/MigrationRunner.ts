@@ -1,8 +1,8 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
-import type { MigrationRunOutcome } from "@voltis/modules/Database/Migrations/Types/MigrationRunOutcome";
-import type { RecordedMigrationRow } from "@voltis/modules/Database/Migrations/Types/RecordedMigrationRow";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
+import type { MigrationRunOutcome } from "#voltis/modules/Database/Migrations/Types/MigrationRunOutcome";
+import type { RecordedMigrationRow } from "#voltis/modules/Database/Migrations/Types/RecordedMigrationRow";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
 
 /**
  * Runs an app's migrations on one database connection, and records each

@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
-import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { IdentityMap } from "#voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
+import { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { ScopeEndReporter } from "#voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 
 /**
  * One request scope's tracked objects, keyed by what each is tracked

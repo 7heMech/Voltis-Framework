@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { runInTestRequestScope, testRequestFrame } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { ReadWriteRouter } from "#voltis/modules/Database/Internal/ReadWriteRouter";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { runInTestRequestScope, testRequestFrame } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 function containerWithRequestState(): ServiceContainer
 {

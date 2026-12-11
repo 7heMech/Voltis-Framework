@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
-import { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
-import { InvalidSignatureError } from "@voltis/modules/Encryption/Errors/InvalidSignatureError";
-import { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { BoundLockbox } from "#voltis/modules/Encryption/BoundLockbox";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { InvalidPayloadError } from "#voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { InvalidSignatureError } from "#voltis/modules/Encryption/Errors/InvalidSignatureError";
+import { InvalidSignedTokenError } from "#voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { TEST_APP_KEY } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * Integration coverage for the value-preserving **signing** surface

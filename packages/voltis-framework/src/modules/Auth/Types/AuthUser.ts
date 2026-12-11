@@ -1,5 +1,5 @@
-import type { DeclaredUsersTable } from "@voltis/modules/Auth/Types/DeclaredUsersTable";
-import type { UsersTableNotDeclared } from "@voltis/modules/Auth/Types/UsersTableNotDeclared";
+import type { DeclaredUsersTable } from "#voltis/modules/Auth/Types/DeclaredUsersTable";
+import type { UsersTableNotDeclared } from "#voltis/modules/Auth/Types/UsersTableNotDeclared";
 
 /**
  * A user as the framework hands one out: the app's own users row,

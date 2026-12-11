@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { SourcePositionFrame } from "@voltis/modules/System/SourcePositionFrame";
+import { SourcePositionFrame } from "#voltis/modules/System/SourcePositionFrame";
 
 /**
  * A file Bun cannot parse fails the boot with a message that names no

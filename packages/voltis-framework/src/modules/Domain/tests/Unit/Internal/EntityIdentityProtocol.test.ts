@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { Entity, Identity } from "@voltis/modules/Domain/main";
-import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
+import { Entity, Identity } from "#voltis/modules/Domain/main";
+import { EntityIdentityProtocol } from "#voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * How the framework reads an entity's identity, assigns the id the

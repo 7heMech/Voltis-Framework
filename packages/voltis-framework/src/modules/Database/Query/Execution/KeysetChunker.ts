@@ -1,23 +1,23 @@
-import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
-import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
-import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
-import type { OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { ChunkBoundary } from "#voltis/modules/Database/Types/ChunkBoundary";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { KeysetJoinShape } from "#voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
+import { KeysetPredicate } from "#voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
+import { KeysetProjection } from "#voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryOptionValidator } from "#voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import { StatementNature } from "#voltis/modules/Database/Query/Builders/Internal/StatementNature";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { KeysetContext } from "#voltis/modules/Database/Query/Execution/Types/KeysetContext";
+import type { OrderItemNode, ProjectionItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /** A column as `by` names it: the walked table's alias and the property. */
 type KeyColumnName = {

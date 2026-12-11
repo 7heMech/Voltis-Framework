@@ -1,10 +1,10 @@
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import type { MailConfigShape, MailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailValueDomain } from "@voltis/modules/Mail/Internal/MailValueDomain";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import type { MailConfigShape, MailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailValueDomain } from "#voltis/modules/Mail/Internal/MailValueDomain";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailerSettings } from "#voltis/modules/Mail/Types/MailerSettings";
 
 /**
  * The mail settings as the module reads them: `config/mail.ts` with each

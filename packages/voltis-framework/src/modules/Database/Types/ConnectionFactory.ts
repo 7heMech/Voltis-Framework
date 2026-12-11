@@ -1,4 +1,4 @@
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * Opens ONE new physical connection for the pool. Each call resolves

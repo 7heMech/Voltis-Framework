@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
  * The probe tells an object nothing holds from one something does: the

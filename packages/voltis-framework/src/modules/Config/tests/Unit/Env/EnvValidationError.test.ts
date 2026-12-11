@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
     EnvValidationError,
     type EnvValidationIssue,
-} from "@voltis/modules/Config/Env/EnvValidationError";
+} from "#voltis/modules/Config/Env/EnvValidationError";
 
 describe("EnvValidationError", () => {
     test("extends the native Error so it can be caught as an Error in generic handlers", () => {

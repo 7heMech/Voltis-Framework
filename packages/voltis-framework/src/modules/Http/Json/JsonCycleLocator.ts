@@ -1,5 +1,5 @@
-import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
-import type { JsonCycleFrame } from "@voltis/modules/Http/Json/Types/JsonCycleFrame";
+import type { JsonCycle } from "#voltis/modules/Http/Json/Types/JsonCycle";
+import type { JsonCycleFrame } from "#voltis/modules/Http/Json/Types/JsonCycleFrame";
 
 /**
  * Finds where a value refers back to itself, which is what makes

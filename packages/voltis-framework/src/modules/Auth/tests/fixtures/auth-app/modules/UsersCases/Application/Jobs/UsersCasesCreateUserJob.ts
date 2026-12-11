@@ -1,7 +1,7 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Job } from "#voltis/modules/Application/Job";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * A job that creates the user its payload names, through the

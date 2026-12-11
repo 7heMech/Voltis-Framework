@@ -1,8 +1,8 @@
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Asks the app's rule whether one user may be signed in as another. It

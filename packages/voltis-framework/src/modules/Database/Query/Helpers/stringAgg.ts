@@ -1,11 +1,11 @@
-import { AggregateExpression } from "@voltis/modules/Database/Query/Expressions/AggregateExpression";
-import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
-import type { AggregateOf } from "@voltis/modules/Database/Query/Expressions/Types/AggregateLens";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { AggregateExpression } from "#voltis/modules/Database/Query/Expressions/AggregateExpression";
+import { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { FamilyExpressionFactory } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { LensCast } from "#voltis/modules/Database/Query/Expressions/Internal/LensCast";
+import type { AggregateOf } from "#voltis/modules/Database/Query/Expressions/Types/AggregateLens";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /** `string_agg(expression, $delimiter)` — nullable, landing under `stringAgg`. */
 export function stringAgg<Refs extends string>(

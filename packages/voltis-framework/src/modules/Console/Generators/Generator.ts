@@ -1,14 +1,14 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname as dirnamePath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { StubRenderer } from "@voltis/modules/Console/Generators/StubRenderer";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { Command } from "#voltis/modules/Console/Command";
+import { GeneratorTargetExistsError } from "#voltis/modules/Console/Errors/GeneratorTargetExistsError";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { StubRenderer } from "#voltis/modules/Console/Generators/StubRenderer";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
 
 /**
  * Abstract base for every `create:*` scaffolding command — the

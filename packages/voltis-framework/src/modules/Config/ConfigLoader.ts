@@ -1,5 +1,5 @@
 import { basename, join as joinPath } from "node:path";
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 
 const CONFIG_FILE_GLOB = "config/*.ts";
 

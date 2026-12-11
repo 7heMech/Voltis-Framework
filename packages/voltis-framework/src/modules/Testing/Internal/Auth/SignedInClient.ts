@@ -1,7 +1,7 @@
-import { CsrfTokenCarrier } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
-import type { SignedInClientRequest } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
-import type { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import type { SentRequest, SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { CsrfTokenCarrier } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import type { SignedInClientRequest } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import type { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import type { SentRequest, SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 
 /**
  * The client the Auth module's integration suites sign users in and send

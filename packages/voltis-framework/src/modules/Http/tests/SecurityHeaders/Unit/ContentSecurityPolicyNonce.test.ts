@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
+import { ContentSecurityPolicyNonce } from "#voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 
 /**
  * A request's nonce is what lets the page's own inline scripts and

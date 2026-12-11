@@ -1,12 +1,12 @@
-import { MissingInputPrompter } from "@voltis/modules/Console/AutoPrompt/MissingInputPrompter";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import { MissingInputPrompter } from "#voltis/modules/Console/AutoPrompt/MissingInputPrompter";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
 import type {
     ParsedArgumentValue,
     SignatureParseOutcome,
-} from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { SignatureParseIssueKind } from "@voltis/modules/Console/Parsing/SignatureParseIssue";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
+} from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { SignatureParseIssueKind } from "#voltis/modules/Console/Parsing/SignatureParseIssue";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
 
 /**
  * The auto-prompt pipeline slot: decides whether a failed parse may be

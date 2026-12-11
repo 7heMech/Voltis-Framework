@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Application } from "@voltis/modules/System/Application";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Application } from "#voltis/modules/System/Application";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";

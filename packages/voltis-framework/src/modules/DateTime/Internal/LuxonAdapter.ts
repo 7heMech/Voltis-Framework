@@ -1,13 +1,13 @@
 import { DateTime } from "luxon";
 
-import { AmbiguousLocalTimeError } from "@voltis/modules/DateTime/Errors/AmbiguousLocalTimeError";
-import { FormatInputMismatchError } from "@voltis/modules/DateTime/Errors/FormatInputMismatchError";
-import { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
-import { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLocalTimeError";
-import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
-import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
-import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { AmbiguousLocalTimeError } from "#voltis/modules/DateTime/Errors/AmbiguousLocalTimeError";
+import { FormatInputMismatchError } from "#voltis/modules/DateTime/Errors/FormatInputMismatchError";
+import { InvalidZoneError } from "#voltis/modules/DateTime/Errors/InvalidZoneError";
+import { SkippedLocalTimeError } from "#voltis/modules/DateTime/Errors/SkippedLocalTimeError";
+import { FormatTokens } from "#voltis/modules/DateTime/Internal/FormatTokens";
+import type { DisambiguationPolicy } from "#voltis/modules/DateTime/Types/DisambiguationPolicy";
+import type { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 const MILLISECONDS_PER_MINUTE = 60_000;
 const MILLISECONDS_PER_HOUR = 3_600_000;

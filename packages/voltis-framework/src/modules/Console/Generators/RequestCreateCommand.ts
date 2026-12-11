@@ -1,6 +1,6 @@
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { requestStub } from "@voltis/modules/Console/Generators/Stubs/requestStub";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { requestStub } from "#voltis/modules/Console/Generators/Stubs/requestStub";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:request` — scaffolds a `RequestValidation` form

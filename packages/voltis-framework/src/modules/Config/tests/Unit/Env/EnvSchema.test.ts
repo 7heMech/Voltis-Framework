@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 describe("defineEnvSchema", () => {
     test("returns the same object it was given, preserving reference identity (identity function)", () => {

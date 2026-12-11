@@ -1,7 +1,7 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidBackoffError } from "@voltis/modules/Job/Errors/InvalidBackoffError";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { BackoffPlainData } from "@voltis/modules/Job/Types/BackoffPlainData";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidBackoffError } from "#voltis/modules/Job/Errors/InvalidBackoffError";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { BackoffPlainData } from "#voltis/modules/Job/Types/BackoffPlainData";
 
 /**
  * How long a job waits before its next attempt.

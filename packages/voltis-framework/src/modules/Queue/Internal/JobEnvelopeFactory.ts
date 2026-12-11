@@ -1,10 +1,10 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { JobOptionResolver } from "@voltis/modules/Queue/Internal/JobOptionResolver";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { JobOptionResolver } from "#voltis/modules/Queue/Internal/JobOptionResolver";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
 
 /**
  * Makes the envelope a driver stores or runs, from work the queue has

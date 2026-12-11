@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * What the live suites read off an answer of a served app.

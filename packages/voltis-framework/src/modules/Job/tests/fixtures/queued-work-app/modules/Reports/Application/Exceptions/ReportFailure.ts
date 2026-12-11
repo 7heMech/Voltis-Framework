@@ -1,4 +1,4 @@
-import { AppException } from "@voltis/modules/ExceptionHandling/AppException";
+import { AppException } from "#voltis/modules/ExceptionHandling/AppException";
 
 // The failure the fixture's jobs and listener throw when a case sets them
 // to fail, which a suite can map to a handler on the job kernel.

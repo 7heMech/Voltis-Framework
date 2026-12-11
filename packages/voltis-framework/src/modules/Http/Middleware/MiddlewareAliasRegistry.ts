@@ -1,5 +1,5 @@
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareAliasKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 export class MiddlewareAliasRegistry
 {

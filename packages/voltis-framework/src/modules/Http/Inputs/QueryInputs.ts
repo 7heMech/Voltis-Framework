@@ -1,15 +1,15 @@
-import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
-import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
-import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
-import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import { InputPrototypeKeyGuard } from "@voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import type { InferAsOutput } from "#voltis/modules/Http/Inputs/InferAsOutput";
+import { InputValueCoercer } from "#voltis/modules/Http/Inputs/InputValueCoercer";
+import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 
 /**
  * A value in the expanded query view. Every query leaf is a string (the wire format carries no

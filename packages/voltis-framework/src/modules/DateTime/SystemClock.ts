@@ -1,9 +1,9 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { registerDefaultClockFactory } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { registerDefaultClockFactory } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
 
 /**
  * Production `Clock` backend. Reads from the underlying system clock

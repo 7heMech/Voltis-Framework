@@ -1,5 +1,5 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidJobOutcomeError } from "#voltis/modules/Job/Errors/InvalidJobOutcomeError";
 
 /**
  * What should happen to a job after an attempt failed: what a

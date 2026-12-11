@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
-import { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/ProjectionShape";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
-import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
-import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ProjectionEntry } from "@voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
-import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/Types/ProjectionSource";
+import { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { EncryptedPlaintextKind } from "#voltis/modules/Database/Types/ColumnEncryption";
+import { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import { ProjectionShape } from "#voltis/modules/Database/Query/Execution/Types/ProjectionShape";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RowAssembler } from "#voltis/modules/Database/Query/Execution/RowAssembler";
+import { RowDecoder } from "#voltis/modules/Database/Query/Execution/RowDecoder";
+import { UnrepresentableNumericValueError } from "#voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { ProjectionEntry } from "#voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
+import type { ProjectionSource } from "#voltis/modules/Database/Query/Execution/Types/ProjectionSource";
 
 /**
  * The driver's flat rows into the shapes a caller asked for. Two rules

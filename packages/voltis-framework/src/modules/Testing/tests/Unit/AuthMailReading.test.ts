@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import type { ReceivedMail } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /**
  * Reads what an auth email carried out of the text body the fixture

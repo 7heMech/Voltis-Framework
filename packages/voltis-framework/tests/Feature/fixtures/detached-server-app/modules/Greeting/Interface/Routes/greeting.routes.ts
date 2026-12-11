@@ -1,4 +1,4 @@
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 
 /**
  * One instant route so the detached instance serves genuinely routed

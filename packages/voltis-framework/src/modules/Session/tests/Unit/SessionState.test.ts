@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * `SessionState` is one request's view of a session's values: what was

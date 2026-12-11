@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import chalk from "chalk";
 
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
 
 /**
  * StylePalette contract: an explicitly-levelled chalk wrapper. Level 0

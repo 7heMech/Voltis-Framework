@@ -1,20 +1,20 @@
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { TimerDelayCeiling } from "#voltis/modules/Database/Internal/TimerDelayCeiling";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SessionResetMode } from "#voltis/modules/Database/Types/SessionResetMode";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
 import type {
     CertificateSource,
     ConnectionSideConfig,
     DatabaseConfigShape,
     DatabaseConnectionConfig,
     DatabaseSslConfig,
-} from "@voltis/modules/Database/Config/DatabaseConfig";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
+} from "#voltis/modules/Database/Config/DatabaseConfig";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
 
 /**
  * Structural validation of the `database.*` tree, run once at boot so

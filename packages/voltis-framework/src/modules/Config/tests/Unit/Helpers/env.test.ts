@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { env } from "@voltis/modules/Config/Helpers/env";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
 import {
     clearGlobalConfigState,
     installTestValidatedEnv,
     withConfigLoadingPhase,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 describe("env() helper", () => {
     afterEach(() => {

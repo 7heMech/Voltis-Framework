@@ -7,10 +7,10 @@
  * case queued. A finished job is removed from the jobs table, and the
  * worker's "finished" log line says it finished.
  */
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 export const queueConfig: QueueConfigShape = {
     default: "sync",

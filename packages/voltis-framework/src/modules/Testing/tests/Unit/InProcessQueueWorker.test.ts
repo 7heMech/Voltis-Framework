@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessQueueWorker } from "@voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessQueueWorker } from "#voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
 
 /**
  * The in-process worker the worker suites run: a real `QueueWorker` over a

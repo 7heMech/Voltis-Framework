@@ -1,9 +1,9 @@
 import type { Stats } from "node:fs";
 import { statSync } from "node:fs";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
-import type { QueueInstanceFile } from "@voltis/modules/Queue/Types/QueueInstanceFileProblem";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { QueueInstanceFileError } from "#voltis/modules/Queue/Errors/QueueInstanceFileError";
+import type { QueueInstanceFile } from "#voltis/modules/Queue/Types/QueueInstanceFileProblem";
 
 /**
  * Checks the path of one of the queue supervisor's instance files before

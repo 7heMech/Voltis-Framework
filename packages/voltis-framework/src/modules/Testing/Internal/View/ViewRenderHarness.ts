@@ -1,12 +1,12 @@
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { RenderedPage } from "@voltis/modules/Testing/Internal/View/Types/RenderedPage";
-import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import type { View } from "@voltis/modules/View/View";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { RenderedPage } from "#voltis/modules/Testing/Internal/View/Types/RenderedPage";
+import type { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import type { View } from "#voltis/modules/View/View";
 
 /**
  * A real `ViewRenderer`, over a real `HtmlSanitiser`, for a View test:

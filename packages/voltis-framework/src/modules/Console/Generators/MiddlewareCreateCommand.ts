@@ -1,6 +1,6 @@
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { middlewareStub } from "@voltis/modules/Console/Generators/Stubs/middlewareStub";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { middlewareStub } from "#voltis/modules/Console/Generators/Stubs/middlewareStub";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:middleware` — scaffolds a middleware class into

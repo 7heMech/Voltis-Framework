@@ -1,4 +1,4 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown when a table the Auth module reads or writes does not exist:

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { lockbox } from "@voltis/modules/Encryption/Helpers/lockbox";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { lockbox } from "#voltis/modules/Encryption/Helpers/lockbox";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 describe("lockbox() helper", () =>
 {

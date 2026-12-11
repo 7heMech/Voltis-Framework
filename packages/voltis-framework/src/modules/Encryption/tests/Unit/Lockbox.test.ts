@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { BoundLockbox } from "#voltis/modules/Encryption/BoundLockbox";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 describe("Lockbox (static facade — delegation to bound manager)", () =>
 {

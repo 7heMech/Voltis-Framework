@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
-import { InvalidErrorViewMappingError } from "@voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
-import { InvalidMethodSpoofingSettingError } from "@voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
-import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InvalidErrorViewMappingError } from "#voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
+import { InvalidMethodSpoofingSettingError } from "#voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { LogFileReader } from "../Support/LogFileReader";

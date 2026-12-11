@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The helper a refusal test captures its failure with. Handed the class

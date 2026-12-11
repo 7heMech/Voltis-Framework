@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { check } from "@voltis/modules/Database/Schema/Helpers/check";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { CheckConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { check } from "#voltis/modules/Database/Schema/Helpers/check";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * `check(name, condition)` records exactly two facts. The name is

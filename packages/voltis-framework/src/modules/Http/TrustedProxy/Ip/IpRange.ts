@@ -1,6 +1,6 @@
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import type { IpAddressFamily } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { InvalidCidrRangeError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import type { IpAddressFamily } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { InvalidCidrRangeError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
 
 /**
  * A single trusted-proxy entry: either a CIDR range (`10.0.0.0/8`,

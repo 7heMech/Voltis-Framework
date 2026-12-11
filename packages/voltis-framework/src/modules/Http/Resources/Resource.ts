@@ -1,13 +1,13 @@
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
-import { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
-import type { MappablePage } from "@voltis/modules/Http/Resources/Types/MappablePage";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { AsyncResourceOutputError } from "#voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
+import { ResourceInvocationError } from "#voltis/modules/Http/Resources/Errors/ResourceInvocationError";
+import type { MappablePage } from "#voltis/modules/Http/Resources/Types/MappablePage";
 import type {
     ResourceConstructor,
     ResourceInput,
     ResourceOutput,
-} from "@voltis/modules/Http/Resources/Types/ResourceConstructor";
-import type { SynchronousToJson } from "@voltis/modules/Http/Resources/Types/SynchronousToJson";
+} from "#voltis/modules/Http/Resources/Types/ResourceConstructor";
+import type { SynchronousToJson } from "#voltis/modules/Http/Resources/Types/SynchronousToJson";
 
 /**
  * The base for API resources: a class that decides exactly what one

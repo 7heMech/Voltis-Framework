@@ -1,7 +1,7 @@
-import type { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationHandle";
-import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
-import type { AnyRelation } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { LoadStepOf, NestedRelationsOf } from "@voltis/modules/Database/Orm/Types/RelationParts";
+import type { RelationHandle } from "#voltis/modules/Database/Orm/Relations/RelationHandle";
+import type { AnyLoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
+import type { AnyRelation } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { LoadStepOf, NestedRelationsOf } from "#voltis/modules/Database/Orm/Types/RelationParts";
 
 /**
  * A relation handle with its nested relations as properties: the value

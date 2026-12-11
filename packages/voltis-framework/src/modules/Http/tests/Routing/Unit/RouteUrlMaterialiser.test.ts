@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { RoutePatternParser } from "@voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
-import { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { RoutePatternParser } from "#voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { NamedRouteEntry } from "#voltis/modules/Http/Routing/Types/NamedRouteEntry";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import { MissingRouteParameterError } from "#voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { InvalidRouteParameterError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
 
 /**
  * Unit tests for {@link RouteUrlMaterialiser.materialise}: the substitution half

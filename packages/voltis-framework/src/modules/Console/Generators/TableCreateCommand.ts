@@ -1,10 +1,10 @@
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { TableDeclarationNaming } from "@voltis/modules/Console/Generators/TableDeclarationNaming";
-import { tableStub, tableWithUuidKeyStub } from "@voltis/modules/Console/Generators/Stubs/tableStub";
-import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { TableDeclarationNaming } from "#voltis/modules/Console/Generators/TableDeclarationNaming";
+import { tableStub, tableWithUuidKeyStub } from "#voltis/modules/Console/Generators/Stubs/tableStub";
+import { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:table` — scaffolds a `table()` declaration into

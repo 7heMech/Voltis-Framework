@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { UrlGenerator } from "@voltis/modules/Http/main";
+import { UrlGenerator } from "#voltis/modules/Http/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 

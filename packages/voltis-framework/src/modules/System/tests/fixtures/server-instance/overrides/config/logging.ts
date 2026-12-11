@@ -1,5 +1,5 @@
 // Composed over `app` as `config/logging.ts`.
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * One file transport, whose relative path is resolved against the app's

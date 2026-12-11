@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import type { ReceivedMail } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /**
  * Picks out the auth emails a local mail server received for one

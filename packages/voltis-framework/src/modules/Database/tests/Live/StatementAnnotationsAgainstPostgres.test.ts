@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import { waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import { waitUntil, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The sqlcommenter annotation ON THE WIRE. Everything about how it is

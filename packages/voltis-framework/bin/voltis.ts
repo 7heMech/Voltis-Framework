@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
-import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ConsoleBootstrap } from "#voltis/modules/Console/ConsoleBootstrap";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 try
 {

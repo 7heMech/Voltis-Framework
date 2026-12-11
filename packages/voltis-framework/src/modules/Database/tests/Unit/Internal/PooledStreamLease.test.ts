@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { PooledStreamLease } from "@voltis/modules/Database/Internal/PooledStreamLease";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { PooledStreamLease } from "#voltis/modules/Database/Internal/PooledStreamLease";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { ReadWriteRouter } from "#voltis/modules/Database/Internal/ReadWriteRouter";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * `acquire()` is all-or-nothing. Everything after the pooled

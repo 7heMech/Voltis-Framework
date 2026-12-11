@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * Encrypted columns at rest. The fast tier proves the plumbing; what

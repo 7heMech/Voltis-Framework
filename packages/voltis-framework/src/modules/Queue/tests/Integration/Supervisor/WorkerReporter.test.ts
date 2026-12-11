@@ -6,19 +6,19 @@ import { fileURLToPath } from "node:url";
 
 import type { Subprocess } from "bun";
 
-import { WorkerMessageProtocol } from "@voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
-import { WorkerSpawner } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
-import type { SpawnedWorkerProcess, WorkerProcessExit } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
-import { ReporterProbeFiles } from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { WorkerMessageProtocol } from "#voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
+import { WorkerSpawner } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
+import type { SpawnedWorkerProcess, WorkerProcessExit } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { ReporterProbeFiles } from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
 import type {
     ChannelObserverResult,
     ChannelObserverScenario,
     ReporterLogRecord,
     ReportingWorkerResult,
     ReportingWorkerScenario,
-} from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+} from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * `WorkerReporter` is a worker's side of its supervisor: it tells the

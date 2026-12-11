@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ArgvSchemaCoercer } from "@voltis/modules/Console/Validation/ArgvSchemaCoercer";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ArgvSchemaCoercer } from "#voltis/modules/Console/Validation/ArgvSchemaCoercer";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * The argv-side schema-guided coercer. Argv values arrive as

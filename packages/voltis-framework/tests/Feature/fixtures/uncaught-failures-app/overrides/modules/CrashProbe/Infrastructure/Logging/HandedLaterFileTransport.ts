@@ -2,11 +2,11 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * A transport that cannot write a record before it returns, standing in

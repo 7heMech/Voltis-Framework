@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { Command } from "#voltis/modules/Console/Command";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `DetachedControlCommand` is the base every `server:*` and `queue:*`

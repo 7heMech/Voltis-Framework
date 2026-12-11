@@ -1,6 +1,6 @@
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerCookieRoutes } from "./Interface/Routes/cookies.routes";
 
 export class CookiesModule extends Module

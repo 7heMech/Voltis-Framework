@@ -1,8 +1,8 @@
-import type { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import type { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
-import type { IdentifiedUser } from "@voltis/modules/Auth/Types/IdentifiedUser";
-import type { ImpersonatedUser } from "@voltis/modules/Auth/Types/ImpersonatedUser";
+import type { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import type { SignOutReason } from "#voltis/modules/Auth/Enums/SignOutReason";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
+import type { IdentifiedUser } from "#voltis/modules/Auth/Types/IdentifiedUser";
+import type { ImpersonatedUser } from "#voltis/modules/Auth/Types/ImpersonatedUser";
 
 /**
  * What the loader found out about a request's sign-in from its session,

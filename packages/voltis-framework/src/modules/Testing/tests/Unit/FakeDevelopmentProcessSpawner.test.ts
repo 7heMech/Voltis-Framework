@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDevelopmentProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDevelopmentProcessSpawner } from "#voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
 
 /**
  * `voltis dev`'s supervisor is tested against this spawner: it starts no

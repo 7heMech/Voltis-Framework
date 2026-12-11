@@ -1,5 +1,5 @@
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
 
 export type RouteSlot = "get" | "head" | "post" | "put" | "patch" | "delete" | "options";
 

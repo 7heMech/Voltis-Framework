@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
 
 /**
  * The single lazy-import gate for the console UX libraries. The

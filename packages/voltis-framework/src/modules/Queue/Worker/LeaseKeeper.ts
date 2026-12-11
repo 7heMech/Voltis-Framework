@@ -1,21 +1,21 @@
 import { Worker } from "node:worker_threads";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { LeaseKeeperMisuseError } from "@voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
-import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
-import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import type { LeaseKeeperIdleThreadState } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
-import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
-import type { LeaseThreadHandle, LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LeaseKeeperMisuseError } from "#voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
+import { LeaseThreadStartError } from "#voltis/modules/Queue/Errors/LeaseThreadStartError";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "#voltis/modules/Queue/Types/JobSettlement";
+import type { LeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseKeeperIdleThreadState } from "#voltis/modules/Queue/Types/LeaseKeeperMisuse";
+import type { LeaseRenewalFailure } from "#voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
+import type { LeaseThreadHandle, LeaseThreadStarter } from "#voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { ThreadDeadline } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /**
  * What the keeper tells its worker. Each is called on the main thread, once it

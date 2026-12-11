@@ -1,15 +1,15 @@
-import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { CteNode, SubquerySourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
-import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { ColumnReferenceFactory } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { CteNode, SubquerySourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * What `.as(name)` returns: a select standing as a row source — one

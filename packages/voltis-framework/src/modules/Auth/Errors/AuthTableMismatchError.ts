@@ -1,9 +1,9 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableOwnerDescription } from "@voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableOwnerDescription } from "#voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { UnusableTableMessage } from "#voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
 
 /**
  * Thrown by `auth:install-tables` when the name of one of auth's tables

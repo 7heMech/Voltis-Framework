@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FileHashCalculator } from "@voltis/modules/Container/Cache/FileHashCalculator";
+import { FileHashCalculator } from "#voltis/modules/Container/Cache/FileHashCalculator";
 
 describe("FileHashCalculator", () => {
     describe("calculateHash", () => {

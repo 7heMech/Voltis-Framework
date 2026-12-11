@@ -1,4 +1,4 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
 
 /**
  * A session's CSRF token as the session stores it: 256 random bits,

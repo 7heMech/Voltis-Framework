@@ -1,6 +1,6 @@
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import type { QueuedRecordDelivery } from "@voltis/modules/Logging/Enums/QueuedRecordDelivery";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import type { QueuedRecordDelivery } from "#voltis/modules/Logging/Enums/QueuedRecordDelivery";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * A record waiting in the logger's queue, with which transports it is for.

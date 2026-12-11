@@ -1,9 +1,9 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ScalarColumnDefinition } from "@voltis/modules/Database/Schema/ScalarColumnDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { ScalarColumnDefinition } from "#voltis/modules/Database/Schema/ScalarColumnDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /** The four temporal SQL types the foundation pins to its datetime primitives. */
 export type TemporalSqlType = "timestamptz" | "timestamp" | "date" | "time";

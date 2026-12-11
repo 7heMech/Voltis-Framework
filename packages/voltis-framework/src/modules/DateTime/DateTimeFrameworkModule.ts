@@ -1,11 +1,11 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
-import { getBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { DateTimeConfigMissingError } from "#voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
+import { getBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys the DateTime module reads at runtime via the

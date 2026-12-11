@@ -1,5 +1,5 @@
-import type { NormalisedCorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import type { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import type { NormalisedCorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import type { RouteCorsMode } from "#voltis/modules/Http/Cors/Enums/RouteCorsMode";
 
 /**
  * The per-route CORS metadata holder. Both fields stay mutable until

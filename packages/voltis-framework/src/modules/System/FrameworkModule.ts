@@ -1,5 +1,5 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ShutdownBudget } from "#voltis/modules/System/Shutdown/ShutdownBudget";
 
 /**
  * Base class for framework modules that expose injectable services to userland.
@@ -75,7 +75,7 @@ import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBud
  * ## Not a public API
  *
  * This class is internal to the framework. Do not export it from any `main.ts` barrel.
- * Framework module classes import it via `@voltis/modules/System/FrameworkModule`.
+ * Framework module classes import it via `#voltis/modules/System/FrameworkModule`.
  */
 export abstract class FrameworkModule
 {

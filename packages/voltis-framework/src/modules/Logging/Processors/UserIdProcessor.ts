@@ -1,6 +1,6 @@
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import { RequestLogFrame } from "#voltis/modules/Logging/Internal/RequestLogFrame";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Adds the id of the user a request acts as to every record logged

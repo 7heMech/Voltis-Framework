@@ -1,21 +1,21 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { Events } from "@voltis/modules/Events/Events";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { JobKernel } from "@voltis/modules/Job/JobKernel";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
-import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import { PruneFinishedJobsJob } from "@voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
-import { setGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import { QueueConfigValidator } from "@voltis/modules/Queue/Internal/QueueConfigValidator";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import type { Application } from "@voltis/modules/System/Application";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { Events } from "#voltis/modules/Events/Events";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { JobKernel } from "#voltis/modules/Job/JobKernel";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { QueueConfigInvalidError } from "#voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueConfigMissingError } from "#voltis/modules/Queue/Errors/QueueConfigMissingError";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import { PruneFinishedJobsJob } from "#voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
+import { setGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import { QueueConfigValidator } from "#voltis/modules/Queue/Internal/QueueConfigValidator";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import type { Application } from "#voltis/modules/System/Application";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys this module requires at boot, so a missing `config/queue.ts`

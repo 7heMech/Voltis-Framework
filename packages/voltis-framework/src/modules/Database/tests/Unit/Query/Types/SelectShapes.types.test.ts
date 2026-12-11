@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { archive, notes, posts, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { archive, notes, posts, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * The shape a select's rows take, read off REAL builder calls rather

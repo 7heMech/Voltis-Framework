@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
-import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
-import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
-import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
-import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
-import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
-import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
-import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
-import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
-import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
-import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
-import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
+import { Command } from "#voltis/modules/Console/Command";
+import { BuildCommand } from "#voltis/modules/Console/Commands/BuildCommand";
+import { CompileCommand } from "#voltis/modules/Console/Commands/CompileCommand";
+import { KeyGenerateCommand } from "#voltis/modules/Console/Commands/KeyGenerateCommand";
+import { KeyRotateCommand } from "#voltis/modules/Console/Commands/KeyRotateCommand";
+import { SchemaValidateCommand } from "#voltis/modules/Console/Commands/SchemaValidateCommand";
+import { ServeCommand } from "#voltis/modules/Console/Commands/ServeCommand";
+import { CommandCreateCommand } from "#voltis/modules/Console/Generators/CommandCreateCommand";
+import { ControllerCreateCommand } from "#voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "#voltis/modules/Console/Generators/FacadeCreateCommand";
+import { MiddlewareCreateCommand } from "#voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RequestCreateCommand } from "#voltis/modules/Console/Generators/RequestCreateCommand";
+import { TableCreateCommand } from "#voltis/modules/Console/Generators/TableCreateCommand";
 import {
     FrameworkCommandRegistry,
     FrameworkCommandTier,
     type FrameworkCommandCreationContext,
-} from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
+} from "#voltis/modules/Console/Registry/FrameworkCommandRegistry";
 
 /**
  * The framework command set is a deliberate, closed contract: exactly

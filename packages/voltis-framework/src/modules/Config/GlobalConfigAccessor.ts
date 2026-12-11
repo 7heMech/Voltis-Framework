@@ -1,5 +1,5 @@
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 
 /**
  * Hand-rolled global slot for the Config module's boot state — see

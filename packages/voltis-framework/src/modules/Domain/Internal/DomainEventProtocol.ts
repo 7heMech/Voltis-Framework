@@ -1,6 +1,6 @@
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEventHolder";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { DomainEventHolder } from "#voltis/modules/Domain/Types/DomainEventHolder";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * How the framework reads the domain events an aggregate holds when a

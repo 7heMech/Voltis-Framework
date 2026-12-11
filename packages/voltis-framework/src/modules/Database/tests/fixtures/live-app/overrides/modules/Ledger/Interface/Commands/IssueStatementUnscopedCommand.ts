@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/Ledger/Interface/Commands/IssueStatementUnscopedCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
 
 import { StatementIssuedEvent } from "../../Application/Events/StatementIssuedEvent";
 import { DemandedRollbackException } from "../../Application/Exceptions/DemandedRollbackException";

@@ -1,8 +1,8 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /** One job a framework module handed the framework job queue. */
 export type RecordedFrameworkPush = {

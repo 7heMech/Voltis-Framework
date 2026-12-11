@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
 
 /**
  * What one `queue()` call can say about its job. Each takes precedence over

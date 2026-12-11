@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Infrastructure/Persistence/Schema/WikiRevisionsTable.ts`.
-import { idPrimaryKey, integer, table, text, timestamps } from "@voltis/modules/Database/main";
+import { idPrimaryKey, integer, table, text, timestamps } from "#voltis/modules/Database/main";
 
 // The wiki's revision log: one row for each change a request asked for,
 // which the controller stages through its table repository. Its key, its

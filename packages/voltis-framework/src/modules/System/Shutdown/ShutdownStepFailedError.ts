@@ -1,5 +1,5 @@
-import { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
-import type { ShutdownReport, ShutdownStepName } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownError } from "#voltis/modules/System/Shutdown/ShutdownError";
+import type { ShutdownReport, ShutdownStepName } from "#voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * At least one shutdown step failed. The sequence is best-effort — every

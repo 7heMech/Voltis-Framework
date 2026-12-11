@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { inTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { ScopeFailureReason } from "@voltis/modules/Container/Types/ScopeOutcome";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { ScopeEndReporter } from "#voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { inTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { ScopeFailureReason } from "#voltis/modules/Container/Types/ScopeOutcome";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * What a request scope's unit of work reports when the scope ends

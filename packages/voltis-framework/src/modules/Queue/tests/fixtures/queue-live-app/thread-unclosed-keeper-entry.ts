@@ -1,10 +1,10 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
-import { Application } from "@voltis/modules/System/Application";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { LeaseKeeper } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import { QueueWorker } from "#voltis/modules/Queue/Worker/QueueWorker";
+import { Application } from "#voltis/modules/System/Application";
 
 // Composed in as `main.ts`. On its lease thread it hands over, as an app's
 // entry does. On the main thread it boots the app, starts a lease keeper's

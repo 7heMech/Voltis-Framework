@@ -1,16 +1,16 @@
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { LiveManagerOptions } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInEndingTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { LiveManagerOptions } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
 
 /**
  * The live tier's unit of work: a manager over the harness's

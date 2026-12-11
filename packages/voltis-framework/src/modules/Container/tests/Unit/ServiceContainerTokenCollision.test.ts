@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class FrameworkRouterStandIn
 {

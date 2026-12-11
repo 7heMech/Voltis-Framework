@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { DependencyMapBuilder } from "@voltis/modules/Container/MapCompilation/DependencyMapBuilder";
-import { createTestClassMetadata } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { DependencyMapBuilder } from "#voltis/modules/Container/MapCompilation/DependencyMapBuilder";
+import { createTestClassMetadata } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("DependencyMapBuilder", () => {
     describe("addClassMetadata and build", () => {

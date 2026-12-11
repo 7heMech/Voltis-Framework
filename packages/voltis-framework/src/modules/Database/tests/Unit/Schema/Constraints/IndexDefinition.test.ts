@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
-import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
-import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
-import type { IndexItem } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import { IndexDefinition } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import { IndexMethod } from "#voltis/modules/Database/Types/IndexMethod";
+import { NullPlacement } from "#voltis/modules/Database/Query/Ast/NullPlacement";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import type { IndexItem } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
 
 /**
  * `index(...)` records facts and nothing else: nodes, never the column

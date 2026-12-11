@@ -1,8 +1,8 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
+import { Context } from "#voltis/modules/Http/Context";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { RequestBodyLimitGuard } from "#voltis/modules/Http/RequestBodyLimitGuard";
 
 /**
  * Unit coverage for the kernel's `Content-Length` pre-check — the layer

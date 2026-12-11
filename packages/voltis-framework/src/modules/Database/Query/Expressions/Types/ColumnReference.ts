@@ -1,20 +1,20 @@
-import type { ArrayOperators } from "@voltis/modules/Database/Query/Expressions/Types/ArrayOperators";
-import type { BooleanOperators } from "@voltis/modules/Database/Query/Expressions/Types/BooleanOperators";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
-import type { EqualityOperators } from "@voltis/modules/Database/Query/Expressions/Types/EqualityOperators";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { FullTextOperators } from "@voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
-import type { JsonbOperators } from "@voltis/modules/Database/Query/Expressions/Types/JsonbOperators";
-import type { JsonRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/JsonOperators";
-import type { NullableOperators } from "@voltis/modules/Database/Query/Expressions/Types/NullableOperators";
-import type { NumericOperators } from "@voltis/modules/Database/Query/Expressions/Types/NumericOperators";
-import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
-import type { TemporalOperators } from "@voltis/modules/Database/Query/Expressions/Types/TemporalOperators";
-import type { TextOperators } from "@voltis/modules/Database/Query/Expressions/Types/TextOperators";
-import type { VectorOperators } from "@voltis/modules/Database/Query/Expressions/Types/VectorOperators";
+import type { ArrayOperators } from "#voltis/modules/Database/Query/Expressions/Types/ArrayOperators";
+import type { BooleanOperators } from "#voltis/modules/Database/Query/Expressions/Types/BooleanOperators";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { EncryptedColumn } from "#voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
+import type { EqualityOperators } from "#voltis/modules/Database/Query/Expressions/Types/EqualityOperators";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { FullTextOperators } from "#voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
+import type { JsonbOperators } from "#voltis/modules/Database/Query/Expressions/Types/JsonbOperators";
+import type { JsonRefusedMembers } from "#voltis/modules/Database/Query/Expressions/Types/JsonOperators";
+import type { NullableOperators } from "#voltis/modules/Database/Query/Expressions/Types/NullableOperators";
+import type { NumericOperators } from "#voltis/modules/Database/Query/Expressions/Types/NumericOperators";
+import type { OrderedOperators } from "#voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
+import type { TemporalOperators } from "#voltis/modules/Database/Query/Expressions/Types/TemporalOperators";
+import type { TextOperators } from "#voltis/modules/Database/Query/Expressions/Types/TextOperators";
+import type { VectorOperators } from "#voltis/modules/Database/Query/Expressions/Types/VectorOperators";
 
 /** The element type of an array cell. */
 type ElementOf<Type> = NonNullable<Type> extends readonly (infer Element)[] ? Element : never;

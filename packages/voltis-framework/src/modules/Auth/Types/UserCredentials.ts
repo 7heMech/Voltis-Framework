@@ -1,4 +1,4 @@
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /** What a sign-in reads of a user, by address, to check a password and establish a session. */
 export type UserCredentials = {

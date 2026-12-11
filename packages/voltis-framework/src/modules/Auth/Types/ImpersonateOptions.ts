@@ -1,4 +1,4 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
 
 /** What `context.auth.impersonate()` takes beside the user. Each defaults to its setting in `config/auth.ts`. */
 export type ImpersonateOptions = {

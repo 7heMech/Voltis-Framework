@@ -1,11 +1,11 @@
-import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
-import type { ParentLink } from "@voltis/modules/Database/Orm/Types/ParentLink";
-import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
-import type { UpdateVersioning } from "@voltis/modules/Database/Orm/Types/UpdateVersioning";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { OwnedChildren } from "#voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { ParentLink } from "#voltis/modules/Database/Orm/Types/ParentLink";
+import type { PartRowSelection } from "#voltis/modules/Database/Orm/Types/PartRowSelection";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { RecordedKey } from "#voltis/modules/Database/Orm/Types/RecordedKey";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { UpdateVersioning } from "#voltis/modules/Database/Orm/Types/UpdateVersioning";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
  * One write a commit plans for one staged object. Its values are copies

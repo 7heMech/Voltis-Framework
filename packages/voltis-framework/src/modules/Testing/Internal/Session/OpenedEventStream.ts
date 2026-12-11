@@ -1,6 +1,6 @@
 import { afterEach } from "bun:test";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** The body an event stream gave once it had ended, and whether it closed cleanly rather than with an error. */
 export type EventStreamEnding = {

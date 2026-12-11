@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * Global slot for the `HashManager` singleton owned by the Hashing

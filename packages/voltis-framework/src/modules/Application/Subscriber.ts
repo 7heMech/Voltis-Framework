@@ -1,12 +1,12 @@
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
 
 /**
  * The base of a subscriber: one class that handles several events and

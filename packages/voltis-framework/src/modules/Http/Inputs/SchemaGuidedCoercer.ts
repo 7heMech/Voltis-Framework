@@ -1,7 +1,7 @@
-import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
-import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { SchemaValidator, type SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
+import { InputValueCoercer } from "#voltis/modules/Http/Inputs/InputValueCoercer";
+import { ArrayField } from "#voltis/modules/Validation/Fields/ArrayField";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { SchemaValidator, type SchemaShape } from "#voltis/modules/Validation/SchemaValidator";
 
 /**
  * Whole-body, schema-guided coercion for parsed form bodies — the

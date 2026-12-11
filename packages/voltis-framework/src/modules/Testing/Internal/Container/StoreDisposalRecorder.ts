@@ -1,6 +1,6 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
 
 /**
  * Records the request-scoped stores a container hands out and every

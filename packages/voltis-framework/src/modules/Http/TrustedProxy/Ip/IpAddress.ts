@@ -1,4 +1,4 @@
-import { InvalidIpAddressError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidIpAddressError";
+import { InvalidIpAddressError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidIpAddressError";
 
 export type IpAddressFamily = "ipv4" | "ipv6";
 

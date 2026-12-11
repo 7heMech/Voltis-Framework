@@ -3,22 +3,22 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { DatabaseMigrateCommand } from "@voltis/modules/Console/Commands/DatabaseMigrateCommand";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { Application } from "@voltis/modules/System/Application";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { DatabaseMigrateCommand } from "#voltis/modules/Console/Commands/DatabaseMigrateCommand";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { Application } from "#voltis/modules/System/Application";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import type { CommandRunOutcome } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ScriptableQueryResult } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `db:migrate` over a fake database: every way it stops before a

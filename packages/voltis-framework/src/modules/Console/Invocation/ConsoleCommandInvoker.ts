@@ -1,20 +1,20 @@
-import type { Command } from "@voltis/modules/Console/Command";
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
-import type { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import { writeConsoleExceptionReport } from "@voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { Command } from "#voltis/modules/Console/Command";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { InvalidExitCodeError } from "#voltis/modules/Console/Errors/InvalidExitCodeError";
+import type { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import { writeConsoleExceptionReport } from "#voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Input", "CommandContext", "ConsoleIo"]);
 

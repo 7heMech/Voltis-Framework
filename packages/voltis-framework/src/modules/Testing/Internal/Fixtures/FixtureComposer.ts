@@ -66,14 +66,17 @@ type ResolvedOverride = {
  * Reach for a composed fixture when a scenario is "the base app, but with
  * this one value different".
  *
- * Alias resolution: a composed app lives outside the package, where the
- * package tsconfig's `@voltis/*` paths mapping cannot reach, so `compose()`
- * writes a generated `tsconfig.json` into the composed root mapping
- * `@voltis/*` to the framework's absolute `src/` directory. Bun resolves
- * `paths` from the imported file's nearest tsconfig, which makes the alias
- * work natively for in-process dynamic imports AND for a subprocess booted
- * inside the composed root — while every copied and overridden file keeps
- * its contents byte-for-byte: the composer never edits what it copies.
+ * Alias resolution: the framework's files import each other through
+ * `#voltis/*`, which the framework's `package.json` declares for its own
+ * files. A composed app lives outside the package, so its files are not
+ * the framework's, and those imports do not resolve from them. `compose()`
+ * therefore writes a generated `tsconfig.json` into the composed root
+ * mapping `#voltis/*` to the framework's absolute `src/` directory. Bun
+ * resolves `paths` from the imported file's nearest tsconfig, which makes
+ * the alias work natively for in-process dynamic imports AND for a
+ * subprocess booted inside the composed root — while every copied and
+ * overridden file keeps its contents byte-for-byte: the composer never
+ * edits what it copies.
  *
  * Each test tier binds its own instance to its fixtures root (the feature
  * tier's binding is `tests/Feature/Support/FeatureFixtureComposer.ts`);
@@ -210,7 +213,7 @@ export class FixtureComposer
      * that normalises out of the composed root (`"../escaped.ts"`) would be
      * written somewhere the cleanup registry never reclaims, and a key that
      * normalises onto the generated tsconfig (`"./tsconfig.json"`,
-     * `"config/../tsconfig.json"`) would silently clobber the `@voltis/*`
+     * `"config/../tsconfig.json"`) would silently clobber the `#voltis/*`
      * mapping and surface later as an unresolvable alias.
      */
     private static resolveOverridesInsideRoot(
@@ -235,7 +238,7 @@ export class FixtureComposer
             {
                 throw new Error(
                     `An override may not target "${FixtureComposer.GENERATED_TSCONFIG_FILE_NAME}": ` +
-                    `the composer generates that file to resolve "@voltis/*" inside the composed root.`
+                    `the composer generates that file to resolve "#voltis/*" inside the composed root.`
                 );
             }
 
@@ -280,7 +283,7 @@ export class FixtureComposer
             compilerOptions: {
                 baseUrl: ".",
                 paths: {
-                    "@voltis/*": [joinPath(FixtureComposer.frameworkSourceRootPath(), "*")],
+                    "#voltis/*": [joinPath(FixtureComposer.frameworkSourceRootPath(), "*")],
                 },
             },
         };
@@ -294,8 +297,8 @@ export class FixtureComposer
 
     private static frameworkSourceRootPath(): string
     {
-        // The package tsconfig maps `@voltis/*` to `src/*`; this file sits at
-        // src/modules/Testing/Internal/Fixtures/, four levels below src/.
+        // The framework's package.json maps `#voltis/*` to `src/*.ts`; this file
+        // sits at src/modules/Testing/Internal/Fixtures/, four levels below src/.
         return fileURLToPath(new URL("../../../..", import.meta.url));
     }
 }

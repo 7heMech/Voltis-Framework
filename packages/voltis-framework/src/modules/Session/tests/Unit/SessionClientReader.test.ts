@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionClientReader } from "@voltis/modules/Session/Internal/SessionClientReader";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { SessionClientReader } from "#voltis/modules/Session/Internal/SessionClientReader";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * What a session stores about a request's client: its address and its

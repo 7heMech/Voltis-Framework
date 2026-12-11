@@ -1,6 +1,6 @@
-import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { TemporalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
 
 /**
  * A `time` column — a wall time, the framework's `LocalTime`.

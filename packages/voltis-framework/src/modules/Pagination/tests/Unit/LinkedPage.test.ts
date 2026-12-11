@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The keyset page that carries its links: the link ⇔ cursor invariant

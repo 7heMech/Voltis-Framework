@@ -1,4 +1,4 @@
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * Minimal HTTP config so HttpFrameworkModule.register() passes — direct

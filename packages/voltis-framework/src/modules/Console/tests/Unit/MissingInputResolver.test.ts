@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { MissingInputResolver } from "@voltis/modules/Console/Invocation/MissingInputResolver";
-import type { SignatureParseOutcome } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { MissingInputResolver } from "#voltis/modules/Console/Invocation/MissingInputResolver";
+import type { SignatureParseOutcome } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
 import {
     SignatureParseIssueKind,
     type SignatureParseIssue,
-} from "@voltis/modules/Console/Parsing/SignatureParseIssue";
+} from "#voltis/modules/Console/Parsing/SignatureParseIssue";
 import {
     ArgumentKind,
     type ArgumentDefinition,
     type SignatureGrammarView,
-} from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * MissingInputResolver coverage: the three-gate `shouldPrompt` matrix

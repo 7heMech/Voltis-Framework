@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { WorkerProcessExit, WorkerSpawnOptions } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeWorkerSpawner } from "@voltis/modules/Testing/Internal/Queue/FakeWorkerSpawner";
+import type { WorkerProcessExit, WorkerSpawnOptions } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeWorkerSpawner } from "#voltis/modules/Testing/Internal/Queue/FakeWorkerSpawner";
 
 /**
  * The spawner a queue supervisor runs against in its unit suite: it starts

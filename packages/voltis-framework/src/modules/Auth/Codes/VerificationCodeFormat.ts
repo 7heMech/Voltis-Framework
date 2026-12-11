@@ -1,4 +1,4 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
 
 /**
  * The shape of an email verification code: how one is made, how it is

@@ -1,6 +1,6 @@
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import type { TableOwnerDescription } from "@voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { TableOwnerDescription } from "#voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
 
 /**
  * The message a module refuses a table with when its table name reaches

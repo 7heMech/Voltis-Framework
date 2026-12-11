@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Interface/Routes/ledger.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 
 import { LedgerController } from "../Controllers/LedgerController";
 

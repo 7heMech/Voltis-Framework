@@ -1,14 +1,14 @@
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
-import { DerivedKeyCache } from "@voltis/modules/Encryption/Internal/DerivedKeyCache";
-import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
-import { KeyUsage } from "@voltis/modules/Encryption/Types/KeyUsage";
-import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { InvalidKeyFormatError } from "#voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { Base64Padding } from "#voltis/modules/Encryption/Internal/Base64Padding";
+import { DerivedKeyCache } from "#voltis/modules/Encryption/Internal/DerivedKeyCache";
+import { KeyFingerprint } from "#voltis/modules/Encryption/Internal/KeyFingerprint";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
+import { KeyUsage } from "#voltis/modules/Encryption/Types/KeyUsage";
+import type { KeyMaterial } from "#voltis/modules/Encryption/Types/KeyMaterial";
 
 /**
  * Owns the lifecycle of every root key the Encryption module knows

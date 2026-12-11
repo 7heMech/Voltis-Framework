@@ -1,4 +1,4 @@
-import type { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
+import type { ResolutionPath } from "#voltis/modules/Container/ResolutionPath";
 
 /**
  * One construction of a cached registration, recorded while the

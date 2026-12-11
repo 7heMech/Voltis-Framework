@@ -1,19 +1,19 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
-import { MinimumWorkFactorEnforcer } from "@voltis/modules/Hashing/Internal/MinimumWorkFactorEnforcer";
-import { getGlobalHashManager, setGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import { HashingConfigMissingError } from "#voltis/modules/Hashing/Errors/HashingConfigMissingError";
+import { MinimumWorkFactorEnforcer } from "#voltis/modules/Hashing/Internal/MinimumWorkFactorEnforcer";
+import { getGlobalHashManager, setGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys this module reads at boot. Each is `getOrFail`-backed

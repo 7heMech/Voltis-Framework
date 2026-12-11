@@ -1,4 +1,4 @@
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
 
 /**
  * What a request's cookie led to when its session was started:

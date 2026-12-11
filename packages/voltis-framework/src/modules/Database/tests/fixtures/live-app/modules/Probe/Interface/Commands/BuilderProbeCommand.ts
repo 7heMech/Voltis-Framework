@@ -1,5 +1,5 @@
-import { Command, defineSignature } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
 import { notes } from "../Schema/notes";
 
 // The console channel's builder entry point: the same query surface

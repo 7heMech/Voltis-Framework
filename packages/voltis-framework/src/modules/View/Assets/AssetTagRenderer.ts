@@ -1,15 +1,15 @@
 import { existsSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { AssetManifest } from "@voltis/modules/View/Assets/AssetManifest";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import type { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
-import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath";
-import { ViteHotFile } from "@voltis/modules/View/Assets/ViteHotFile";
-import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
-import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
-import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import { AssetManifest } from "#voltis/modules/View/Assets/AssetManifest";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import type { PageAssetLinks } from "#voltis/modules/View/Assets/PageAssetLinks";
+import { RelativeAssetPath } from "#voltis/modules/View/Assets/RelativeAssetPath";
+import { ViteHotFile } from "#voltis/modules/View/Assets/ViteHotFile";
+import { AssetEntryNotFoundError } from "#voltis/modules/View/Errors/AssetEntryNotFoundError";
+import { ValueKind } from "#voltis/modules/View/Errors/ValueKind";
+import { HtmlEscaper } from "#voltis/modules/View/Escaping/HtmlEscaper";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * Writes the tags that load a front-end entry in a page, which is what

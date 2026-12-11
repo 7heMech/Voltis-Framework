@@ -3,26 +3,26 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
  * Unit coverage of the shared fixture composer: the copy-then-override
- * mechanics, the generated tsconfig that resolves `@voltis/*` inside a
+ * mechanics, the generated tsconfig that resolves `#voltis/*` inside a
  * composed root, and the fail-loud guards. Runs against a fixtures root
  * built in a temp directory, so the suite owns every input tree it composes
  * from — the feature tier's binding has its own pin test beside it under
  * `tests/Feature/Support/`.
  */
 
-// A base file that carries `@voltis/` in a comment, a string literal, AND a
+// A base file that carries `#voltis/` in a comment, a string literal, AND a
 // real import specifier. The composer must copy it byte-for-byte: with the
 // generated tsconfig doing the resolving, nothing may edit file contents —
 // a rewrite that touched the comment or the literal would corrupt fixture
 // behaviour silently.
-const BASE_FILE_WITH_ALIAS_TOKENS = `// Defaults live in \`@voltis/modules/Testing/Internal\` — a comment, not an import.
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+const BASE_FILE_WITH_ALIAS_TOKENS = `// Defaults live in \`#voltis/modules/Testing/Internal\` — a comment, not an import.
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
-export const echoedSpecifierText: string = "@voltis/modules/left/alone";
+export const echoedSpecifierText: string = "#voltis/modules/left/alone";
 export const probeResult = Result.ok("resolved-through-generated-tsconfig");
 `;
 
@@ -80,7 +80,7 @@ describe("FixtureComposer", () => {
             expect(firstComposedRoot).not.toBe(secondComposedRoot);
         });
 
-        test("copies every file byte-for-byte — `@voltis/` in comments and string literals survives composition unchanged", async () => {
+        test("copies every file byte-for-byte — `#voltis/` in comments and string literals survives composition unchanged", async () => {
             const composedRoot = await composer.compose("mini-base");
 
             const composedContents = await readFile(
@@ -132,17 +132,17 @@ describe("FixtureComposer", () => {
     });
 
     describe("generated tsconfig", () => {
-        test("writes a tsconfig.json into the composed root mapping @voltis/* to the framework src directory", async () => {
+        test("writes a tsconfig.json into the composed root mapping #voltis/* to the framework src directory", async () => {
             const composedRoot = await composer.compose("mini-base");
 
             const generatedTsconfig = await Bun.file(joinPath(composedRoot, "tsconfig.json")).json();
-            const aliasTargets = generatedTsconfig.compilerOptions.paths["@voltis/*"];
+            const aliasTargets = generatedTsconfig.compilerOptions.paths["#voltis/*"];
 
             expect(generatedTsconfig.compilerOptions.baseUrl).toBe(".");
             expect(aliasTargets).toHaveLength(1);
 
             // The mapping must point at the real framework source tree — a
-            // wrong root would leave every `@voltis/*` import in a composed
+            // wrong root would leave every `#voltis/*` import in a composed
             // app unresolvable.
             const mappedSourceRoot = (aliasTargets[0] as string).slice(0, -"/*".length);
             expect(existsSync(joinPath(mappedSourceRoot, "modules", "System", "main.ts"))).toBe(true);
@@ -155,7 +155,7 @@ describe("FixtureComposer", () => {
             expect(aliasTargets[0]).toBe(joinPath(mappedSourceRoot, "*"));
         });
 
-        test("a real @voltis import inside a composed root resolves through the generated tsconfig, while the file on disk keeps its alias specifier", async () => {
+        test("a real #voltis import inside a composed root resolves through the generated tsconfig, while the file on disk keeps its alias specifier", async () => {
             const composedRoot = await composer.compose("mini-base");
             const composedModulePath = joinPath(composedRoot, "modules", "Hello", "HelloModule.ts");
 
@@ -166,7 +166,7 @@ describe("FixtureComposer", () => {
             // Resolution came from the tsconfig, not from rewriting the
             // specifier into an absolute path.
             expect(await readFile(composedModulePath, "utf-8")).toContain(
-                `from "@voltis/modules/Utilities/Result/Result"`
+                `from "#voltis/modules/Utilities/Result/Result"`
             );
         });
     });

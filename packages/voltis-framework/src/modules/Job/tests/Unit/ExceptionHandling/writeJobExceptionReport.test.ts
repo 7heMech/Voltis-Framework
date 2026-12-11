@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { writeJobExceptionReport } from "#voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 import {
     type CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `writeJobExceptionReport()` turns a handler's `ExceptionReport` into

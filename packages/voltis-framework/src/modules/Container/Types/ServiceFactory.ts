@@ -1,6 +1,6 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
 
 /**
  * A scoped view of the container passed to user-defined factory functions.

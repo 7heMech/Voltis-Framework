@@ -1,14 +1,14 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthLinkKind } from "@voltis/modules/Auth/Enums/AuthLinkKind";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import type { AuthMailOutbox } from "@voltis/modules/Auth/Internal/AuthMailOutbox";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
-import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
-import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
-import type { MagicLinkUse } from "@voltis/modules/Auth/Types/MagicLinkUse";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthLinkKind } from "#voltis/modules/Auth/Enums/AuthLinkKind";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import type { AuthMailOutbox } from "#voltis/modules/Auth/Internal/AuthMailOutbox";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
+import type { AuthLinkStore } from "#voltis/modules/Auth/Links/AuthLinkStore";
+import { AuthLinkTokenFormat } from "#voltis/modules/Auth/Links/AuthLinkTokenFormat";
+import type { MagicLinkUse } from "#voltis/modules/Auth/Types/MagicLinkUse";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Magic sign-in links, behind the `MagicLinks` facade and the

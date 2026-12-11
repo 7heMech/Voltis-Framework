@@ -1,9 +1,9 @@
-import type { AuthPagesConfig } from "@voltis/modules/Auth/Config/AuthConfig";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import type { AuthPagesConfig } from "#voltis/modules/Auth/Config/AuthConfig";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthFrameworkModuleMissingError } from "#voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
 
 /**
  * An auth email whose link carries a token: the password reset, the

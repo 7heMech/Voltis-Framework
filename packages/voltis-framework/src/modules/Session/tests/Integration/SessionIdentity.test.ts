@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
-import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import type { SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { SessionInTransactionError } from "#voltis/modules/Session/Errors/SessionInTransactionError";
+import { SessionUserNotAttachedError } from "#voltis/modules/Session/Errors/SessionUserNotAttachedError";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import type { SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * Changing who a session belongs to, through the real kernel: a new ID,

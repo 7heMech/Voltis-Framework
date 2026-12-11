@@ -1,48 +1,48 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
-import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
-import { Events } from "@voltis/modules/Events/Events";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { ConfigKeyMissingError } from "#voltis/modules/Config/ConfigKeyMissingError";
+import { DB } from "#voltis/modules/Database/DB";
+import { DatabaseBootCheckFailedError } from "#voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseConfigMissingError } from "#voltis/modules/Database/Errors/DatabaseConfigMissingError";
+import { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseFrameworkModule } from "#voltis/modules/Database/DatabaseFrameworkModule";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseNotConfiguredError } from "#voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { hasGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { runInEndingTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { EventDispatcherWiringError } from "#voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { Events } from "#voltis/modules/Events/Events";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { paginationConfig } from "#voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // The boot checker reports through the Database log channel; without
 // a bound logger every boot() case would fail on the missing global.

@@ -1,5 +1,5 @@
-import type { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import type { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
+import type { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import type { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
 
 /**
  * The place a template's text is read from, which decides how a browser

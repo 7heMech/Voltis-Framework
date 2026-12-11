@@ -1,6 +1,6 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import type { InvalidJobClassReason } from "@voltis/modules/Job/Types/InvalidJobClassReason";
-import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import type { InvalidJobClassReason } from "#voltis/modules/Job/Types/InvalidJobClassReason";
+import type { QueuedClassRole } from "#voltis/modules/Job/Types/QueuedClassRole";
 
 /**
  * Thrown when a class cannot take part in queued work — as a job, a

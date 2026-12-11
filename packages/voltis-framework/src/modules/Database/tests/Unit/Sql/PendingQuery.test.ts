@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { QueryExecutor } from "@voltis/modules/Database/Types/QueryExecutor";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
+import { EmptyResultError } from "#voltis/modules/Database/Errors/EmptyResultError";
+import { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { QueryExecutor } from "#voltis/modules/Database/Types/QueryExecutor";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
 const compiler = new TaggedSqlCompiler(new PostgresDialect());
 

@@ -1,12 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * `CsrfToken` makes a session's CSRF token and says whether a value is

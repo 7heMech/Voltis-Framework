@@ -1,5 +1,5 @@
-import type { DatabaseOrmConfig, DatabaseTransactionsConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { DatabaseOrmConfig, DatabaseTransactionsConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
 
 /**
  * The `database.orm` settings, with their defaults applied, the

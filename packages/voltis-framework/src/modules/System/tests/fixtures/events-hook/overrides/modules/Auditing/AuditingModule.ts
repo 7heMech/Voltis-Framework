@@ -1,7 +1,7 @@
 // Composed over `app` as `modules/Auditing/AuditingModule.ts`.
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
 import { BootProbeEvent } from "../Zeta/Application/Events/BootProbeEvent";
 import { NotifyAuditors } from "./Application/Listeners/NotifyAuditors";
 

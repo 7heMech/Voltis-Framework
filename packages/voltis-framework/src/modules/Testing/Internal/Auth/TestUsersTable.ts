@@ -1,18 +1,18 @@
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
-import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
-import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import { Instant } from "@voltis/modules/DateTime/Instant";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { ConfigurableUsersTable } from "#voltis/modules/Auth/Types/ConfigurableUsersTable";
+import type { NewUser } from "#voltis/modules/Auth/Types/NewUser";
+import { bytea } from "#voltis/modules/Database/Schema/Helpers/bytea";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** A row of the `bigint` table. */
 export type TestUserRow = InferRow<typeof TestUsersTable.bigint>;

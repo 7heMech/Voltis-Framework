@@ -1,23 +1,23 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
-import { PartBindings } from "@voltis/modules/Database/Orm/Parts/PartBindings";
-import { PartLoader } from "@voltis/modules/Database/Orm/Parts/PartLoader";
-import { PartSet } from "@voltis/modules/Database/Orm/Parts/PartSet";
-import { EntityPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
-import { RepositoryCore } from "@voltis/modules/Database/Orm/Repositories/RepositoryCore";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
-import type { AggregateRepositoryClass, PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
-import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import type { AggregateRepositoryContract } from "#voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+import { PartBindings } from "#voltis/modules/Database/Orm/Parts/PartBindings";
+import { PartLoader } from "#voltis/modules/Database/Orm/Parts/PartLoader";
+import { PartSet } from "#voltis/modules/Database/Orm/Parts/PartSet";
+import { EntityPersistence } from "#voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
+import { RepositoryCore } from "#voltis/modules/Database/Orm/Repositories/RepositoryCore";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { OwnedPartBinding } from "#voltis/modules/Database/Orm/Types/OwnedPartBinding";
+import type { AggregateRepositoryClass, PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { ObjectBinding } from "#voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { RepositoryKey } from "#voltis/modules/Database/Orm/Types/RepositoryKey";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { TrackedRead } from "#voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * A repository organised around an aggregate: it hands out aggregate

@@ -1,6 +1,6 @@
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { FakeOrmAnswer, FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { FakeOrmAnswer, FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * Answers to the Auth module's own statements as Postgres gives them,

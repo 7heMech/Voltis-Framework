@@ -1,10 +1,10 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
-import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
-import type { AuthPruneReport } from "@voltis/modules/Auth/Types/AuthPruneReport";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import type { VerificationCodeStore } from "#voltis/modules/Auth/Codes/VerificationCodeStore";
+import { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
+import { AuthTableMissingError } from "#voltis/modules/Auth/Errors/AuthTableMissingError";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { AuthLinkStore } from "#voltis/modules/Auth/Links/AuthLinkStore";
+import type { AuthPruneReport } from "#voltis/modules/Auth/Types/AuthPruneReport";
 
 /**
  * Deletes auth's expired links and codes, and the changes of address

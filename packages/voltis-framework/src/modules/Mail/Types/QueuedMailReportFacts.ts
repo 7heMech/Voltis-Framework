@@ -1,5 +1,5 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * What a queued mail that will not be tried again is reported with, read

@@ -1,15 +1,15 @@
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
-import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
-import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
-import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { SessionInvalidatedEvent } from "#voltis/modules/Session/Events/SessionInvalidatedEvent";
+import { SessionRegeneratedEvent } from "#voltis/modules/Session/Events/SessionRegeneratedEvent";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import { SessionStartedEvent } from "#voltis/modules/Session/Events/SessionStartedEvent";
+import { SessionUserAttachedEvent } from "#voltis/modules/Session/Events/SessionUserAttachedEvent";
+import { SessionUserDetachedEvent } from "#voltis/modules/Session/Events/SessionUserDetachedEvent";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
 
 /**
  * A real event dispatcher with a recorder listening to every session

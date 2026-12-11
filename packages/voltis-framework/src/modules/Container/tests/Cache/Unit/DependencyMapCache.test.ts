@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath, sep } from "node:path";
-import { DependencyMapCache } from "@voltis/modules/Container/Cache/DependencyMapCache";
-import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { DependencyMapCache } from "#voltis/modules/Container/Cache/DependencyMapCache";
+import { dependencyMapCacheSchemaVersion } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
 
 describe("DependencyMapCache", () => {
     let tempBasePath: string;

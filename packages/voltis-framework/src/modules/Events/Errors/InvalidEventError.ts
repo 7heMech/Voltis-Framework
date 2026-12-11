@@ -1,4 +1,4 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
 
 /**
  * Thrown when something that is not an event is dispatched, or

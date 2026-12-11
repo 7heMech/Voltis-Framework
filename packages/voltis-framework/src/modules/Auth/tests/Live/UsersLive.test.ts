@@ -1,24 +1,24 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { ComposedAuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { Application } from "@voltis/modules/System/Application";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { EmailTakenException } from "#voltis/modules/Auth/Exceptions/EmailTakenException";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { ComposedAuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore, AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "#voltis/modules/Testing/Internal/Database/RolledBackTransaction";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { Application } from "#voltis/modules/System/Application";
 
 /**
  * The users table on real Postgres, through the auth live app: what the

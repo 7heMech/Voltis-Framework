@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore, AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 
 /**
  * `AuthLiveStore` reads auth's tables as the server holds them, counts a

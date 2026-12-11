@@ -1,8 +1,8 @@
 import { rename, stat, writeFile } from "node:fs/promises";
 
-import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
+import { DuplicateEnvKeyError } from "#voltis/modules/Console/Errors/DuplicateEnvKeyError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { InvalidEnvKeyError } from "#voltis/modules/Console/Errors/InvalidEnvKeyError";
 
 type EnvFileLine = {
     /** The line exactly as read — unknown lines round-trip byte-identical. */

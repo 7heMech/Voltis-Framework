@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { JobRowReader } from "@voltis/modules/Queue/Drivers/Database/JobRowReader";
-import type { ReservedJobRow } from "@voltis/modules/Queue/Drivers/Database/Types/ReservedJobRow";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { JobRowReader } from "#voltis/modules/Queue/Drivers/Database/JobRowReader";
+import type { ReservedJobRow } from "#voltis/modules/Queue/Drivers/Database/Types/ReservedJobRow";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { JobReservation } from "#voltis/modules/Queue/Types/JobReservation";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * `JobRowReader` turns the row a reservation hands back into what a worker

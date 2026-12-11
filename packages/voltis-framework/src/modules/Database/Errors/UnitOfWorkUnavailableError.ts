@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
-import type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { UnitOfWorkOperation } from "#voltis/modules/Database/Types/UnitOfWorkOperation";
+import type { UnitOfWorkUnavailableReason } from "#voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 
 /**
  * The unit of work could not serve a call. It lives in a request scope:

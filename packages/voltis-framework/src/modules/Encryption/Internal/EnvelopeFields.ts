@@ -1,4 +1,4 @@
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
 
 /**
  * Single source of truth for envelope-field constants and the AAD

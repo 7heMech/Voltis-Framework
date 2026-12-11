@@ -1,9 +1,9 @@
-import { TRUSTED_HEADER_NAMES } from "@voltis/modules/Http/Config/HttpConfig";
-import type { TrustedHeaderName, TrustedProxyConfigShape, TrustedProxySetting } from "@voltis/modules/Http/Config/HttpConfig";
-import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { IpRange } from "@voltis/modules/Http/TrustedProxy/Ip/IpRange";
-import { TrustedHostMatcher } from "@voltis/modules/Http/TrustedProxy/TrustedHostMatcher";
+import { TRUSTED_HEADER_NAMES } from "#voltis/modules/Http/Config/HttpConfig";
+import type { TrustedHeaderName, TrustedProxyConfigShape, TrustedProxySetting } from "#voltis/modules/Http/Config/HttpConfig";
+import { InvalidTrustedHeaderError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { IpRange } from "#voltis/modules/Http/TrustedProxy/Ip/IpRange";
+import { TrustedHostMatcher } from "#voltis/modules/Http/TrustedProxy/TrustedHostMatcher";
 
 const TRUST_ALL_SENTINEL = "*";
 

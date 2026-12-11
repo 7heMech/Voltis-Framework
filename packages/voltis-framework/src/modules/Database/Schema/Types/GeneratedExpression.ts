@@ -1,4 +1,4 @@
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * What a `.generatedAs(...)` thunk returns: an expression of the

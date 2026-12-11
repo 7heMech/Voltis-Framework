@@ -1,4 +1,4 @@
-import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import type { MiddlewareRouteReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
 
 export type RouteGroupOptions<Prefix extends string = string> = {
     prefix?: Prefix;

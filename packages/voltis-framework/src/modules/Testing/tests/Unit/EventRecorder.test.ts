@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
 
 /**
  * The recording listener the event suites assert through: each delivery

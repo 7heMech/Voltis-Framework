@@ -3,14 +3,14 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import type { IanaTimeZone, Instant } from "voltis/datetime";
 
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 import type {
     RotationContext,
     RotationDecision,
     RotationStrategy,
-} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
-import { escapeRegularExpression } from "@voltis/modules/Logging/Transports/Rotation/escapeRegularExpression";
-import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
+} from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { escapeRegularExpression } from "#voltis/modules/Logging/Transports/Rotation/escapeRegularExpression";
+import { fileSystemErrorCodeOf } from "#voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
 
 const UTC_ZONE = "UTC" as IanaTimeZone;
 

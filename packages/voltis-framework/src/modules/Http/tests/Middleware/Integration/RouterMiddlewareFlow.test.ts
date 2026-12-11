@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 import {
     appendTrail,
     createRequestContext,
     readTrail,
-} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class RouteBeforeMiddleware extends Middleware
 {

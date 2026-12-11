@@ -1,5 +1,5 @@
-import type { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { getGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import type { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { getGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 /**
  * Returns the application's `EventDispatcher`. Pairs with `log()`,

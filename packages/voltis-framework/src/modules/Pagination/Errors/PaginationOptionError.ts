@@ -1,4 +1,4 @@
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
 
 /**
  * Thrown when an option given at a call site is outside its domain — a

@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/LateConfigure/Application/Services/ConfigureAttempt.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /** How one call to `Auth.configure()` ended, and whether it was made inside a request's, a command's or a job's scope. */
 export type ConfigureAttemptReport =

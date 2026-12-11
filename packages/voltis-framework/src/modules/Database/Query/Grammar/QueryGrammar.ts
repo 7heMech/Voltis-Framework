@@ -1,12 +1,12 @@
-import type { CompileOptions } from "@voltis/modules/Database/Query/Grammar/Types/CompileOptions";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { CompileOptions } from "#voltis/modules/Database/Query/Grammar/Types/CompileOptions";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { SelectStatementNode, SetOperationNode, StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * The grammar seam: a statement AST in, a `CompiledStatement` and its

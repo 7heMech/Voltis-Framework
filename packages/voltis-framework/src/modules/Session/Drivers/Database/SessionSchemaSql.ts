@@ -1,4 +1,4 @@
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
 
 /**
  * The one source of the SQL behind the sessions table, which

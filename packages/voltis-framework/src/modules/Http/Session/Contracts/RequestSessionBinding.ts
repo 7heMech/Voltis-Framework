@@ -1,7 +1,7 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ServedRoute } from "#voltis/modules/Http/Routing/Types/ServedRoute";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
 
 /**
  * What the HTTP module needs of the session system, as a contract of its

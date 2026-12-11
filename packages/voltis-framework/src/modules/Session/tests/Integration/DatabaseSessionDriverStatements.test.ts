@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { DatabaseSessionDriver } from "@voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { DatabaseSessionDriver } from "#voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import type { SessionSave } from "#voltis/modules/Session/Types/SessionSave";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The statements the database driver sends for a request's one save. Its

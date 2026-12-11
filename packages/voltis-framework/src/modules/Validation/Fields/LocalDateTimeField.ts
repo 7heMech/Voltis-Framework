@@ -1,17 +1,17 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalDateTime } from "voltis/datetime";
-import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
-import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
+import { DateTimeFieldParser } from "#voltis/modules/Validation/Internal/DateTimeFieldParser";
+import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "#voltis/modules/Validation/FieldValidator";
 import {
     DateTimeAfterOrEqualRule,
     DateTimeAfterRule,
     DateTimeBeforeOrEqualRule,
     DateTimeBeforeRule,
     DateTimeBetweenRule,
-} from "@voltis/modules/Validation/Rules/DateTimeComparisonRules";
-import type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
-import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
+} from "#voltis/modules/Validation/Rules/DateTimeComparisonRules";
+import type { DateTimeBetweenOptions } from "#voltis/modules/Validation/Types/DateTimeBetweenOptions";
+import type { DateTimeComparand } from "#voltis/modules/Validation/Types/DateTimeComparand";
 
 export type LocalDateTimeFieldOptions = {
     readonly format?: string;

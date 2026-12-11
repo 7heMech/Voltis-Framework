@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { EnvSchemaValidator } from "@voltis/modules/Config/Env/EnvSchemaValidator";
-import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
-import { StubEnvReader } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { EnvSchemaValidator } from "#voltis/modules/Config/Env/EnvSchemaValidator";
+import { EnvValidationError } from "#voltis/modules/Config/Env/EnvValidationError";
+import { StubEnvReader } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 function createValidator(stubEnv: Readonly<Record<string, string | undefined>>): EnvSchemaValidator
 {

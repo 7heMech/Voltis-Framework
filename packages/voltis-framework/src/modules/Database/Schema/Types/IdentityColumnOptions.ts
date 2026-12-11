@@ -1,4 +1,4 @@
-import type { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import type { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
 
 /**
  * The argument of `.identity(options)`: how the sequence fills the

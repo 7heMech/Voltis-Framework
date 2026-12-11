@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import type { Application } from "@voltis/modules/System/Application";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { ComposedAuthLiveApp, RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { ImpersonationProbeApp } from "@voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import type { Application } from "#voltis/modules/System/Application";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { ComposedAuthLiveApp, RecordedAuthEvent } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore, AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { ImpersonationProbeApp } from "#voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * Signing in as another user, as a browser meets it: over a real

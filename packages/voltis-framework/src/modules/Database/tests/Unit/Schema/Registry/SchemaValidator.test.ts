@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
-import { SchemaValidator } from "@voltis/modules/Database/Schema/Registry/SchemaValidator";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
-import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
-import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { ForeignKeyTargetThunk } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import { SchemaValidator } from "#voltis/modules/Database/Schema/Registry/SchemaValidator";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { unique } from "#voltis/modules/Database/Schema/Helpers/unique";
+import type { EnumSite } from "#voltis/modules/Database/Schema/Registry/Types/EnumSite";
+import type { ExportSite } from "#voltis/modules/Database/Schema/Registry/Types/ExportSite";
+import type { ForeignKeyTargetThunk } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
 
 /**
  * The validator is pure: a registry in, sorted findings out. Every

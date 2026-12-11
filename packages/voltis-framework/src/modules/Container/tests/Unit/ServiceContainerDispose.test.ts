@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
-import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
-import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ContainerDisposedError } from "#voltis/modules/Container/ContainerDisposedError";
+import { FrameworkInstanceRegistry } from "#voltis/modules/Container/FrameworkInstanceRegistry";
+import { SingletonInstanceStore } from "#voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // Resolution keys are built by DependencyResolver and are the only handle the
 // singleton cache understands. A string-token factory binding caches under

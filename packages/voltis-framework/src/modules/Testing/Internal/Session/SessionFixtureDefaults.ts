@@ -1,4 +1,4 @@
-import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
+import type { SessionConfigShape } from "#voltis/modules/Session/Config/SessionConfig";
 
 /**
  * Canonical `session.*` config payload for framework test fixtures.
@@ -13,7 +13,7 @@ import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionC
  * Re-export this from each fixture's `config/session.ts`:
  *
  * ```ts
- * export { sessionConfig } from "@voltis/modules/Testing/Internal/Session/SessionFixtureDefaults";
+ * export { sessionConfig } from "#voltis/modules/Testing/Internal/Session/SessionFixtureDefaults";
  * ```
  *
  * A fixture that genuinely needs sessions writes its own

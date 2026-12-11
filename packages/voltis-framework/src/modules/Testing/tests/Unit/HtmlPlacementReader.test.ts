@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { HtmlPlacementReader } from "@voltis/modules/Testing/Internal/View/HtmlPlacementReader";
+import { HtmlPlacementReader } from "#voltis/modules/Testing/Internal/View/HtmlPlacementReader";
 
 /**
  * The template compiler's cross-check reads rendered HTML through this

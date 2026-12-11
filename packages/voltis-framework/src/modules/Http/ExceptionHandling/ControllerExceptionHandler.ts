@@ -1,6 +1,6 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHandler";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { ExceptionHandler } from "#voltis/modules/ExceptionHandling/ExceptionHandler";
 
 /**
  * Userland-facing abstract base for **per-controller** HTTP exception

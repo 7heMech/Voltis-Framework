@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { DatabaseConfigValidator } from "@voltis/modules/Database/Internal/DatabaseConfigValidator";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
-import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseConfigValidator } from "#voltis/modules/Database/Internal/DatabaseConfigValidator";
+import { PostgresDriver } from "#voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { TimerDelayCeiling } from "#voltis/modules/Database/Internal/TimerDelayCeiling";
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 // Target resolution is a pure computation, so the REAL driver runs
 // here — the dry-run cases below prove exactly that no socket is

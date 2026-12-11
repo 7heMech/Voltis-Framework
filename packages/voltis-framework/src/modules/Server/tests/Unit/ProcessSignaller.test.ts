@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Subprocess } from "bun";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * `ProcessSignaller` is the one home for OS liveness checks and signalling:

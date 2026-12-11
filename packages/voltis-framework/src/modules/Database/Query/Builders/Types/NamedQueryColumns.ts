@@ -1,7 +1,7 @@
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnReference } from "@voltis/modules/Database/Query/Expressions/Types/ColumnReference";
-import type { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
-import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnReference } from "#voltis/modules/Database/Query/Expressions/Types/ColumnReference";
+import type { NamedQuery } from "#voltis/modules/Database/Query/Builders/NamedQuery";
+import type { SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
 
 /**
  * The declaration state a named query's column carries: the cell's type,

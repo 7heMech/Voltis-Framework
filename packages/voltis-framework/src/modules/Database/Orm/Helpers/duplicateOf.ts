@@ -1,4 +1,4 @@
-import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
+import type { DuplicateTranslation } from "#voltis/modules/Database/Orm/Types/DuplicateTranslation";
 
 /** A column a duplicate translation names: one of the repository's table's. */
 type DuplicateColumn = { readonly $table: string; readonly $column: string };

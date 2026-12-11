@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import type { SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import type { SqlScanResult } from "#voltis/modules/Database/Types/SqlScanResult";
 
 function scan(sqlText: string): SqlScanResult
 {

@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
-import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
-import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
-import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { belongsTo } from "#voltis/modules/Database/Orm/Helpers/belongsTo";
+import { belongsToMany } from "#voltis/modules/Database/Orm/Helpers/belongsToMany";
+import { hasMany } from "#voltis/modules/Database/Orm/Helpers/hasMany";
+import { relations } from "#voltis/modules/Database/Orm/Helpers/relations";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * A key the ORM tracks and writes by its decoded value must name one

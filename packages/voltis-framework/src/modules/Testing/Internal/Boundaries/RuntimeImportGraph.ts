@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ImportStatement } from "@voltis/modules/Testing/Internal/Boundaries/Types/ImportStatement";
+import type { ImportStatement } from "#voltis/modules/Testing/Internal/Boundaries/Types/ImportStatement";
 
 /**
  * The framework's runtime import graph, read from its source: which
@@ -13,7 +13,7 @@ import type { ImportStatement } from "@voltis/modules/Testing/Internal/Boundarie
  *
  * An `import type`, or a braced clause whose every name is marked
  * `type`, is erased by the compiler and is no edge. The graph follows
- * `@voltis/modules/…` specifiers, the package's own `voltis/…` entry
+ * `#voltis/modules/…` specifiers, the package's own `voltis/…` entry
  * points and relative paths; any other package lies outside the
  * framework. A framework specifier that resolves to no file fails loud:
  * a path the walk cannot follow is one it cannot vouch for.
@@ -25,9 +25,9 @@ export class RuntimeImportGraph
     private static readonly STATIC_IMPORT_PATTERN: RegExp = /^\s*(import|export)\s+(type\s+)?([^;]*?)\s+from\s+"([^"]+)"/gm;
     private static readonly SIDE_EFFECT_IMPORT_PATTERN: RegExp = /^\s*import\s+"([^"]+)"/gm;
     private static readonly TYPE_ONLY_CLAUSE_PATTERN: RegExp = /^\{\s*(type\s+[A-Za-z0-9_$]+(\s+as\s+[A-Za-z0-9_$]+)?\s*,?\s*)+\}$/;
-    private static readonly MODULES_SPECIFIER_PREFIX: string = "@voltis/modules/";
+    private static readonly MODULES_SPECIFIER_PREFIX: string = "#voltis/modules/";
 
-    /** The `src/modules` directory every `@voltis/modules/…` specifier resolves under. */
+    /** The `src/modules` directory every `#voltis/modules/…` specifier resolves under. */
     public readonly modulesRoot: string;
 
     private readonly frameworkRoot: string;

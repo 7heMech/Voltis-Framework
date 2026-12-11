@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * Holds pre-built framework-owned singleton instances that are registered

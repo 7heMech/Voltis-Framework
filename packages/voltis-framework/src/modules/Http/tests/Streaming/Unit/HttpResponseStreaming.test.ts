@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
-import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import { InvalidHeartbeatIntervalError } from "#voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
+import { HttpStreamingError } from "#voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Response-level streaming wiring on {@link HttpResponse}: the

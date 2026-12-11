@@ -1,6 +1,6 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DeclaredLock } from "@voltis/modules/Database/Types/DeclaredLock";
-import type { EncryptedParameter } from "@voltis/modules/Database/Types/EncryptedParameter";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DeclaredLock } from "#voltis/modules/Database/Types/DeclaredLock";
+import type { EncryptedParameter } from "#voltis/modules/Database/Types/EncryptedParameter";
 
 /**
  * The intermediate representation every execution path converges on

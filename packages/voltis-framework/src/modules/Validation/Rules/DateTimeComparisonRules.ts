@@ -1,12 +1,12 @@
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { describeComparand } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
-import { resolveDateTimeBound } from "@voltis/modules/Validation/Helpers/resolveDateTimeBound";
-import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
-import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
-import type { DateTimeComparer } from "@voltis/modules/Validation/Types/DateTimeComparer";
-import type { DateTimeParser } from "@voltis/modules/Validation/Types/DateTimeParser";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { describeComparand } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { resolveDateTimeBound } from "#voltis/modules/Validation/Helpers/resolveDateTimeBound";
+import { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import type { DateTimeBetweenOptions } from "#voltis/modules/Validation/Types/DateTimeBetweenOptions";
+import type { DateTimeComparand } from "#voltis/modules/Validation/Types/DateTimeComparand";
+import type { DateTimeComparer } from "#voltis/modules/Validation/Types/DateTimeComparer";
+import type { DateTimeParser } from "#voltis/modules/Validation/Types/DateTimeParser";
 
 /**
  * Shared comparison rules for datetime field validators (`after`,

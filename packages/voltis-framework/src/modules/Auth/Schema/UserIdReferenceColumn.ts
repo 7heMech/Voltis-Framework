@@ -1,7 +1,7 @@
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The column a table of the Auth module's own keeps a user's id in:

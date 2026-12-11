@@ -1,5 +1,5 @@
-import { EmailChangeNoticeMail } from "@voltis/modules/Auth/Mail/EmailChangeNoticeMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailChangeNoticeMail } from "#voltis/modules/Auth/Mail/EmailChangeNoticeMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The fixture app's own mail class for this auth email. Its text body

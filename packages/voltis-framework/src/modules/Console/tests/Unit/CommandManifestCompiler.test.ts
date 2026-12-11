@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { DuplicateCommandNameError } from "#voltis/modules/Console/Errors/DuplicateCommandNameError";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import { CommandManifestCompiler } from "#voltis/modules/Console/Manifest/CommandManifestCompiler";
 import {
     commandManifestSchemaVersion,
     type CommandManifestFile,
     type CommandManifestFileEntry,
-} from "@voltis/modules/Console/Manifest/CommandManifestEntry";
+} from "#voltis/modules/Console/Manifest/CommandManifestEntry";
 
 function cacheFilePath(basePath: string): string
 {

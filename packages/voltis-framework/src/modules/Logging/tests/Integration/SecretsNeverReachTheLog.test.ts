@@ -3,14 +3,14 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
-import { createTempLogDirectory, removeTempLogDirectory } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { PrettyFormatter } from "#voltis/modules/Logging/Formatters/PrettyFormatter";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { createTempLogDirectory, removeTempLogDirectory } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The secrets sweep for the logs. A library's error can carry a request's

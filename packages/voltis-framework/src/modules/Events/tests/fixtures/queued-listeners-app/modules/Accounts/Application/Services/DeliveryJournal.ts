@@ -1,6 +1,6 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /** One event a fixture listener heard, with the frame it ran in. */
 export type JournalledDelivery = {

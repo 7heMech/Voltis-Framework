@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
 
 /**
  * Global slot for the `DatabaseManager` singleton owned by the

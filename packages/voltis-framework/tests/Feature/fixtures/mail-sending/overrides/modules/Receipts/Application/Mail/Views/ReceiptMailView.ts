@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Receipts/Application/Mail/Views/ReceiptMailView.ts`.
-import { MailView } from "@voltis/modules/Mail/main";
-import { html } from "@voltis/modules/View/main";
-import type { Template } from "@voltis/modules/View/main";
+import { MailView } from "#voltis/modules/Mail/main";
+import { html } from "#voltis/modules/View/main";
+import type { Template } from "#voltis/modules/View/main";
 
 export type ReceiptMailViewProps = {
     readonly heading: string;

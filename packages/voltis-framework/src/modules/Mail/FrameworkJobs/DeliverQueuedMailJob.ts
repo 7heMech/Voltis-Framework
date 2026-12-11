@@ -1,8 +1,8 @@
-import { Job } from "@voltis/modules/Application/Job";
-import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { QueuedMailExceptionHandler } from "@voltis/modules/Mail/FrameworkJobs/QueuedMailExceptionHandler";
-import type { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
-import type { QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
+import { Job } from "#voltis/modules/Application/Job";
+import type { JobExceptionHandlerConstructor } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { QueuedMailExceptionHandler } from "#voltis/modules/Mail/FrameworkJobs/QueuedMailExceptionHandler";
+import type { MailDispatcher } from "#voltis/modules/Mail/Internal/MailDispatcher";
+import type { QueuedMailData } from "#voltis/modules/Mail/Types/QueuedMailData";
 
 /**
  * One of the framework's own jobs: it builds and sends a mail that was

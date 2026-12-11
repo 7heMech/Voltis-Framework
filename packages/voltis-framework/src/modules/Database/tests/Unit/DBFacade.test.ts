@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { DB } from "#voltis/modules/Database/DB";
+import { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import { teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { resetGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 type FacadeHarness = {
     readonly manager: DatabaseManager;

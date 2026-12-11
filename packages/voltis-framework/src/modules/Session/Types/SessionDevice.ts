@@ -1,4 +1,4 @@
-import type { SessionDeviceType } from "@voltis/modules/Session/Enums/SessionDeviceType";
+import type { SessionDeviceType } from "#voltis/modules/Session/Enums/SessionDeviceType";
 
 /**
  * What a session's user agent says about the device it came from, for

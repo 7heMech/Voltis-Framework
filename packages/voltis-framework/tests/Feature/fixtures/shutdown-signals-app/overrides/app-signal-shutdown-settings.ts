@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/app.ts`.
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 /**
  * App config for the signal-driven shutdown feature tests. Everything the

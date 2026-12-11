@@ -1,4 +1,4 @@
-import type { ConstraintColumn } from "@voltis/modules/Database/Schema/Types/ConstraintColumn";
+import type { ConstraintColumn } from "#voltis/modules/Database/Schema/Types/ConstraintColumn";
 
 /** A unique constraint as the table recorded it. */
 export type ResolvedUniqueConstraint = {

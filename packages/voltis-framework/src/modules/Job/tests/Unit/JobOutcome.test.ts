@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidJobOutcomeError } from "#voltis/modules/Job/Errors/InvalidJobOutcomeError";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `JobOutcome` is what a `JobExceptionHandler.render()` returns to

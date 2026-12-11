@@ -3,25 +3,25 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { CaptureLog } from "@voltis/modules/Console/ServerControl/CaptureLog";
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
-import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
-import { PidFile } from "@voltis/modules/Server/Instance/PidFile";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestQueueSnapshots } from "@voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
+import { CaptureLog } from "#voltis/modules/Console/ServerControl/CaptureLog";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueInstanceFileError } from "#voltis/modules/Queue/Errors/QueueInstanceFileError";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusFileReading } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
+import type { QueueStatusSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
+import { PidFile } from "#voltis/modules/Server/Instance/PidFile";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestQueueSnapshots } from "#voltis/modules/Testing/Internal/Queue/TestQueueSnapshots";
 
 /**
  * `QueueStatusFile` is what a running supervisor publishes about itself and

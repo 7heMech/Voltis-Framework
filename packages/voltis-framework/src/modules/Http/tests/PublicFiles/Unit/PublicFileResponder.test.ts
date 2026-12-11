@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { PublicFileResponder } from "@voltis/modules/Http/PublicFiles/PublicFileResponder";
-import type { PublicFile } from "@voltis/modules/Http/PublicFiles/Types/PublicFile";
-import { LocalFile } from "@voltis/modules/Storage/LocalFile";
-import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { PublicFileResponder } from "#voltis/modules/Http/PublicFiles/PublicFileResponder";
+import type { PublicFile } from "#voltis/modules/Http/PublicFiles/Types/PublicFile";
+import { LocalFile } from "#voltis/modules/Storage/LocalFile";
+import { PublicFolderBuilder } from "#voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * A public file is sent with its type, a weak validator from its size

@@ -1,7 +1,7 @@
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { SelectStatementNode, SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SoftDeleteScope } from "#voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /**
  * The runtime state one select builder holds: its statement node, the

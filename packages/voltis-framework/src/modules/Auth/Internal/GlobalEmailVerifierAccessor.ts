@@ -1,5 +1,5 @@
-import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { EmailVerifier } from "#voltis/modules/Auth/EmailVerifier";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
 /**
  * The slot behind the `EmailVerification` facade and the `emailVerification()` helper.

@@ -1,5 +1,5 @@
-import { getGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { getGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * Returns the currently bound `HashManager`. Pairs with `log()`,

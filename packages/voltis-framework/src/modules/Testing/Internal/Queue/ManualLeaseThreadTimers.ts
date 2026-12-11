@@ -1,4 +1,4 @@
-import type { LeaseThreadTimer, LeaseThreadTimers } from "@voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
+import type { LeaseThreadTimer, LeaseThreadTimers } from "#voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
 
 /** One timer a lease thread armed on the manual clock, as a test reads it. */
 export type ManualTimer = {

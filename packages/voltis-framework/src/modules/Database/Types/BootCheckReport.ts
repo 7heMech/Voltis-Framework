@@ -1,4 +1,4 @@
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 
 /**
  * The verdict for one configured connection side: it answered and

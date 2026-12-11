@@ -1,5 +1,5 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { ShutdownHookLog } from "../../shared/Support/ShutdownHookLog";
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { PasswordNormalisation } from "@voltis/modules/Hashing/Internal/PasswordNormalisation";
+import { PasswordNormalisation } from "#voltis/modules/Hashing/Internal/PasswordNormalisation";
 
 /**
  * Drift guard over the real shipped file a new app starts from: the

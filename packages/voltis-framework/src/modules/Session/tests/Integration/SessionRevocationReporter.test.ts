@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import type { SessionRevocationScope } from "#voltis/modules/Session/Types/SessionRevocationScope";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionEventRecording } from "#voltis/modules/Testing/Internal/Session/SessionEventRecording";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * Every revocation of stored sessions passes through one reporter, the

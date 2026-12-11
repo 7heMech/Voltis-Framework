@@ -1,5 +1,5 @@
-import { ForwardedElement } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
-import { ParsedForwarded } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ParsedForwarded";
+import { ForwardedElement } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
+import { ParsedForwarded } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ParsedForwarded";
 
 /**
  * Parser for the RFC 7239 `Forwarded` header — the IETF standard that

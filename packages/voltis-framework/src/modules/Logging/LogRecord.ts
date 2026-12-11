@@ -1,7 +1,7 @@
 import type { Instant } from "voltis/datetime";
 
-import type { NormalisedLogRecord } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { NormalisedLogRecord } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * The structured representation of a single log call, holding the values

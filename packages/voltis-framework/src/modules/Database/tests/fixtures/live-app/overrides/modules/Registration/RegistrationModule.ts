@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/Registration/RegistrationModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerRegistrationRoutes } from "./Interface/Routes/registration.routes";
 
 // The module the validation channel cases compose into the live app:

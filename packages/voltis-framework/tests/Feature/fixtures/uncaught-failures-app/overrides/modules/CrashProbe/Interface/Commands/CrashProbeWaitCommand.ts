@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/CrashProbe/Interface/Commands/CrashProbeWaitCommand.ts`.
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 
 /**
  * A long-running command, as `queue:work` is: it takes the application's

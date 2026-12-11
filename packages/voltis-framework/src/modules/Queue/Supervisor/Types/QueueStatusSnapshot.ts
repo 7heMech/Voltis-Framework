@@ -1,5 +1,5 @@
-import type { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
 
 /** How one worker process ended. */
 export type WorkerExitRecord = {

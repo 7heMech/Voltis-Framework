@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { NamedRuleResolver } from "#voltis/modules/Validation/FieldValidator";
 
 /**
  * Global slot for the framework-singleton named-rule resolver — see

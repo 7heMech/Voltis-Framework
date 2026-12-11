@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import * as viewBarrel from "@voltis/modules/View/main";
-import type { AttributeMap, AttributeSet, StackOutlet, Template, TrustedHtml } from "@voltis/modules/View/main";
+import * as viewBarrel from "#voltis/modules/View/main";
+import type { AttributeMap, AttributeSet, StackOutlet, Template, TrustedHtml } from "#voltis/modules/View/main";
 
 /**
  * `voltis/view`, the View module's public surface: the base a view

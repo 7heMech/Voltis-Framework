@@ -1,17 +1,17 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { ResolvedColumn } from "@voltis/modules/Database/Schema/Types/ResolvedColumn";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { AppliedStoredValues } from "#voltis/modules/Database/Orm/Types/AppliedStoredValues";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { RecordedKey } from "#voltis/modules/Database/Orm/Types/RecordedKey";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { ResolvedColumn } from "#voltis/modules/Database/Schema/Types/ResolvedColumn";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * Which column holds an entity's own id: the one column of a one-column

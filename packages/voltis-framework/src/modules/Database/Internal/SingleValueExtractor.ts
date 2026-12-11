@@ -1,7 +1,7 @@
-import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
+import { EmptyResultError } from "#voltis/modules/Database/Errors/EmptyResultError";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
 
 /**
  * The one reader behind every single-value surface — `scalar()`, a

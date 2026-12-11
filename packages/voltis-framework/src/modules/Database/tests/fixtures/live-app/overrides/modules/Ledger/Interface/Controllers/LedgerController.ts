@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/Ledger/Interface/Controllers/LedgerController.ts`.
-import { Controller, HttpStatus, bindController } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
+import { Controller, HttpStatus, bindController } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
 
 import { AccountBook } from "../../Application/Services/AccountBook";
 import { DeliveryLog } from "../../Application/Services/DeliveryLog";

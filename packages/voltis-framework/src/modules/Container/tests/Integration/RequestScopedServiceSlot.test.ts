@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
-import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
-import { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
-import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { FacadeLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "#voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "#voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { RequestScopedLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+import { SlotKindCollisionError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { NoActiveRequestScopeError } from "#voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
  * Integration coverage for the request-scoped facade primitive against a

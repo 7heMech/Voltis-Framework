@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { RequestOwnedObjectReason } from "#voltis/modules/Database/Types/RequestOwnedObjectReason";
 
 /**
  * An object the ORM handed out — a row or an entity a repository

@@ -1,4 +1,4 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown while a view renders when views, templates or arrays are nested

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { GlobalFlagExtractor } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
 
 /**
  * Coverage for the pre-parse global-flag pass: framework-owned flags

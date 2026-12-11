@@ -4,10 +4,10 @@
  * that a job stopped within a second or two of a second press was stopped
  * by that press, never by the drain's own timer.
  */
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 export const queueConfig: QueueConfigShape = {
     default: "sync",

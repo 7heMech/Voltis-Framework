@@ -1,20 +1,20 @@
-import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
-import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
-import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { RowOf } from "@voltis/modules/Database/Schema/Types/RowOf";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { TableFamilies } from "@voltis/modules/Database/Schema/Types/TableFamilies";
-import type { ValuesSourceColumnNode, ValuesSourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import { ColumnReferenceFactory } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
+import { EncryptedColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { SqlTypeNodeFactory } from "#voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import { VectorColumnDefinition } from "#voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { RowOf } from "#voltis/modules/Database/Schema/Types/RowOf";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { TableFamilies } from "#voltis/modules/Database/Schema/Types/TableFamilies";
+import type { ValuesSourceColumnNode, ValuesSourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * A typed `VALUES` list standing as a row source — a merge's source,

@@ -1,10 +1,10 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { AssignmentNode, OnConflictTargetNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
-import type { UpdateValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { WriteValueBinder } from "#voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
+import type { AssignmentNode, OnConflictTargetNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { WritableColumnOfTarget, WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { InsertQueryBuilder } from "#voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { UpdateValues } from "#voltis/modules/Database/Query/Builders/Types/WriteValues";
 
 /**
  * The `do update` arm: what to set, and the optional `where` that

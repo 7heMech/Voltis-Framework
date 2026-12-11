@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { relative as relativePath } from "node:path";
 
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { SignInProbeApp } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { SignInProbeApp } from "#voltis/modules/Testing/Internal/Auth/SignInProbeApp";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /**
  * The options the sign-in live suites compose their app with, checked

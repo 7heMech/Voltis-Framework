@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
-import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
+import { testRequest, testRequestBehindTrustedProxy } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The URL of any page number and the links of a numbered page: what

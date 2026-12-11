@@ -5,25 +5,25 @@ import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import { Clock, Instant } from "voltis/datetime";
 
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
-import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { RotationLockSetAsideError } from "#voltis/modules/Logging/Errors/RotationLockSetAsideError";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import type { AbstractTransportOptions } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { fileSystemErrorCodeOf } from "#voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
+import { RotationLock } from "#voltis/modules/Logging/Transports/Rotation/RotationLock";
 import type {
     RotationContext,
     RotationDecision,
     RotationStrategy,
-} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+} from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import type {
     FileIdentity,
     LiveFileObservation,
     ObservedLiveFile,
     ObservedLiveFileState,
-} from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
+} from "#voltis/modules/Logging/Transports/Types/LiveFileObservation";
 
 export type RotatingFileTransportOptions = AbstractTransportOptions & {
     readonly absolutePath: string;

@@ -1,19 +1,19 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Interface/Routes/auth-probe.routes.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
-import { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
-import { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import type { LiveAnsweredUser, LiveWhoAmI } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { AllowWhileImpersonatingMiddleware } from "#voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
+import { RequireGuestMiddleware } from "#voltis/modules/Auth/Middleware/RequireGuestMiddleware";
+import { RequireVerifiedEmailMiddleware } from "#voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import type { LiveAnsweredUser, LiveWhoAmI } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The routes every auth live case drives the fixture app through, in

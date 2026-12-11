@@ -1,5 +1,5 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 export type ServerProbeResult =
     | { readonly outcome: "responded"; readonly statusCode: number; readonly latencyMs: number }

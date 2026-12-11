@@ -1,17 +1,17 @@
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { JobExceptionHandlerConstructor } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
 
 /**
  * The base of a job: application-layer work that runs in the background.

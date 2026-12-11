@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Errands/Interface/Controllers/ErrandsController.ts`.
-import { Controller, bindController } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
+import { Controller, bindController } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
 import { ErrandFiledEvent } from "../../Application/Events/ErrandFiledEvent";
 import { RefuseErrandJob } from "../../Application/Jobs/RefuseErrandJob";
 import { RunErrandJob } from "../../Application/Jobs/RunErrandJob";

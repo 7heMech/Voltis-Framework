@@ -1,14 +1,14 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
-import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
-import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionWriteOutcome";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionDriver } from "#voltis/modules/Session/Contracts/SessionDriver";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import type { SessionFindOutcome } from "#voltis/modules/Session/Types/SessionFindOutcome";
+import type { SessionLockOutcome, SessionLockRelease } from "#voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "#voltis/modules/Session/Types/SessionOwner";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionSave } from "#voltis/modules/Session/Types/SessionSave";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { SessionWriteOutcome } from "#voltis/modules/Session/Types/SessionWriteOutcome";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /** The driver verbs a case can ask about, or make fail. */
 export type InMemorySessionDriverVerb = keyof SessionDriver;

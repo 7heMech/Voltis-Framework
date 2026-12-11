@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { LogQueue } from "@voltis/modules/Logging/LogQueue";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogQueue } from "#voltis/modules/Logging/LogQueue";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function makeRecord(message: string): LogRecord
 {

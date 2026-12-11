@@ -1,6 +1,6 @@
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { PasswordResetMailProps } from "#voltis/modules/Auth/Types/PasswordResetMailProps";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * The base an app's own mail class extends for a password reset

@@ -1,22 +1,22 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
-import { AesCbcHmacDriver } from "@voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
-import { AesGcmDriver } from "@voltis/modules/Encryption/Drivers/AesGcmDriver";
-import { ChaCha20Poly1305Driver } from "@voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
-import type { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
-import { EncryptionConfigInvalidError } from "@voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
-import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
-import { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
-import { setGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { EncryptionConfigShape } from "#voltis/modules/Encryption/Config/EncryptionConfig";
+import { AesCbcHmacDriver } from "#voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
+import { AesGcmDriver } from "#voltis/modules/Encryption/Drivers/AesGcmDriver";
+import { ChaCha20Poly1305Driver } from "#voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
+import type { EncryptionDriver } from "#voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { EncryptionConfigInvalidError } from "#voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
+import { EncryptionConfigMissingError } from "#voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
+import { EncryptionKeyMissingError } from "#voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
+import { setGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys this module reads at boot. Each is `getOrFail`-backed

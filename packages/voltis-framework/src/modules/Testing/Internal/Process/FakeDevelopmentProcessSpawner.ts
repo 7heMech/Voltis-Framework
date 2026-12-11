@@ -1,6 +1,6 @@
-import { DevelopmentProcessSpawner } from "@voltis/modules/Console/Development/DevelopmentProcessSpawner";
-import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
-import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+import { DevelopmentProcessSpawner } from "#voltis/modules/Console/Development/DevelopmentProcessSpawner";
+import type { DevelopmentProcessExit } from "#voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { SpawnedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
 
 type DevelopmentSignalName = "SIGTERM" | "SIGKILL";
 

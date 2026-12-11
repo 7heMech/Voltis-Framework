@@ -1,4 +1,4 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown when the session's table does not exist: on the first statement

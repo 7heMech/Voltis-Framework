@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
-import type { ApplicationKernels } from "@voltis/modules/System/main";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import { TrimStrings } from "#voltis/modules/Http/Inputs/Transforms/TrimStrings";
+import type { ApplicationKernels } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { PrefixMarkedField } from "../fixtures/input-transforms/modules/Echo/Interface/InputTransforms/PrefixMarkedField";

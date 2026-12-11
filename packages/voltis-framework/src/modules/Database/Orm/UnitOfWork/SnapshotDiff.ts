@@ -1,6 +1,6 @@
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
  * Compares an object's write shape now with its snapshot, column by

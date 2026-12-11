@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
+import { ClassNameReadScanner } from "#voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
 
 /**
  * The scanner finds each way code reads a class's or a function's

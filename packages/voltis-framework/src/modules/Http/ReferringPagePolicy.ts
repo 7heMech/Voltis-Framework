@@ -1,6 +1,6 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * What the application's own `Referrer-Policy` lets a browser say about

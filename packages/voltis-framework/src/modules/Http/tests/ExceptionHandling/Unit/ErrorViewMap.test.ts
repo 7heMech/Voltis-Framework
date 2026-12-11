@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import { InvalidErrorViewMappingError } from "@voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
-import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { html } from "@voltis/modules/View/Helpers/html";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import { InvalidErrorViewMappingError } from "#voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
+import type { ErrorViewDefinitions } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { html } from "#voltis/modules/View/Helpers/html";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * The error views an application maps on its HTTP kernel are checked at

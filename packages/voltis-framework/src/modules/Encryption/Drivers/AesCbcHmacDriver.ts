@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, createHmac } from "node:crypto";
-import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { ConstantTime } from "@voltis/modules/Encryption/Internal/ConstantTime";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import type { AesCbcHmacConfig } from "@voltis/modules/Encryption/Config/EncryptionConfig";
+import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "#voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { ConstantTime } from "#voltis/modules/Encryption/Internal/ConstantTime";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import type { AesCbcHmacConfig } from "#voltis/modules/Encryption/Config/EncryptionConfig";
 
 /**
  * AES-256-CBC with explicit HMAC authentication (encrypt-then-MAC).

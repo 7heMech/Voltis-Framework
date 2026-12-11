@@ -1,6 +1,6 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ExceptionHandlerIndexEntry } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import type { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ExceptionHandlerIndexEntry } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import type { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 
 /**
  * Constructor reference for a userland `HttpExceptionHandler` subclass.

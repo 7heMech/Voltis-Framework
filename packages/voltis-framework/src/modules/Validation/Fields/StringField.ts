@@ -1,13 +1,13 @@
-import { FieldValidator, type FieldSizeViolation } from "@voltis/modules/Validation/FieldValidator";
-import { ColumnValueRule, ExistsRule, UniqueRule } from "@voltis/modules/Validation/Rules/DatabaseRules";
-import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
-import { StringLengthCeiling } from "@voltis/modules/Validation/Internal/StringLengthCeiling";
-import type { AcceptsFieldOutput } from "@voltis/modules/Validation/Types/AcceptsFieldOutput";
-import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
-import type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
-import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
-import type { StringCheckColumn } from "@voltis/modules/Validation/Types/StringCheckColumn";
-import type { UniqueRuleOptions } from "@voltis/modules/Validation/Types/UniqueRuleOptions";
+import { FieldValidator, type FieldSizeViolation } from "#voltis/modules/Validation/FieldValidator";
+import { ColumnValueRule, ExistsRule, UniqueRule } from "#voltis/modules/Validation/Rules/DatabaseRules";
+import { DatabaseRowProbe } from "#voltis/modules/Validation/Internal/DatabaseRowProbe";
+import { StringLengthCeiling } from "#voltis/modules/Validation/Internal/StringLengthCeiling";
+import type { AcceptsFieldOutput } from "#voltis/modules/Validation/Types/AcceptsFieldOutput";
+import type { DatabaseCheckTarget } from "#voltis/modules/Validation/Types/DatabaseCheckTarget";
+import type { ExistsRuleOptions } from "#voltis/modules/Validation/Types/ExistsRuleOptions";
+import type { LengthRuleOptions } from "#voltis/modules/Validation/LengthUnit";
+import type { StringCheckColumn } from "#voltis/modules/Validation/Types/StringCheckColumn";
+import type { UniqueRuleOptions } from "#voltis/modules/Validation/Types/UniqueRuleOptions";
 import {
     AlphaDashRule,
     AlphaNumericRule,
@@ -36,7 +36,7 @@ import {
     UppercaseRule,
     UrlRule,
     UuidRule,
-} from "@voltis/modules/Validation/Rules/StringRules";
+} from "#voltis/modules/Validation/Rules/StringRules";
 
 /**
  * Options for `v.string()`.

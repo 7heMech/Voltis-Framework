@@ -1,8 +1,8 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { Command } from "#voltis/modules/Console/Command";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
 
 /**
  * Implements `voltis queue:install-tables`: creates the tables a database

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import * as clientBarrel from "@voltis/modules/Client/main";
+import * as clientBarrel from "#voltis/modules/Client/main";
 import type {
     ClientPage,
     ClientRequestOptions,
@@ -11,7 +11,7 @@ import type {
     OffsetPageEnvelope,
     PageEnvelope,
     VoltisClientOptions,
-} from "@voltis/modules/Client/main";
+} from "#voltis/modules/Client/main";
 
 /**
  * `voltis/client`, the one framework path a page's scripts import: the

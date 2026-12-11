@@ -1,12 +1,12 @@
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
-import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
-import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import { LastResortErrorWriter } from "#voltis/modules/Logging/LastResortErrorWriter";
+import { UncaughtFailureOrigin } from "#voltis/modules/System/Enums/UncaughtFailureOrigin";
+import { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
 import type {
     UncaughtFailureEventSource,
     UncaughtFailureGuardOptions,
-} from "@voltis/modules/System/Types/UncaughtFailureGuardOptions";
-import type { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
+} from "#voltis/modules/System/Types/UncaughtFailureGuardOptions";
+import type { UncaughtFailureReporter } from "#voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
 
 /**
  * Listens for the failures that escape every kernel, and decides what each

@@ -1,11 +1,11 @@
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
 import type {
     NormalisedLogRecord,
     NormalisedLogValue,
     SerialisedException,
-} from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { SecretFieldNames } from "@voltis/modules/Logging/Masking/SecretFieldNames";
-import { SecretTextMasker } from "@voltis/modules/Logging/Masking/SecretTextMasker";
+} from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { SecretFieldNames } from "#voltis/modules/Logging/Masking/SecretFieldNames";
+import { SecretTextMasker } from "#voltis/modules/Logging/Masking/SecretTextMasker";
 
 /** What a {@link LogSecretMasker} hides, as `logging.masking` declares it. */
 export type LogSecretMaskerRules = {

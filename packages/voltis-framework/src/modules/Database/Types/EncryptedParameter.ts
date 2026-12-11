@@ -1,4 +1,4 @@
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
 
 /**
  * A bound parameter still holding an encrypted column's PLAINTEXT: its

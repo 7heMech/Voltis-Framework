@@ -1,6 +1,6 @@
-import type { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SignInMethod } from "#voltis/modules/Auth/Enums/SignInMethod";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A user was signed in: a request's session, saved, now belongs to a

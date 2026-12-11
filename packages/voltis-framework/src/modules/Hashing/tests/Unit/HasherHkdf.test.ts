@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
 
 /**
  * RFC 5869 Appendix A — known-answer test vectors for HKDF-SHA-256.

@@ -1,10 +1,10 @@
-import type { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import type { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import type { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import type { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import type { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import type { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * What the template compiler's suites ask of it again and again: the

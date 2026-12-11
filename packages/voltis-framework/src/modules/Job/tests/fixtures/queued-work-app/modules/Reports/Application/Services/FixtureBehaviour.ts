@@ -1,6 +1,6 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 import type { AttemptLedger } from "./AttemptLedger";
 import type { ReportPublishedEvent } from "../Events/ReportPublishedEvent";
 

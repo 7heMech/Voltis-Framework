@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * How the live queue suites read what a spawned worker logged. A reader

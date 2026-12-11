@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Expand/Interface/Routes/expand.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { ExpandController } from "../Controllers/ExpandController";
 
 // Routes exercised by the bracket-key input-expansion feature suite. Each maps

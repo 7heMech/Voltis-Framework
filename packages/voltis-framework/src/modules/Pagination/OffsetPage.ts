@@ -1,6 +1,6 @@
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import type { OffsetPageEnvelope } from "@voltis/modules/Pagination/Types/OffsetPageEnvelope";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import type { OffsetPageEnvelope } from "#voltis/modules/Pagination/Types/OffsetPageEnvelope";
 
 /**
  * What a numbered page is built from. `hasNext` is an INPUT — the

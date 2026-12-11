@@ -1,7 +1,7 @@
-import type { CiphertextMark, CiphertextRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
-import type { DuplicateExpandedKeys, ExpandTables, SelectKey } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
-import type { FlatFamiliesOf, FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { CiphertextMark, CiphertextRefusedMembers } from "#voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { DuplicateExpandedKeys, ExpandTables, SelectKey } from "#voltis/modules/Database/Query/Builders/Types/SelectionOf";
+import type { FlatFamiliesOf, FlatRowOf } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
 
 /**
  * The `this`-typed guards the select builder's methods carry: each

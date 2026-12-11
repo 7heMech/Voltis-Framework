@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
-import { Resource } from "@voltis/modules/Http/Resources/Resource";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { AsyncResourceOutputError } from "#voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
+import { Resource } from "#voltis/modules/Http/Resources/Resource";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * `Resource.page()` over the query builder's real pages: each kind is

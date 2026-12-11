@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ProcessTerminationListeners } from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 import type {
     TerminationListenerSnapshot,
     TerminationSignalName,
     UncaughtFailureEventName,
-} from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+} from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 
 /**
  * How a unit suite delivers the events that end a process's run to the

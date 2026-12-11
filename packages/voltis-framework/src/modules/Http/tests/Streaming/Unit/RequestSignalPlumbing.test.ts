@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import type { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
-import { testContext, testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import type { EventStreamWriter } from "#voltis/modules/Http/Streaming/EventStreamWriter";
+import { testContext, testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The abort-broker threading contract: `Context.create` resolves ONE broker

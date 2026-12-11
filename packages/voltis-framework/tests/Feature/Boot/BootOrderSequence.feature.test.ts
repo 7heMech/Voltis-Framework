@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
 import { rm } from "node:fs/promises";
-import { Application } from "@voltis/modules/System/main";
+import { Application } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { LifecycleModule } from "../fixtures/config-boot/application-boot-lifecycle-order/modules/Lifecycle/LifecycleModule";

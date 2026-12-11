@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/Mailing/MailingModule.ts`.
-import { ApplicationEvent, Listener } from "@voltis/modules/Application/main";
-import type { EventRegistrar } from "@voltis/modules/Events/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ApplicationEvent, Listener } from "#voltis/modules/Application/main";
+import type { EventRegistrar } from "#voltis/modules/Events/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 export interface MailerContract
 {

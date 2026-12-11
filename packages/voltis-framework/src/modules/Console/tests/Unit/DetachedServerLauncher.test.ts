@@ -4,16 +4,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { CaptureLogSeeder } from "@voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
-import { FakeDetachedProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDetachedProcessSpawner";
-import { LowestFreeDescriptorProbe } from "@voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
-import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { DetachedServerLauncher } from "#voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { ServerHttpProbe } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import type { ServerProbeResult } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { CaptureLogSeeder } from "#voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
+import { FakeDetachedProcessSpawner } from "#voltis/modules/Testing/Internal/Process/FakeDetachedProcessSpawner";
+import { LowestFreeDescriptorProbe } from "#voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
+import { ScriptedProcessSignaller } from "#voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 // The no-response readiness-timeout case genuinely elapses the
 // launcher's fixed TERMINATE_WAIT_MS (5s) + FORCED_KILL_WAIT_MS (2s)
@@ -22,9 +22,9 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
 // variant of the same branch (child exits promptly after SIGTERM)
 // stays in the default suite.
 const slowTest = test.skipIf(slowTestsEnabled() === false);
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
 
 /**
  * Harness model: the pid file, status file, and capture log are the REAL

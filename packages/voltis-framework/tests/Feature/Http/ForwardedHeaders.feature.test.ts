@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

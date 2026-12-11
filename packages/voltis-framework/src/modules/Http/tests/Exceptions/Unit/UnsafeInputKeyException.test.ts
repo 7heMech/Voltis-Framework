@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import { UnsafeInputKeyException } from "#voltis/modules/Http/Exceptions/UnsafeInputKeyException";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
 
 /**
  * The 400 that refuses request input holding a key able to change an

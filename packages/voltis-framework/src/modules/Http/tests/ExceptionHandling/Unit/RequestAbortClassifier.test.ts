@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { RequestAbortClassifier } from "#voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
 
 /**
  * How the kernel, the controller action invoker and the stream engine

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 describe("LoggerError", () => {
     test("is a subclass of Error so userland can `catch (error: Error)`", () => {

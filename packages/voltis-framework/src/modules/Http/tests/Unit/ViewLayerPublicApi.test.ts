@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import * as HttpMain from "@voltis/modules/Http/main";
-import type { ErrorViewProps, RequestEnding, ResponseFinalisedListener } from "@voltis/modules/Http/main";
-import { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
-import { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
-import { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
-import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
-import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
+import * as HttpMain from "#voltis/modules/Http/main";
+import type { ErrorViewProps, RequestEnding, ResponseFinalisedListener } from "#voltis/modules/Http/main";
+import { DuplicateFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
+import { FallbackRouteScope } from "#voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+import { ScopedFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+import { ResponseAlreadyFinalisedError } from "#voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
+import { ViewRenderingUnavailableError } from "#voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
 
 /**
  * What the view layer added to `voltis/http`, an application imports

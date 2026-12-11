@@ -1,8 +1,8 @@
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import type { AbstractTransportOptions } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Writes formatted log lines to the process's stdout/stderr.

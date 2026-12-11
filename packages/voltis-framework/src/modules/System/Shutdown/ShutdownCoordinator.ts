@@ -1,7 +1,7 @@
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
-import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import type { ResolvedShutdownConfig } from "#voltis/modules/System/Config/ShutdownConfig";
+import type { ShutdownBudget } from "#voltis/modules/System/Shutdown/ShutdownBudget";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
 import type {
     ModuleShutdownFailure,
     ShutdownCallback,
@@ -9,12 +9,12 @@ import type {
     ShutdownReport,
     ShutdownStepName,
     ShutdownStepRecord,
-} from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
-import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
-import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
+} from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { LastResortErrorWriter } from "#voltis/modules/Logging/LastResortErrorWriter";
+import { ShutdownStepFailedError } from "#voltis/modules/System/Shutdown/ShutdownStepFailedError";
+import { ShutdownTimedOutError } from "#voltis/modules/System/Shutdown/ShutdownTimedOutError";
+import type { SystemKernel } from "#voltis/modules/System/SystemKernel";
 
 export type ShutdownCoordinatorOptions = {
     /** `null` when the application never booted — kernel steps are skipped. */

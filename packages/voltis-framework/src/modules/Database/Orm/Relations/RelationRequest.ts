@@ -1,13 +1,13 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationHandle";
-import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import type { AnyRelationHandle } from "@voltis/modules/Database/Orm/Types/AnyRelationHandle";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationCall } from "@voltis/modules/Database/Orm/Types/RelationCall";
-import type { RelationNarrowing } from "@voltis/modules/Database/Orm/Types/RelationNarrowing";
-import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { RelationHandle } from "#voltis/modules/Database/Orm/Relations/RelationHandle";
+import type { RelationNode } from "#voltis/modules/Database/Orm/Relations/RelationNode";
+import type { AnyRelationHandle } from "#voltis/modules/Database/Orm/Types/AnyRelationHandle";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationCall } from "#voltis/modules/Database/Orm/Types/RelationCall";
+import type { RelationNarrowing } from "#voltis/modules/Database/Orm/Types/RelationNarrowing";
+import type { RequestedRelation } from "#voltis/modules/Database/Orm/Types/RequestedRelation";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * Where a mention of a relation came from: the call itself, or the

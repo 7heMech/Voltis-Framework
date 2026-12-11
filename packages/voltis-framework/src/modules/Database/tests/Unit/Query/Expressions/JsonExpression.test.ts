@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * The JSON family carries two SQL types with very different operator

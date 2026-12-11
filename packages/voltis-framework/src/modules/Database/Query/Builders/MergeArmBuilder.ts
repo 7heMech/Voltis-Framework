@@ -1,12 +1,12 @@
-import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { InsertValues, UpdateValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
-import type { MergeArmNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import { MergeMatch } from "#voltis/modules/Database/Query/Ast/MergeMatch";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { WriteValueBinder } from "#voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { InsertValues, UpdateValues } from "#voltis/modules/Database/Query/Builders/Types/WriteValues";
+import type { MergeArmNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { MergeQueryBuilder } from "#voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 /**
  * One `when …` arm under construction: the match and its optional

@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import type { LabelledReference } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import type { LabelledReference } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionEventRecording } from "#voltis/modules/Testing/Internal/Session/SessionEventRecording";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * One request can never read, write or keep another request's session.

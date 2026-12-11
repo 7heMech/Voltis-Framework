@@ -1,5 +1,5 @@
-import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import type { RelationNarrowing } from "@voltis/modules/Database/Orm/Types/RelationNarrowing";
+import type { RelationNode } from "#voltis/modules/Database/Orm/Relations/RelationNode";
+import type { RelationNarrowing } from "#voltis/modules/Database/Orm/Types/RelationNarrowing";
 
 /**
  * One relation a load asks for, once every handle it was given is

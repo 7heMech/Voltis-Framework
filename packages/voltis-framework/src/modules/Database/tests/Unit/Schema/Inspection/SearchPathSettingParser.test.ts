@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SearchPathSettingParser } from "@voltis/modules/Database/Schema/Inspection/SearchPathSettingParser";
+import { SearchPathSettingParser } from "#voltis/modules/Database/Schema/Inspection/SearchPathSettingParser";
 
 /**
  * The search path a session holds, read back from the text Postgres writes

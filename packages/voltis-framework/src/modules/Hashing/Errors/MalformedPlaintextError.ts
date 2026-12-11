@@ -1,4 +1,4 @@
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
 
 /**
  * Thrown by `Hash.make()` for text that is not well-formed: it holds a

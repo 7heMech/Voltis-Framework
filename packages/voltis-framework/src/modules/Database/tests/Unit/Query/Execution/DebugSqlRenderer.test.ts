@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DebugSqlRenderer } from "#voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The one surface that renders VALUES into SQL text, for a developer's

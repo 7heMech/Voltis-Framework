@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { JobContext } from "@voltis/modules/Job/JobContext";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { JobContext } from "#voltis/modules/Job/JobContext";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
 
 /**
  * The job contexts the queue and job suites build without a kernel. A

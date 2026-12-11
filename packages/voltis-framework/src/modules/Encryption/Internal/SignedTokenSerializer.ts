@@ -1,6 +1,6 @@
-import { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
-import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
-import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
+import { InvalidSignedTokenError } from "#voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+import { Base64Padding } from "#voltis/modules/Encryption/Internal/Base64Padding";
+import { KeyFingerprint } from "#voltis/modules/Encryption/Internal/KeyFingerprint";
 
 /**
  * Encodes / decodes Lockbox **signed tokens** between their parts and

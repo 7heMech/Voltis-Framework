@@ -1,4 +1,4 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown by `SessionFrameworkModule.register` when a required `session.*`

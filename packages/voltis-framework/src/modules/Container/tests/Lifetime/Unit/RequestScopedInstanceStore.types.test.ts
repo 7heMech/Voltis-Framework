@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeFailureReason, ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * A store is disposed with how its scope ended, stated every time and

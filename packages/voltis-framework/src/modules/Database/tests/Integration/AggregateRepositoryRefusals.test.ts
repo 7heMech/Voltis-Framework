@@ -1,30 +1,30 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
-import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
-import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { PartSet } from "@voltis/modules/Database/Orm/Parts/PartSet";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { duplicateOf } from "#voltis/modules/Database/Orm/Helpers/duplicateOf";
+import { ownsMany } from "#voltis/modules/Database/Orm/Helpers/ownsMany";
+import { parts } from "#voltis/modules/Database/Orm/Helpers/parts";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { PartSet } from "#voltis/modules/Database/Orm/Parts/PartSet";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * What an aggregate repository refuses with `RepositoryDefinitionError`,

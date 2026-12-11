@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Signals/Application/Listeners/EchoSignal.ts`.
-import { log } from "@voltis/modules/Logging/main";
+import { log } from "#voltis/modules/Logging/main";
 import { Listener } from "../../../../shared/Application/Listeners/Listener";
 import type { SignalRaisedEvent } from "../Events/SignalRaisedEvent";
 import { SignalTrail } from "../Services/SignalTrail";

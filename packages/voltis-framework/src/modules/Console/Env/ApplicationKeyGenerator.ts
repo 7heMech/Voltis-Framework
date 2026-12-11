@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import type { KeyMaterial } from "#voltis/modules/Encryption/Types/KeyMaterial";
 
 export type GeneratedApplicationKey = {
     /** The full env value: `base64:` + standard-base64 of 32 random bytes. */

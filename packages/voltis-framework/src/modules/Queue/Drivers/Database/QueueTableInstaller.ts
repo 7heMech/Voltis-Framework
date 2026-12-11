@@ -1,14 +1,14 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableInstallStep } from "@voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueTableInspector } from "@voltis/modules/Queue/Drivers/Database/QueueTableInspector";
-import type { QueueTableInstallReport } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableInstallReport";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInstallStep } from "#voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTableInspector } from "#voltis/modules/Queue/Drivers/Database/QueueTableInspector";
+import type { QueueTableInstallReport } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableInstallReport";
 import type {
     QueueTableKey,
     ResolvedQueueTableNames,
-} from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
+} from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { QueueTableMismatchError } from "#voltis/modules/Queue/Errors/QueueTableMismatchError";
 
 /** One of the queue's tables, with what an install does with it. */
 type PlannedTable = {

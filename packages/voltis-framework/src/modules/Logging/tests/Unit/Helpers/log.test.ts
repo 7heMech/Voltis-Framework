@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { resetGlobalLogger, setGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { resetGlobalLogger, setGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 describe("log() helper", () => {
     // Reset the global slot before AND after — the slot survives across test

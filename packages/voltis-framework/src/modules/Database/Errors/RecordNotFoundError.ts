@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseRecordNotFoundCode } from "#voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
 
 /**
  * `firstOrFail()` ran against zero rows. A mechanism error like the

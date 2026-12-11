@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
-import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
-import { RequestTimedOutError } from "@voltis/modules/Client/Errors/RequestTimedOutError";
-import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { RedirectedRequestError } from "#voltis/modules/Client/Errors/RedirectedRequestError";
+import { RequestFailedError } from "#voltis/modules/Client/Errors/RequestFailedError";
+import { RequestTimedOutError } from "#voltis/modules/Client/Errors/RequestTimedOutError";
+import { ValidationFailedError } from "#voltis/modules/Client/Errors/ValidationFailedError";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * The client and the framework's answers, held to each other: the

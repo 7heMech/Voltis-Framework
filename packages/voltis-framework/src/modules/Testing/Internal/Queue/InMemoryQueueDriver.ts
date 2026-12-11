@@ -1,23 +1,23 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { JobRowReader } from "@voltis/modules/Queue/Drivers/Database/JobRowReader";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { JobRowReader } from "#voltis/modules/Queue/Drivers/Database/JobRowReader";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
 import type {
     JobFailureRecord,
     JobFinishRecord,
     JobRelease,
     LeaseSettlement,
     StartClaim,
-} from "@voltis/modules/Queue/Types/JobSettlement";
-import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
+} from "#voltis/modules/Queue/Types/JobSettlement";
+import type { LeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { ScheduleBeginning, ScheduledRunPush } from "#voltis/modules/Queue/Types/ScheduledRunPush";
 
 /** The driver's verbs a test can count, or make fail. */
 export type InMemoryQueueVerb =

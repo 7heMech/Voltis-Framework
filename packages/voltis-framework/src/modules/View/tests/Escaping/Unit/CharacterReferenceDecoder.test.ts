@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CharacterReferenceDecoder } from "@voltis/modules/View/Escaping/CharacterReferenceDecoder";
+import { CharacterReferenceDecoder } from "#voltis/modules/View/Escaping/CharacterReferenceDecoder";
 
 /**
  * A URL in an attribute is judged as the browser reads it, after its

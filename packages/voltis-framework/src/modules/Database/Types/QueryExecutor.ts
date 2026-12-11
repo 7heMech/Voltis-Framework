@@ -1,5 +1,5 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
 
 /**
  * The execution seam a `PendingQuery` runs through. The connection

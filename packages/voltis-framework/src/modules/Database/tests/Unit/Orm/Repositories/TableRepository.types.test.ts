@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { alias, bigint, boolean, bytea, copyOf, idPrimaryKey, integer, json, jsonb, serial, table, TableRepository, text, timestamptz, uuid, uuidPrimaryKey, uuidv7 } from "@voltis/modules/Database/main";
-import type { InferRow, MutableRow, NewRow, RepositoryKey, TableReference } from "@voltis/modules/Database/main";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { alias, bigint, boolean, bytea, copyOf, idPrimaryKey, integer, json, jsonb, serial, table, TableRepository, text, timestamptz, uuid, uuidPrimaryKey, uuidv7 } from "#voltis/modules/Database/main";
+import type { InferRow, MutableRow, NewRow, RepositoryKey, TableReference } from "#voltis/modules/Database/main";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * How a table repository's rows are typed. A loaded row is the table's

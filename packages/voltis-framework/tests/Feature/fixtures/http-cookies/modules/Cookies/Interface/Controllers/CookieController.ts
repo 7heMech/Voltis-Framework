@@ -1,4 +1,4 @@
-import { Context, Controller, Cookie, HttpResponse, bindController } from "@voltis/modules/Http/main";
+import { Context, Controller, Cookie, HttpResponse, bindController } from "#voltis/modules/Http/main";
 
 /**
  * Drives the cookie feature suite. Each action exercises one leg of the

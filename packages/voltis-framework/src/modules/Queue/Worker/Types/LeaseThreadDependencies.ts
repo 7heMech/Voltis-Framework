@@ -1,6 +1,6 @@
 import type { MessagePort } from "node:worker_threads";
 
-import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
+import type { LeaseRenewer } from "#voltis/modules/Queue/Drivers/LeaseRenewer";
 
 /** A timer a lease thread armed, which it cancels when it no longer needs it. */
 export type LeaseThreadTimer = {

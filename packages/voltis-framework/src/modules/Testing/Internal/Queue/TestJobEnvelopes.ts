@@ -1,12 +1,12 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { ScheduleRunner } from "#voltis/modules/Queue/Scheduling/ScheduleRunner";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { JobReservation } from "#voltis/modules/Queue/Types/JobReservation";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
 
 /** What a test names of an envelope: its id always, and anything else it varies. */
 export type TestJobEnvelopeOverrides = Partial<QueuedJobEnvelope> & Pick<QueuedJobEnvelope, "id">;

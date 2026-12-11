@@ -1,8 +1,8 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
-import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
-import type { SubscriptionHandler } from "@voltis/modules/Events/Types/SubscriptionHandler";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
+import type { RegistrationOrigin } from "#voltis/modules/Events/Types/RegistrationOrigin";
+import type { SubscriptionHandler } from "#voltis/modules/Events/Types/SubscriptionHandler";
 
 /**
  * What a subscriber's static `subscribe()` receives: one `on()` per

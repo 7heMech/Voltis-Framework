@@ -1,8 +1,8 @@
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { ScheduleTaskKey } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
-import { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { ScheduleTaskKey } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
+import { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
 
 /**
  * Schedule entries for suites that hand a `ScheduleRunner` its entries

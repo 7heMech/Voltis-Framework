@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { StageableRow } from "@voltis/modules/Database/Orm/Types/StageableRow";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveUnitOfWork } from "#voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { StageableRow } from "#voltis/modules/Database/Orm/Types/StageableRow";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
 
 /**
  * The 65,535 parameters one statement can bind, against a real

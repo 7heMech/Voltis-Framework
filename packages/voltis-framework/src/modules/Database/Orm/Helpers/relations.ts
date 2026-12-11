@@ -1,8 +1,8 @@
-import { RelationSet } from "@voltis/modules/Database/Orm/Relations/RelationSet";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationDeclarationsFrom } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { RelationNameRules } from "@voltis/modules/Database/Orm/Types/RelationNameRules";
-import type { RelationsOf } from "@voltis/modules/Database/Orm/Types/RelationsOf";
+import { RelationSet } from "#voltis/modules/Database/Orm/Relations/RelationSet";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationDeclarationsFrom } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { RelationNameRules } from "#voltis/modules/Database/Orm/Types/RelationNameRules";
+import type { RelationsOf } from "#voltis/modules/Database/Orm/Types/RelationsOf";
 
 /**
  * Declares a table repository's relations, for its `relations` field:

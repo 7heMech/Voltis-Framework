@@ -1,6 +1,6 @@
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
-import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
+import type { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * One open streamed response of a signed-in request, as

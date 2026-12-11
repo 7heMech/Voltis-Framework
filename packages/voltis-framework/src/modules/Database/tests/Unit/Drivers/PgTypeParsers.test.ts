@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
-import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { PgTypeParsers } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
+import { UnrepresentableTemporalValueError } from "#voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 
 /**
  * Runs the pinned parser for an OID, failing loud when the OID is

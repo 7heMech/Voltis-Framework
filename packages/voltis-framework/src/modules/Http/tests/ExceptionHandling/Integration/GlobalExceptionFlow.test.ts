@@ -1,27 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { EntityNotFoundError } from "#voltis/modules/Database/Errors/EntityNotFoundError";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createJsonRequestContext, createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import {
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 // ---------------------------------------------------------------------------
 // Test handlers

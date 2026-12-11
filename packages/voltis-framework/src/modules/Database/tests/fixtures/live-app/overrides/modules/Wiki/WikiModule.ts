@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/Wiki/WikiModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { RecentPages } from "./Application/Services/RecentPages";
 import { WikiServiceProvider } from "./Infrastructure/Providers/WikiServiceProvider";
 import { registerWikiRoutes } from "./Interface/Routes/wiki.routes";

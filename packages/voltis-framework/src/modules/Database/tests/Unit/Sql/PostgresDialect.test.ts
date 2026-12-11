@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+import { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { TransactionBeginModes } from "#voltis/modules/Database/Types/TransactionBeginModes";
 
 const dialect = new PostgresDialect();
 

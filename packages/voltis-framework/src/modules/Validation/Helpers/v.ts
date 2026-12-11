@@ -1,25 +1,25 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
-import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
-import { DurationField, type DurationFieldOptions } from "@voltis/modules/Validation/Fields/DurationField";
-import { EnumField } from "@voltis/modules/Validation/Fields/EnumField";
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { FileField } from "@voltis/modules/Validation/Fields/FileField";
-import { InstantField, type InstantFieldOptions } from "@voltis/modules/Validation/Fields/InstantField";
-import { LocalDateField, type LocalDateFieldOptions } from "@voltis/modules/Validation/Fields/LocalDateField";
-import { LocalDateTimeField, type LocalDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/LocalDateTimeField";
-import { LocalTimeField, type LocalTimeFieldOptions } from "@voltis/modules/Validation/Fields/LocalTimeField";
-import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
-import { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
-import { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
-import { StringField, type StringFieldOptions } from "@voltis/modules/Validation/Fields/StringField";
-import { ZonedDateTimeField, type ZonedDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/ZonedDateTimeField";
-import { getGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { type RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
-import { SchemaValidator, type SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
-import type { InferSchemaOutput } from "@voltis/modules/Validation/Types/InferSchema";
-import type { ValidationResult } from "@voltis/modules/Validation/ValidationResult";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { ArrayField } from "#voltis/modules/Validation/Fields/ArrayField";
+import { BooleanField } from "#voltis/modules/Validation/Fields/BooleanField";
+import { DurationField, type DurationFieldOptions } from "#voltis/modules/Validation/Fields/DurationField";
+import { EnumField } from "#voltis/modules/Validation/Fields/EnumField";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { FileField } from "#voltis/modules/Validation/Fields/FileField";
+import { InstantField, type InstantFieldOptions } from "#voltis/modules/Validation/Fields/InstantField";
+import { LocalDateField, type LocalDateFieldOptions } from "#voltis/modules/Validation/Fields/LocalDateField";
+import { LocalDateTimeField, type LocalDateTimeFieldOptions } from "#voltis/modules/Validation/Fields/LocalDateTimeField";
+import { LocalTimeField, type LocalTimeFieldOptions } from "#voltis/modules/Validation/Fields/LocalTimeField";
+import { NumberField } from "#voltis/modules/Validation/Fields/NumberField";
+import { PasswordField } from "#voltis/modules/Validation/Fields/PasswordField";
+import { PhoneField } from "#voltis/modules/Validation/Fields/PhoneField";
+import { StringField, type StringFieldOptions } from "#voltis/modules/Validation/Fields/StringField";
+import { ZonedDateTimeField, type ZonedDateTimeFieldOptions } from "#voltis/modules/Validation/Fields/ZonedDateTimeField";
+import { getGlobalRuleRegistry } from "#voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { type RuleClass } from "#voltis/modules/Validation/Registry/RuleRegistry";
+import { SchemaValidator, type SchemaShape } from "#voltis/modules/Validation/SchemaValidator";
+import type { InferSchemaOutput } from "#voltis/modules/Validation/Types/InferSchema";
+import type { ValidationResult } from "#voltis/modules/Validation/ValidationResult";
 
 /**
  * The `v` namespace — userland's primary entry point into the validation

@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { DB } from "@voltis/modules/Database/DB";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { Application } from "@voltis/modules/System/Application";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { DB } from "#voltis/modules/Database/DB";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { Application } from "#voltis/modules/System/Application";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * The query builder through a genuinely BOOTED application: a real

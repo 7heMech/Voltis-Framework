@@ -1,9 +1,9 @@
-import { EnvReader } from "@voltis/modules/Config/Env/EnvReader";
-import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
-import type { EnvValidationIssue } from "@voltis/modules/Config/Env/EnvValidationError";
-import type { EnvFieldDefinition } from "@voltis/modules/Config/Env/Types/EnvFieldDefinition";
-import type { EnvStringFieldDefinition } from "@voltis/modules/Config/Env/Types/EnvFieldDefinition";
-import type { EnvSchemaDefinition } from "@voltis/modules/Config/Env/Types/EnvSchemaDefinition";
+import { EnvReader } from "#voltis/modules/Config/Env/EnvReader";
+import { EnvValidationError } from "#voltis/modules/Config/Env/EnvValidationError";
+import type { EnvValidationIssue } from "#voltis/modules/Config/Env/EnvValidationError";
+import type { EnvFieldDefinition } from "#voltis/modules/Config/Env/Types/EnvFieldDefinition";
+import type { EnvStringFieldDefinition } from "#voltis/modules/Config/Env/Types/EnvFieldDefinition";
+import type { EnvSchemaDefinition } from "#voltis/modules/Config/Env/Types/EnvSchemaDefinition";
 
 type FieldValidationOutcome =
     | { readonly kind: "valid"; readonly value: unknown }

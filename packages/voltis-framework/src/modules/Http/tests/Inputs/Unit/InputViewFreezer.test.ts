@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
+import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
 
 // InputViewFreezer deep-freezes a parsed input view so the per-request, memoised
 // structure cannot be mutated after it is built and shared. These tests pin the

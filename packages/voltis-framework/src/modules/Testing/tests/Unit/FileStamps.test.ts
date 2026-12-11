@@ -3,8 +3,8 @@ import { mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { FileStamps } from "#voltis/modules/Testing/Internal/FileSystem/FileStamps";
 
 /**
  * `FileStamps` is what the rotation suites tell files apart and age them

@@ -1,5 +1,5 @@
-import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import type { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
 
 /**
  * The server's ledger of in-flight requests, keyed by each request's

@@ -1,12 +1,12 @@
-import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
-import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
-import { CommandManifestCache } from "@voltis/modules/Console/Manifest/CommandManifestCache";
-import type { CommandManifestFileEntry } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { CommandSourceDiscoverer } from "@voltis/modules/Console/Manifest/CommandSourceDiscoverer";
-import { StaticSignatureExtractor } from "@voltis/modules/Console/Manifest/StaticSignatureExtractor";
-import { FileHashCalculator } from "@voltis/modules/Container/Cache/FileHashCalculator";
-import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
-import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
+import { DuplicateCommandNameError } from "#voltis/modules/Console/Errors/DuplicateCommandNameError";
+import { CommandManifest } from "#voltis/modules/Console/Manifest/CommandManifest";
+import { CommandManifestCache } from "#voltis/modules/Console/Manifest/CommandManifestCache";
+import type { CommandManifestFileEntry } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { CommandSourceDiscoverer } from "#voltis/modules/Console/Manifest/CommandSourceDiscoverer";
+import { StaticSignatureExtractor } from "#voltis/modules/Console/Manifest/StaticSignatureExtractor";
+import { FileHashCalculator } from "#voltis/modules/Container/Cache/FileHashCalculator";
+import { ClassDefinitionExtractor } from "#voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { SourceFileParser } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
 
 /**
  * Builds the command manifest for one app: discover command sources →

@@ -1,18 +1,18 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
-import type { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
-import { PublicationRegistrar } from "@voltis/modules/Events/PublicationRegistrar";
-import { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
-import type { ListenerClosure } from "@voltis/modules/Events/Types/ListenerClosure";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
-import type { ListenerReference } from "@voltis/modules/Events/Types/ListenerReference";
-import type { PublishableEventClass } from "@voltis/modules/Events/Types/PublishableEventClass";
-import type { PublisherConstructor } from "@voltis/modules/Events/Types/PublisherConstructor";
-import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
-import type { SubscriberConstructor } from "@voltis/modules/Events/Types/SubscriberConstructor";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
+import type { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
+import { PublicationRegistrar } from "#voltis/modules/Events/PublicationRegistrar";
+import { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
+import type { ListenerClosure } from "#voltis/modules/Events/Types/ListenerClosure";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
+import type { ListenerReference } from "#voltis/modules/Events/Types/ListenerReference";
+import type { PublishableEventClass } from "#voltis/modules/Events/Types/PublishableEventClass";
+import type { PublisherConstructor } from "#voltis/modules/Events/Types/PublisherConstructor";
+import type { RegistrationOrigin } from "#voltis/modules/Events/Types/RegistrationOrigin";
+import type { SubscriberConstructor } from "#voltis/modules/Events/Types/SubscriberConstructor";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * One module's registration surface: the one place a module wires its

@@ -4,7 +4,7 @@ import { Duration, type IanaTimeZone, LocalTime } from "voltis/datetime";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
 

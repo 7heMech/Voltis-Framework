@@ -1,7 +1,7 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import { Job } from "#voltis/modules/Application/Job";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
 import { QueuedWorkLog } from "../Services/QueuedWorkLog";
 
 // A job whose class declares its own queue options, which a call's

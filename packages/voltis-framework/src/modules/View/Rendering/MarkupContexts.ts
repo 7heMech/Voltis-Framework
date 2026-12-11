@@ -1,4 +1,4 @@
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * The places a template can be compiled for, as the renderer keeps them:

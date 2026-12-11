@@ -1,8 +1,8 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { PublicFile } from "@voltis/modules/Http/PublicFiles/Types/PublicFile";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { PublicFile } from "#voltis/modules/Http/PublicFiles/Types/PublicFile";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
 
 /**
  * Writes one public file onto a request's response: its type, a

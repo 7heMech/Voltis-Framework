@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
+import { EventStreamHeartbeat } from "#voltis/modules/Http/Streaming/EventStreamHeartbeat";
 
 /**
  * The heartbeat scheduler in isolation. The stream engine drives each

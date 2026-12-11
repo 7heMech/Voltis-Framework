@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/SessionViews/Interface/Views/EventFormView.ts`.
-import { View, html } from "@voltis/modules/View/main";
-import type { Template } from "@voltis/modules/View/main";
+import { View, html } from "#voltis/modules/View/main";
+import type { Template } from "#voltis/modules/View/main";
 
 // A form that fills itself in again after a failed submission: the
 // session's CSRF token in the head and in the form, each field's old

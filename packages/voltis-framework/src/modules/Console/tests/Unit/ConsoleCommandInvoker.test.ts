@@ -1,34 +1,34 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import { Input } from "@voltis/modules/Console/Input/Input";
+import { Command } from "#voltis/modules/Console/Command";
+import { InvalidExitCodeError } from "#voltis/modules/Console/Errors/InvalidExitCodeError";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import { Input } from "#voltis/modules/Console/Input/Input";
 import {
     ConsoleCommandInvoker,
     type ConsoleCommandInvocationOptions,
-} from "@voltis/modules/Console/Invocation/ConsoleCommandInvoker";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature, type AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+} from "#voltis/modules/Console/Invocation/ConsoleCommandInvoker";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature, type AnyCommandSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * A per-test invocation world: one captured `ConsoleIo`, one `Input`,

@@ -1,4 +1,4 @@
-import type { LogLevelInput } from "@voltis/modules/Logging/LogLevel";
+import type { LogLevelInput } from "#voltis/modules/Logging/LogLevel";
 
 import type { IanaTimeZone } from "voltis/datetime";
 

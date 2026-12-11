@@ -1,8 +1,8 @@
 // Composed over `live-app` as `modules/Ledger/LedgerModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import type { EventRegistrar } from "@voltis/modules/Events/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import type { EventRegistrar } from "#voltis/modules/Events/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 import { AccountOpenedEvent } from "./Application/Events/AccountOpenedEvent";
 import { LedgerPublisher } from "./Application/Events/LedgerPublisher";

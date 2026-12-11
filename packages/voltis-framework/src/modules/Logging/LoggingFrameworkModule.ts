@@ -1,9 +1,9 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { RequestLoggingMiddleware } from "#voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
 
 /**
  * Registers the singleton {@link Logger} instance on the service container so

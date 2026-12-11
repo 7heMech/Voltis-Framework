@@ -1,21 +1,21 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { CookieTooLargeError } from "@voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookiePrefixError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
-import { Context } from "@voltis/modules/Http/Context";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { CookieTooLargeError } from "#voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookiePrefixError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
+import { Context } from "#voltis/modules/Http/Context";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import {
     CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Integration suite for `CookieManager` — the framework component that owns

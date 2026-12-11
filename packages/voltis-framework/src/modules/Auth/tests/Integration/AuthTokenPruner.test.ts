@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
-import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
-import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
-import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
+import { VerificationCodePurpose } from "#voltis/modules/Auth/Enums/VerificationCodePurpose";
+import { PruneAuthTokensJob } from "#voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
+import { AuthTokenPruner } from "#voltis/modules/Auth/Internal/AuthTokenPruner";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthModuleBoot } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { FakeOrmStatement } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import { recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The prune of auth's expired links and codes, and of the changes of

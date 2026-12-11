@@ -1,6 +1,6 @@
-import type { OwnedPartsRefresh } from "@voltis/modules/Database/Orm/Types/OwnedPartsRefresh";
-import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
-import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { OwnedPartsRefresh } from "#voltis/modules/Database/Orm/Types/OwnedPartsRefresh";
+import type { PlannedWrite } from "#voltis/modules/Database/Orm/Types/PlannedWrite";
+import type { StagedEntry } from "#voltis/modules/Database/Orm/Types/StagedEntry";
 
 /**
  * What one commit does: the staged entries it takes, written or not —

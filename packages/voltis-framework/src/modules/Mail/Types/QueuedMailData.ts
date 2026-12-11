@@ -1,4 +1,4 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
 
 /** The mail a queued delivery builds: a mail class by its key, with its props, or an inline mail's own text. */
 export type QueuedMailContent =

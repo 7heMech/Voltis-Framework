@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { ScheduleDraft } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
-import { ScheduledJob } from "@voltis/modules/Queue/Scheduling/ScheduledJob";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Weekday } from "#voltis/modules/DateTime/Types/Weekday";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { ScheduleDraft } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
+import { ScheduledJob } from "#voltis/modules/Queue/Scheduling/ScheduledJob";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `ScheduledJob`, the builder a module's `schedule()` hook finishes an

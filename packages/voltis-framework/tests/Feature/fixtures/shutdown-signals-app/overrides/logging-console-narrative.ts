@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/logging.ts`.
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * The console transport is the whole point of this fixture: the spawning test

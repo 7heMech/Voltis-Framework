@@ -1,5 +1,5 @@
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
 
 /** A queued auth email's job as a case compares it: the key it is queued under, and the payload it carries. */
 export type QueuedAuthMailJob = {

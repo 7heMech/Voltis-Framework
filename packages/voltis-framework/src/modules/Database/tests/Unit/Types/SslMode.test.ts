@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
 
 describe("SslMode", () => {
     describe("as-const shape — libpq's own sslmode vocabulary, spelled exactly", () => {

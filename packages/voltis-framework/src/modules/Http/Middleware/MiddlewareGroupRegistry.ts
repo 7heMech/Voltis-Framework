@@ -1,5 +1,5 @@
-import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
-import type { MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareRouteReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import type { MiddlewareGroupKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 
 export class MiddlewareGroupRegistry
 {

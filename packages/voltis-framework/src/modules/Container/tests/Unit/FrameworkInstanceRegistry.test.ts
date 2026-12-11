@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
+import { FrameworkInstanceRegistry } from "#voltis/modules/Container/FrameworkInstanceRegistry";
 
 class FrameworkService
 {

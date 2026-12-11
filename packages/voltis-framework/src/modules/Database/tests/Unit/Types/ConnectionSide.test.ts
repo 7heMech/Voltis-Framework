@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 
 describe("ConnectionSide", () => {
     describe("as-const shape", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
+import { XmlBodyParser } from "#voltis/modules/Http/Xml/XmlBodyParser";
 
 /**
  * XmlBodyParser is the security-hardened front door for `request.xml<T>()`. It

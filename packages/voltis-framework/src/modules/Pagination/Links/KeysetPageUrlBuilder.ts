@@ -1,9 +1,9 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { PageLinkBuilder } from "@voltis/modules/Pagination/Links/PageLinkBuilder";
-import type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { PageLinkBuilder } from "#voltis/modules/Pagination/Links/PageLinkBuilder";
+import type { KeysetPageLinks } from "#voltis/modules/Pagination/Links/Types/KeysetPageLinks";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
 
 /**
  * The links that continue a keyset walk from the current request. A

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
-import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { LoadedModule } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "#voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import type { ModuleShutdownFailure } from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Every fake module in this file writes into one shared journal, so an

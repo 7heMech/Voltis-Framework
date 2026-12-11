@@ -1,7 +1,7 @@
-import { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationHandle";
-import { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
+import { RelationHandle } from "#voltis/modules/Database/Orm/Relations/RelationHandle";
+import { RelationNode } from "#voltis/modules/Database/Orm/Relations/RelationNode";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
 
 /**
  * The relations a table repository declares with `relations()`: one

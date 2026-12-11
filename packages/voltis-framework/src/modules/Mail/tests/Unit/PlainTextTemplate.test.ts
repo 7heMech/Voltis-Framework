@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { PlainTextTemplate } from "@voltis/modules/Mail/Composition/PlainTextTemplate";
-import { InvalidPlainTextValueError } from "@voltis/modules/Mail/Errors/InvalidPlainTextValueError";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { PlainTextTemplate } from "#voltis/modules/Mail/Composition/PlainTextTemplate";
+import { InvalidPlainTextValueError } from "#voltis/modules/Mail/Errors/InvalidPlainTextValueError";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The `text` tag, which writes a mail's plain-text body. A body is sent

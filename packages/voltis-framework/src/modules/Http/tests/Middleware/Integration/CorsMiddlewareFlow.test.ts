@@ -1,25 +1,25 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { HttpKernel } from "@voltis/modules/Http/HttpKernel";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { CorsMiddleware } from "#voltis/modules/Http/Cors/CorsMiddleware";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { HttpKernel } from "#voltis/modules/Http/HttpKernel";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
     createJsonRequestContext,
     createRequestContext,
     readTrail,
-} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class BlockingGlobalMiddleware extends Middleware
 {

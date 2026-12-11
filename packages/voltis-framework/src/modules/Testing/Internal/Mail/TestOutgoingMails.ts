@@ -1,5 +1,5 @@
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 /**
  * Mails in the form a driver receives them, for the suites that hand a

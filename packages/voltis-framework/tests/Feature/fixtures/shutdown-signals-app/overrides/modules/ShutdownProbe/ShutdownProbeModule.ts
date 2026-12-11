@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/ShutdownProbe/ShutdownProbeModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerShutdownProbeRoutes } from "./Interface/Routes/shutdown-probe.routes";
 
 export class ShutdownProbeModule extends Module

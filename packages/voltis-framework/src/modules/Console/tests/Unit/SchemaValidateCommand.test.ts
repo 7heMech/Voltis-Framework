@@ -5,18 +5,18 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { SchemaValidateCommand } from "#voltis/modules/Console/Commands/SchemaValidateCommand";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * `voltis schema:validate` driven directly through `handle()` on the
@@ -34,7 +34,7 @@ import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/F
  * byte in a directory name, a table name carrying DEL, two findings
  * in one file) are written into a fresh temp root per case and import
  * the framework by absolute path, since a temp root has no tsconfig
- * to resolve `@voltis/*`.
+ * to resolve `#voltis/*`.
  */
 const DATABASE_MAIN_PATH = fileURLToPath(new URL("../../../Database/main.ts", import.meta.url));
 

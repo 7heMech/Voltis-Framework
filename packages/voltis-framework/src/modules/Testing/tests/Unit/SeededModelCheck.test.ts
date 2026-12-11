@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { SeededModelCheck } from "@voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
-import { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SeededModelCheck } from "#voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
+import { SeededRandom } from "#voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
 
 /**
  * The runner the model checks share: one run per seed, each with its

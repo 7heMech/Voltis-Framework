@@ -1,12 +1,12 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ConstraintColumnCheck } from "@voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
-import { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
-import type { IndexItemNode } from "@voltis/modules/Database/Schema/Types/IndexItemNode";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { ConstraintColumnCheck } from "#voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
+import { Expression, OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { IndexMethod } from "#voltis/modules/Database/Types/IndexMethod";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import type { IndexItemNode } from "#voltis/modules/Database/Schema/Types/IndexItemNode";
 
 /**
  * What `index(...)` takes: a column, an expression over the table, or an

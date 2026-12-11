@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import type { PaginationSettingsFields } from "@voltis/modules/Pagination/PaginationSettings";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies, withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { RecordingQueryTarget, idsOf, walkingArchiveTarget } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { testContext, testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { CursorDirectionError } from "#voltis/modules/Database/Errors/CursorDirectionError";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { InvalidCursorException } from "#voltis/modules/Pagination/Exceptions/InvalidCursorException";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import type { PaginationSettingsFields } from "#voltis/modules/Pagination/PaginationSettings";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies, withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { RecordingQueryTarget, idsOf, walkingArchiveTarget } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { testContext, testRequest, testRequestBehindTrustedProxy } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { makePaginationSettings } from "#voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * The builder's request forms — `paginate(request, …)` and

@@ -3,8 +3,8 @@
 // `Schema/Helpers` directory path: under `moduleResolution: "bundler"`
 // a directory import resolves to this file and would bind the helper
 // where a barrel was expected.
-import { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
-import type { IndexItem } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import { IndexDefinition } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import type { IndexItem } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
 
 /**
  * Declares an index over the table's own columns, expressions and

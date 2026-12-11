@@ -1,4 +1,4 @@
-import type { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
+import type { TerminationCause } from "#voltis/modules/System/Enums/TerminationCause";
 
 /**
  * A request that a long-running command stop, as

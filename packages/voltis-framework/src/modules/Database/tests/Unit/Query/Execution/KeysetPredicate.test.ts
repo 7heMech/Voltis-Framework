@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { date } from "@voltis/modules/Database/Schema/Helpers/date";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { time } from "@voltis/modules/Database/Schema/Helpers/time";
-import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { KeysetPredicate } from "#voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { boolean } from "#voltis/modules/Database/Schema/Helpers/boolean";
+import { date } from "#voltis/modules/Database/Schema/Helpers/date";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { time } from "#voltis/modules/Database/Schema/Helpers/time";
+import { timestamp } from "#voltis/modules/Database/Schema/Helpers/timestamp";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { BindNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * The keyset predicate binds a temporal key's boundary — the server's

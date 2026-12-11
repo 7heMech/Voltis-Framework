@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { Instant } from "voltis/datetime";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import type { InferSchema } from "#voltis/modules/Validation/Types/InferSchema";
 
 /**
  * Pins the contract that `.nullish()` is the convenience for

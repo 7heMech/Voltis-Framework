@@ -2,18 +2,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import type { MailHistoryConfig, MailQueueConfig, SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import type { MailHistoryConfig, MailQueueConfig, SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /** What a case states about the mail live app it composes; everything else is the fixture's. */
 export type MailLiveAppOptions = {

@@ -1,10 +1,10 @@
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
-import type { ResolvedColumn } from "@voltis/modules/Database/Schema/Types/ResolvedColumn";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import type { DatabaseCheckTarget } from "#voltis/modules/Validation/Types/DatabaseCheckTarget";
+import type { ResolvedColumn } from "#voltis/modules/Database/Schema/Types/ResolvedColumn";
 
 /**
  * A text or integer column, as the checks use it. The runtime column

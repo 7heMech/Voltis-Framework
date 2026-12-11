@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
 
 /**
  * The set of characters every log formatter escapes, and the two forms it

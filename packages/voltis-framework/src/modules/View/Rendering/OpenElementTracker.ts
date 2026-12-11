@@ -1,12 +1,12 @@
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { TagContent } from "@voltis/modules/View/Enums/TagContent";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import type { EndTagOutcome } from "@voltis/modules/View/Types/EndTagOutcome";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
-import type { OpenElement } from "@voltis/modules/View/Types/OpenElement";
-import type { StartTagOutcome } from "@voltis/modules/View/Types/StartTagOutcome";
-import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { TagContent } from "#voltis/modules/View/Enums/TagContent";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import type { EndTagOutcome } from "#voltis/modules/View/Types/EndTagOutcome";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
+import type { OpenElement } from "#voltis/modules/View/Types/OpenElement";
+import type { StartTagOutcome } from "#voltis/modules/View/Types/StartTagOutcome";
+import type { TagAttributeRecord } from "#voltis/modules/View/Types/TagAttributeRecord";
 
 /**
  * Follows the elements a template opens inside SVG and MathML, which a

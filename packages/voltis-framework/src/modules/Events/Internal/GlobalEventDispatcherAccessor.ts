@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
 
 /**
  * Global slot for the `EventDispatcher` the Events module builds on

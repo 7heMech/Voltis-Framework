@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { buildQueryBuilderDependencies, buildQueryBuilderServices } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, driverResult } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { buildQueryBuilderDependencies, buildQueryBuilderServices } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
 
 /**
  * What a query-builder write adds for the columns its table declares

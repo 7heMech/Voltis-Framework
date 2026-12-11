@@ -1,12 +1,12 @@
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * The session table's declaration. It is declared at runtime because an

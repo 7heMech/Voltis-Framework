@@ -1,4 +1,4 @@
-import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
+import type { GeneratedExpression } from "#voltis/modules/Database/Schema/Types/GeneratedExpression";
 
 /**
  * A `.generatedAs(() => expression)` thunk — deferred, because the

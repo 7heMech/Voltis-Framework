@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
-import { ViewRenderHarness } from "@voltis/modules/Testing/Internal/View/ViewRenderHarness";
-import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
-import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
-import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { raw } from "@voltis/modules/View/Helpers/raw";
-import type { Template } from "@voltis/modules/View/Template";
-import type { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
-import { View } from "@voltis/modules/View/View";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ScriptedViewRenderContext } from "#voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { ViewRenderHarness } from "#voltis/modules/Testing/Internal/View/ViewRenderHarness";
+import { ViewStackReason } from "#voltis/modules/View/Enums/ViewStackReason";
+import { ViewHelperUnavailableError } from "#voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { ViewStackError } from "#voltis/modules/View/Errors/ViewStackError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { raw } from "#voltis/modules/View/Helpers/raw";
+import type { Template } from "#voltis/modules/View/Template";
+import type { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A layout places a stack, and any view rendered in the same page adds

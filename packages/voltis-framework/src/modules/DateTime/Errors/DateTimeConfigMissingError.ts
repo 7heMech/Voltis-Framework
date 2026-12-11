@@ -1,4 +1,4 @@
-import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
+import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
  * Thrown by {@link DateTimeFrameworkModule.boot} when a required

@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test";
 
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import type { ContractTestFunction } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import type { ContractTestFunction } from "#voltis/modules/Testing/Internal/Database/DriverConnectionContract";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /** A driver built for one case, with a way to read what it handed over. */
 export type MailDriverUnderContract = {

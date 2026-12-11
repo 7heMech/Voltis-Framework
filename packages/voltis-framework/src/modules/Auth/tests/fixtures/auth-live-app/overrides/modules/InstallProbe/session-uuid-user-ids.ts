@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `config/session.ts`.
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { SessionConfigShape } from "#voltis/modules/Session/Config/SessionConfig";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
 
 /**
  * The live fixture's sessions, for a users table with a uuid key: a

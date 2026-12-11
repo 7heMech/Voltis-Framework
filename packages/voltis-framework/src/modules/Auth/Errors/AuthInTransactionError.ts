@@ -1,5 +1,5 @@
-import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthTransactionRefusal } from "#voltis/modules/Auth/Enums/AuthTransactionRefusal";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown when a call to the Auth module is made where a database

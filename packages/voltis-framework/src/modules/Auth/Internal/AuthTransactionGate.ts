@@ -1,9 +1,9 @@
-import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
-import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
-import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import type { UsersTableWrite } from "@voltis/modules/Auth/Types/UsersTableWrite";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { AuthTransactionRefusal } from "#voltis/modules/Auth/Enums/AuthTransactionRefusal";
+import { AuthInTransactionError } from "#voltis/modules/Auth/Errors/AuthInTransactionError";
+import type { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import type { UsersTableWrite } from "#voltis/modules/Auth/Types/UsersTableWrite";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
 
 /**
  * Judges a call to the Auth module against the scope and the database

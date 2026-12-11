@@ -1,17 +1,17 @@
-import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { AfterCommitHookRunner } from "#voltis/modules/Database/Transactions/AfterCommitHookRunner";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * One attempt's place in the retry loop — attempt 1 of a retryless

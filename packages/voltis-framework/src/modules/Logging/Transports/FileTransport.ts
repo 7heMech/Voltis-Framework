@@ -3,11 +3,11 @@ import type { WriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import type { AbstractTransportOptions } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import type { FileIdentity } from "#voltis/modules/Logging/Transports/Types/LiveFileObservation";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 export type FileTransportOptions = AbstractTransportOptions & {
     /**

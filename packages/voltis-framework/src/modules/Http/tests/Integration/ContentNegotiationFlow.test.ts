@@ -1,21 +1,21 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
     readTrail,
-} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end content-negotiation integration through the real {@link HttpKernel}.

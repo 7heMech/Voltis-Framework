@@ -1,4 +1,4 @@
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
 
 /**
  * Thrown when a composed generator target resolves outside the tree it

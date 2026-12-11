@@ -1,7 +1,7 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
 
 /**
  * Implements `voltis session:prune`: deletes the sessions past their

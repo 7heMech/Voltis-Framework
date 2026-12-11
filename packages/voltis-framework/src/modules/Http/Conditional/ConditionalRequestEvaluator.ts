@@ -1,6 +1,6 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { EntityTag } from "#voltis/modules/Http/Headers/EntityTag";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
 
 /**
  * Evaluates HTTP conditional-request preconditions for cache validation

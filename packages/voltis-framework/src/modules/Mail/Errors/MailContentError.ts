@@ -1,5 +1,5 @@
-import type { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import type { MailContentProblem } from "#voltis/modules/Mail/Enums/MailContentProblem";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when a mail cannot be built from what it was given: no subject,

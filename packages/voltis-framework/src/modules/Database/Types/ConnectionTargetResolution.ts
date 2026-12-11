@@ -1,5 +1,5 @@
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { ConnectionSideConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { ConnectionSideConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * The input to `DatabaseDriver.resolveTarget(...)`: one side of one

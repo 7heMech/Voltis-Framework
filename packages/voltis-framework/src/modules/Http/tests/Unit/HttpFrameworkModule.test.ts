@@ -1,26 +1,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
-import { InvalidRequestIdConfigError } from "@voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import { HttpConfigMissingError } from "#voltis/modules/Http/Config/HttpConfigMissingError";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { InvalidExpansionLimitError } from "#voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { InvalidRequestIdConfigError } from "#voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import {
     MaxNestingDepthExceededError,
     MaxFieldCountExceededError,
-} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+} from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Boot-time validation of the `http` config namespace. `config/http.ts`

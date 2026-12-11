@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import { MailHistoryTable } from "@voltis/modules/Mail/History/MailHistoryTable";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import { MailHistoryTable } from "#voltis/modules/Mail/History/MailHistoryTable";
 
 /**
  * The SQL `mail:install-table` runs, and the table the history writes

@@ -1,5 +1,5 @@
-import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * The query-builder state behind a repository query: one table source

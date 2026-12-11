@@ -1,4 +1,4 @@
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
 
 /**
  * The one `code` a `LockNotAvailableError` carries — this class's

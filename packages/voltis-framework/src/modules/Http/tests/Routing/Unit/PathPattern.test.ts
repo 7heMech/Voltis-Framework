@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PathPattern } from "@voltis/modules/Http/Routing/PathPattern";
+import { PathPattern } from "#voltis/modules/Http/Routing/PathPattern";
 
 function matches(pattern: string, path: string): boolean
 {

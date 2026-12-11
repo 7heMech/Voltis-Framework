@@ -1,5 +1,5 @@
-import type { PlainDataClaim } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
-import type { PlainDataRestoration } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
+import type { PlainDataClaim } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
+import type { PlainDataRestoration } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
 
 /**
  * How a module tells `PlainDataCodec` about objects of its own: ones

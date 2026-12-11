@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
 
 /**
  * When a deferrable foreign key is checked: at the end of each

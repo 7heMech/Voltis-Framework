@@ -1,4 +1,4 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
 
 /**
  * Thrown when a listener fails while an event is delivered through

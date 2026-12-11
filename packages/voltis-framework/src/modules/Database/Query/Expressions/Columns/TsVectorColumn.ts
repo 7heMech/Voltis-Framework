@@ -1,8 +1,8 @@
-import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "#voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The runtime column reference of the full-text family: its family

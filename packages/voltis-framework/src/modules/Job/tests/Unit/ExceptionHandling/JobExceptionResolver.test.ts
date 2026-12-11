@@ -1,33 +1,33 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { DuplicateExceptionMappingError } from "#voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { InvalidJobOutcomeError } from "#voltis/modules/Job/Errors/InvalidJobOutcomeError";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
 import type {
     JobExceptionHandlerConstructor,
     JobExceptionHandlerMapping,
-} from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { JobExceptionResolver } from "@voltis/modules/Job/ExceptionHandling/JobExceptionResolver";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+} from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { JobExceptionResolver } from "#voltis/modules/Job/ExceptionHandling/JobExceptionResolver";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     type CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `JobExceptionResolver` runs the handlers an app's `JobKernel` maps,

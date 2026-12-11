@@ -1,11 +1,11 @@
-import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
-import { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
-import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
-import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
-import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { InvalidPayloadError } from "#voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { UnsupportedPayloadVersionError } from "#voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
+import { Base64Padding } from "#voltis/modules/Encryption/Internal/Base64Padding";
+import { EnvelopeFields } from "#voltis/modules/Encryption/Internal/EnvelopeFields";
+import { KeyFingerprint } from "#voltis/modules/Encryption/Internal/KeyFingerprint";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import type { EncryptedPayload } from "#voltis/modules/Encryption/Types/EncryptedPayload";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Encodes / decodes Lockbox envelopes between the typed

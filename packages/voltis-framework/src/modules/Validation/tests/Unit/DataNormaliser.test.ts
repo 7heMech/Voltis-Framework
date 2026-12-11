@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DataNormaliser } from "@voltis/modules/Validation/Normalisation/DataNormaliser";
+import { DataNormaliser } from "#voltis/modules/Validation/Normalisation/DataNormaliser";
 
 describe("DataNormaliser", () =>
 {

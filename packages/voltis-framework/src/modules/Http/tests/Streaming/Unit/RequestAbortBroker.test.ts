@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // The release fan-out logs through the global log() facade when a listener
 // throws — a logger must exist for that path to be assertable at all.

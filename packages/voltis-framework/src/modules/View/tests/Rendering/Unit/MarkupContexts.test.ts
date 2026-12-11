@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import { TemplateCompilation } from "#voltis/modules/Testing/Internal/View/TemplateCompilation";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * The renderer keeps a template's compiled form for each kind of place

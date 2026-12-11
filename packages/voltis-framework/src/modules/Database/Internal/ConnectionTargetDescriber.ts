@@ -1,5 +1,5 @@
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /**
  * The single owner of human-readable connection-target strings.

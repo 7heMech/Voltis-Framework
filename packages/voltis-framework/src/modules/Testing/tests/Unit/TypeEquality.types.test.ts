@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The type-equality pair every `*.types.test.ts` pins its types with:

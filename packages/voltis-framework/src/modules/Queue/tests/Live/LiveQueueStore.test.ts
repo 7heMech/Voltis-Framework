@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendCount, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * The shared live queue store every driver-level live queue suite builds

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { RequestLogUserIds } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
-import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
-import { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { RequestLogUserIds } from "#voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
+import { RequestLogFrame } from "#voltis/modules/Logging/Internal/RequestLogFrame";
+import { UserIdProcessor } from "#voltis/modules/Logging/Processors/UserIdProcessor";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `UserIdProcessor`, which adds the ids of the user a request acts as to

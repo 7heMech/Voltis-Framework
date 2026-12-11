@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Signals/Application/Listeners/LogNotice.ts`.
-import { RequestScope } from "@voltis/modules/Container/main";
-import { log } from "@voltis/modules/Logging/main";
+import { RequestScope } from "#voltis/modules/Container/main";
+import { log } from "#voltis/modules/Logging/main";
 import { Listener } from "../../../../shared/Application/Listeners/Listener";
 import type { NoticeEvent } from "../Events/NoticeEvent";
 

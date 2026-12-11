@@ -1,12 +1,12 @@
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
 import {
     facadeStub,
     facadeWithHelperStub,
     requestScopedFacadeStub,
     requestScopedFacadeWithHelperStub,
-} from "@voltis/modules/Console/Generators/Stubs/facadeStub";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+} from "#voltis/modules/Console/Generators/Stubs/facadeStub";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:facade` — scaffolds a slot-backed static facade into

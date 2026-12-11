@@ -1,9 +1,9 @@
-import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { PostgresQueryGrammar } from "@voltis/modules/Database/Query/Grammar/PostgresQueryGrammar";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import { FragmentSplicer } from "#voltis/modules/Database/Sql/FragmentSplicer";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { PostgresQueryGrammar } from "#voltis/modules/Database/Query/Grammar/PostgresQueryGrammar";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { QueryGrammar } from "#voltis/modules/Database/Query/Grammar/QueryGrammar";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
 
 /**
  * The grammar for a dialect, by constructor identity — what the splice

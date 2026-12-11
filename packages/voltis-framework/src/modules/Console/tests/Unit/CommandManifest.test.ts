@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
+import { CommandManifest } from "#voltis/modules/Console/Manifest/CommandManifest";
 import {
     commandManifestSchemaVersion,
     type CommandManifestCommand,
     type CommandManifestFile,
     type CommandManifestFileEntry,
-} from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { SignatureArgvParser } from "@voltis/modules/Console/Parsing/SignatureArgvParser";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+} from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { SignatureArgvParser } from "#voltis/modules/Console/Parsing/SignatureArgvParser";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 function buildManifestCommand(
     commandName: string,

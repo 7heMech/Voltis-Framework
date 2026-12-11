@@ -1,16 +1,16 @@
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import type { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import type { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
-import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
-import { MiddlewareGroupRegistrar } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistrar";
-import { MiddlewareAliasRegistrar } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistrar";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import type { ListenerRegistrationWindow } from "#voltis/modules/Events/ListenerRegistrationWindow";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import type { ScheduleRegistrationWindow } from "#voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
+import type { LoadedModule } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import type { ModuleShutdownFailure } from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import { MiddlewareGroupRegistrar } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistrar";
+import { MiddlewareAliasRegistrar } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistrar";
 
 export class ModuleRegistrar
 {

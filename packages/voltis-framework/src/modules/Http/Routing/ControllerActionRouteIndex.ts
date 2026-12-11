@@ -1,12 +1,12 @@
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import { RoutePatternParser } from "@voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
-import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
-import { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
-import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
+import { RoutePatternParser } from "#voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
+import { isControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { UnknownRouteActionError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
+import { AmbiguousRouteActionError } from "#voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
+import type { NamedRouteEntry } from "#voltis/modules/Http/Routing/Types/NamedRouteEntry";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * The compile-time index of routes by controller action — the lookup that

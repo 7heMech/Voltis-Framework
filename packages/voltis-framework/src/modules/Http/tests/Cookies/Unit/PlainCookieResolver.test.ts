@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
-import { PlainCookieResolver } from "@voltis/modules/Http/Cookies/PlainCookieResolver";
+import type { CookieResolver } from "#voltis/modules/Http/Cookies/CookieResolver";
+import { PlainCookieResolver } from "#voltis/modules/Http/Cookies/PlainCookieResolver";
 
 describe("PlainCookieResolver", () =>
 {

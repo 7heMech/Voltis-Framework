@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("RequestIdProcessor", () => {
     describe("process", () => {

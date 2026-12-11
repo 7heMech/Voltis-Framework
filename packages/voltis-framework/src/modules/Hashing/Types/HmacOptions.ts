@@ -1,5 +1,5 @@
-import type { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
-import type { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import type { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
+import type { DigestEncoding } from "#voltis/modules/Hashing/Types/DigestEncoding";
 
 /**
  * Options accepted by `Hasher.hmac(...)` and `Hasher.verifyHmac(...)`.

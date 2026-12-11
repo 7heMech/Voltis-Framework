@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { CaptiveResolutionError } from "#voltis/modules/Container/Errors/CaptiveResolutionError";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // Regression: a singleton resolved its constructor dependencies once,
 // with the first caller's request store, and kept them for good — so a

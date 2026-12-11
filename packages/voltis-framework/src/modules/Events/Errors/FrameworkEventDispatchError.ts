@@ -1,4 +1,4 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
 
 /**
  * Thrown when application code hands a framework event to the event

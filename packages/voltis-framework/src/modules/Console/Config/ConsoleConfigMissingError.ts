@@ -1,4 +1,4 @@
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
 
 /**
  * Thrown at boot when a required `console.*` config key is absent.

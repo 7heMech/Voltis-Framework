@@ -1,5 +1,5 @@
-import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { PersistenceRecord } from "#voltis/modules/Database/Orm/Types/PersistenceRecord";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 
 /**
  * What the unit of work knows about every object it has tracked, from

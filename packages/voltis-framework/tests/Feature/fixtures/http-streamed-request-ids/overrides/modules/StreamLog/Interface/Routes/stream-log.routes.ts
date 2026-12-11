@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/StreamLog/Interface/Routes/stream-log.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
-import { log } from "@voltis/modules/Logging/main";
+import type { Router } from "#voltis/modules/Http/main";
+import { log } from "#voltis/modules/Logging/main";
 
 // GET /stream/logged?label=L streams two chunks. Its producer logs a
 // record naming the label after the first chunk and after a wait, so the

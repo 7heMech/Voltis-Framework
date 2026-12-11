@@ -1,4 +1,4 @@
-import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
+import type { AnyLoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
 
 /**
  * A handle's path once its last relation loads retired rows too, with

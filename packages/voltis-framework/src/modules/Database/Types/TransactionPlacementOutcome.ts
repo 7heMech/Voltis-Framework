@@ -1,5 +1,5 @@
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "#voltis/modules/Database/Types/TransactionPlacedWork";
 
 /**
  * Where work that must stand or fall with the transactions around it can go

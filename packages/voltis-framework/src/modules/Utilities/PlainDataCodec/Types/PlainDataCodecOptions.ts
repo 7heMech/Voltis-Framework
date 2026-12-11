@@ -1,4 +1,4 @@
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
 
 /** What a call to `PlainDataCodec` may state about the value it is given. */
 export type PlainDataCodecOptions = {

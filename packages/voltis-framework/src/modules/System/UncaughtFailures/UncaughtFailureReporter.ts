@@ -1,10 +1,10 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
-import { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
-import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { ChannelLogger } from "#voltis/modules/Logging/ChannelLogger";
+import { SynchronousDispatchOutcome } from "#voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
+import { LastResortErrorWriter } from "#voltis/modules/Logging/LastResortErrorWriter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import { UncaughtFailureOrigin } from "#voltis/modules/System/Enums/UncaughtFailureOrigin";
 
 /**
  * Writes the log record of a failure that escaped every handler, and

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * A front end on the same site as the API calls it cross-origin with

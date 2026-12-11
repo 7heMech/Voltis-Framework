@@ -1,5 +1,5 @@
-import { Listener } from "@voltis/modules/Application/Listener";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
 import type { SendingRequestedEvent } from "../Events/SendingRequestedEvent";
 import { SendingScopedMail } from "../Mail/SendingScopedMail";
 import { SendingJournal } from "../Services/SendingJournal";

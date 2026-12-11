@@ -1,14 +1,14 @@
-import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
-import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import { StreamIdleTimeoutError } from "#voltis/modules/Database/Errors/StreamIdleTimeoutError";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import type { RowAssembler } from "#voltis/modules/Database/Query/Execution/RowAssembler";
+import type { StatementDescription } from "#voltis/modules/Database/Query/Execution/Types/StatementDescription";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 export type ResultStreamDependencies = {
     readonly lease: StreamConnectionLease;

@@ -1,4 +1,4 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown by the `voltis()` Vite plugin when the options it was given in

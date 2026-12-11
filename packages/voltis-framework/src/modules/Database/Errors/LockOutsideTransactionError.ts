@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
 
 /**
  * A statement carrying a row lock a builder declared (`lockForUpdate()`

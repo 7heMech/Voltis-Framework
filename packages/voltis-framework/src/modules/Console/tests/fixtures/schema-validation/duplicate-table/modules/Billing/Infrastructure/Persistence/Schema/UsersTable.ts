@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // One definition under two export names: the alias is a second site
 // of the same table, and only the Crm twin is a second declaration.

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
-import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import type { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
-import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
-import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
+import { HttpRequestBody } from "#voltis/modules/Http/HttpRequestBody";
+import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import type { RequestBodyStream } from "#voltis/modules/Http/Streaming/RequestBodyStream";
+import { RequestBodyAlreadyBufferedError } from "#voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
+import { RequestBodyAlreadyStreamedError } from "#voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 
 /**
  * A Request-like wrapper that counts how many times the underlying body

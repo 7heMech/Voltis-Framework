@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailPreviewBuilder } from "@voltis/modules/Mail/Composition/MailPreviewBuilder";
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { MailPreviewBuilder } from "#voltis/modules/Mail/Composition/MailPreviewBuilder";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * What `preview()` hands back for a mail that was built and will not be

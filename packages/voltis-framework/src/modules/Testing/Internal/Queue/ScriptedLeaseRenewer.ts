@@ -1,6 +1,6 @@
-import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
+import type { LeaseRenewer } from "#voltis/modules/Queue/Drivers/LeaseRenewer";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "#voltis/modules/Queue/Types/JobSettlement";
 
 /**
  * What one renewal answers: a settlement, a failure it rejects with, or

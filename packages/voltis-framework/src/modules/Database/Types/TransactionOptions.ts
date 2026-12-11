@@ -1,5 +1,5 @@
-import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import type { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+import type { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
 
 /**
  * Options for one callback transaction —

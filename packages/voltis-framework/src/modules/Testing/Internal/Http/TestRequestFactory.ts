@@ -1,10 +1,10 @@
-import { Context } from "@voltis/modules/Http/Context";
-import type { ContextOptions } from "@voltis/modules/Http/Context";
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { Context } from "#voltis/modules/Http/Context";
+import type { ContextOptions } from "#voltis/modules/Http/Context";
+import { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { RequestConnectionOptions } from "#voltis/modules/Http/HttpRequest";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 
 /**
  * Test factories for {@link HttpRequest} / {@link Context}.

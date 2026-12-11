@@ -3,13 +3,13 @@ import type {
     AuthImpersonationConfig,
     AuthMailConfig,
     AuthPagesConfig,
-} from "@voltis/modules/Auth/Config/AuthConfig";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
+} from "#voltis/modules/Auth/Config/AuthConfig";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import { LocalPathRule } from "#voltis/modules/Auth/Internal/LocalPathRule";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
 
 /**
  * Checks the `auth.*` tree at boot, so a mistake surfaces as a clear

@@ -4,11 +4,11 @@ import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { Application } from "@voltis/modules/System/Application";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { Application } from "#voltis/modules/System/Application";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * The live tier's composed application, without a server: the

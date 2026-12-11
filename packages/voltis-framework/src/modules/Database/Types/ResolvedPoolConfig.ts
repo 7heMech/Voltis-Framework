@@ -1,4 +1,4 @@
-import type { DatabasePoolConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabasePoolConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * `DatabasePoolConfig` with every setting decided: the userland shape is

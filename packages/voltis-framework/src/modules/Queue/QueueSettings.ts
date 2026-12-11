@@ -1,7 +1,7 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape, QueueConnectionConfig } from "@voltis/modules/Queue/Config/QueueConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape, QueueConnectionConfig } from "#voltis/modules/Queue/Config/QueueConfig";
 
 /**
  * The validated `queue.*` tree, with every optional setting filled from the

@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `config/logging.ts`.
-import { env } from "@voltis/modules/Config/Helpers/env";
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
-import type { LogLevelInput } from "@voltis/modules/Logging/LogLevel";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
+import type { LogLevelInput } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * Both outputs a failure can reach: the console, which the spawning test

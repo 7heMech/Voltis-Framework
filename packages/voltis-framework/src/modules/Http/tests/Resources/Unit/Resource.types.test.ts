@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Resource } from "@voltis/modules/Http/main";
-import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import type { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { Page } from "@voltis/modules/Pagination/Page";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { Resource } from "#voltis/modules/Http/main";
+import type { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import type { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import type { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { Page } from "#voltis/modules/Pagination/Page";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The compile-time refusal of an async `toJson()`: `make()`,

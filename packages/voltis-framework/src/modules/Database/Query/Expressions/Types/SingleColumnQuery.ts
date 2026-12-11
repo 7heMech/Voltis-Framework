@@ -1,5 +1,5 @@
-import type { NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { NoCiphertext } from "#voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { SelectStatementNode, SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * A select with exactly one selected column, as `in(...)` and the

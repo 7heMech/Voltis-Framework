@@ -1,6 +1,6 @@
-import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
-import { View, html } from "@voltis/modules/View/main";
-import type { Template } from "@voltis/modules/View/main";
+import type { ErrorViewProps } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
+import { View, html } from "#voltis/modules/View/main";
+import type { Template } from "#voltis/modules/View/main";
 
 /**
  * The error view `ViewAppFixture`'s HTTP kernel maps to every error

@@ -1,15 +1,15 @@
 import { existsSync } from "node:fs";
 
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
-import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
-import type { QueueStatusSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import type { TerminationOutcome } from "@voltis/modules/Server/Instance/ProcessTerminator";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import { QueueSupervisor } from "#voltis/modules/Queue/Supervisor/QueueSupervisor";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import type { QueueStatusFileReading } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
+import type { QueueStatusSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import type { TerminationOutcome } from "#voltis/modules/Server/Instance/ProcessTerminator";
 
 /**
  * How the supervisor ended, or why it was not signalled:

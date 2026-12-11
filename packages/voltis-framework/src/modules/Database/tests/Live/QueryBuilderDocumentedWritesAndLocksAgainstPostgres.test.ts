@@ -1,23 +1,23 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import { backendStates, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { UnrepresentableNumericValueError } from "#voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import { backendStates, waitUntil, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { exists } from "#voltis/modules/Database/Query/Helpers/exists";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { rowNumber } from "#voltis/modules/Database/Query/Helpers/rowNumber";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The PostgreSQL behaviours the query-builder WRITE, LOCK and CURSOR

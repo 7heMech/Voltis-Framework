@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * Savepoint scopes run one at a time. A transaction is one connection

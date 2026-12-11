@@ -3,14 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { BuildCommand } from "#voltis/modules/Console/Commands/BuildCommand";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import type { CommandRunOutcome } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
 
 /**
  * `voltis build` builds the front end first, for an application whose

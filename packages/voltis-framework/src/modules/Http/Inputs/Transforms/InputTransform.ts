@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 // The contract every input transform implements. A transform receives the fully
 // parsed request input — a JSON value, or the record built from a form body — and

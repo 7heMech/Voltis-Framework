@@ -1,5 +1,5 @@
-import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { MiddlewareContract } from "#voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 // A middleware class reference: any class the service container can construct into a
 // middleware. It is the framework's canonical DI token shape (`ServiceConstructor`,

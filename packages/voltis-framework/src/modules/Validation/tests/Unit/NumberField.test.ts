@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { MultipleOfRule } from "@voltis/modules/Validation/Rules/NumberRules";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { MultipleOfRule } from "#voltis/modules/Validation/Rules/NumberRules";
 
 /** `.integer()`'s message for an integer past the safe-integer range. */
 const SAFE_RANGE_MESSAGE = "Must be an integer between -9007199254740991 and 9007199254740991.";

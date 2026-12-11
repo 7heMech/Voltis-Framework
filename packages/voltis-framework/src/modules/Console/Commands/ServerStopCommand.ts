@@ -1,9 +1,9 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import type { StopReport } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Implements `voltis server:stop` — SIGTERM the recorded instance, wait

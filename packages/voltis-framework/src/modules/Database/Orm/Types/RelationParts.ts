@@ -1,9 +1,9 @@
-import type { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { LoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
-import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
-import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
-import type { RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { Relation } from "#voltis/modules/Database/Orm/Relations/Relation";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { LoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
+import type { MutableRow } from "#voltis/modules/Database/Orm/Types/MutableRow";
+import type { RelationCardinality } from "#voltis/modules/Database/Orm/Types/RelationCardinality";
+import type { RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
 
 /** The table a relation declaration targets. */
 export type RelationTargetOf<Declaration> = Declaration extends Relation<infer TargetTable, RelationCardinality, RelationDeclarations, never>

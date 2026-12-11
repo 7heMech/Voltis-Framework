@@ -1,17 +1,17 @@
 import { createHmac } from "node:crypto";
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { MalformedPlaintextError } from "@voltis/modules/Hashing/Errors/MalformedPlaintextError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
-import { PasswordNormalisation } from "@voltis/modules/Hashing/Internal/PasswordNormalisation";
-import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Argon2idHashInfo, HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { MalformedPlaintextError } from "#voltis/modules/Hashing/Errors/MalformedPlaintextError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { Calibrator } from "#voltis/modules/Hashing/Internal/Calibrator";
+import { PasswordNormalisation } from "#voltis/modules/Hashing/Internal/PasswordNormalisation";
+import { PhcStringParser } from "#voltis/modules/Hashing/Internal/PhcStringParser";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Argon2idHashInfo, HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * The engine backing the static `Hash` facade and userland's

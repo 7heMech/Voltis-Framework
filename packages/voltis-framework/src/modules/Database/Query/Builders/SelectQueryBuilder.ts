@@ -1,32 +1,32 @@
-import { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { KeysetChunker } from "@voltis/modules/Database/Query/Execution/KeysetChunker";
-import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
-import { KeysetPaginator } from "@voltis/modules/Database/Query/Execution/KeysetPaginator";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
-import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
-import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
-import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
-import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
-import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
-import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import { SubqueryExpression } from "@voltis/modules/Database/Query/Expressions/SubqueryExpression";
-import { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
-import { random } from "@voltis/modules/Database/Query/Helpers/random";
+import { Expression, OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import { KeysetChunker } from "#voltis/modules/Database/Query/Execution/KeysetChunker";
+import { CursorDirectionError } from "#voltis/modules/Database/Errors/CursorDirectionError";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { InvalidCursorException } from "#voltis/modules/Pagination/Exceptions/InvalidCursorException";
+import { KeysetPaginator } from "#voltis/modules/Database/Query/Execution/KeysetPaginator";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import { LockWait } from "#voltis/modules/Database/Query/Ast/LockWait";
+import { NamedQuery } from "#voltis/modules/Database/Query/Builders/NamedQuery";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryOptionValidator } from "#voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { ResultStream } from "#voltis/modules/Database/Query/Execution/ResultStream";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { SelectionResolver } from "#voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
+import { SetOperator } from "#voltis/modules/Database/Query/Ast/SetOperator";
+import { SingleValueExtractor } from "#voltis/modules/Database/Internal/SingleValueExtractor";
+import { SoftDeleteAssembler } from "#voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
+import { SoftDeleteMode } from "#voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import { SoftDeleteScope } from "#voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import { SubqueryExpression } from "#voltis/modules/Database/Query/Expressions/SubqueryExpression";
+import { WindowExpression } from "#voltis/modules/Database/Query/Expressions/WindowExpression";
+import { random } from "#voltis/modules/Database/Query/Helpers/random";
 import type {
     AfterAddSelect,
     AfterFullJoin,
@@ -37,8 +37,8 @@ import type {
     AfterSetOperation,
     AfterWhere,
     FromState,
-} from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+} from "#voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type {
     AddSelectGuard,
     CompatibleRowsGuard,
@@ -48,42 +48,42 @@ import type {
     SingleCellOf,
     SingleCiphertextMarkOf,
     SingleColumnGuard,
-} from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
-import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { KeysetPageRequest } from "@voltis/modules/Pagination/Request/KeysetPageRequest";
-import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import type { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import type { FlatFamiliesOf, FlatRowOf, ResultOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
-import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
-import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
-import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
-import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
-import type { Page } from "@voltis/modules/Pagination/Page";
-import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
-import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SelectShape } from "@voltis/modules/Database/Query/Builders/Types/SelectShape";
-import type { Selectable } from "@voltis/modules/Database/Query/Expressions/Types/Selectable";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
-import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
-import type { WindowSpec } from "@voltis/modules/Database/Query/Expressions/Types/WindowSpec";
-import type { SourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+} from "#voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
+import type { ChunkOptions } from "#voltis/modules/Database/Query/Builders/Types/ChunkOptions";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { KeysetPageRequest } from "#voltis/modules/Pagination/Request/KeysetPageRequest";
+import type { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import type { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import type { FlatFamiliesOf, FlatRowOf, ResultOf } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { KeysetContext } from "#voltis/modules/Database/Query/Execution/Types/KeysetContext";
+import type { LockOptions } from "#voltis/modules/Database/Query/Builders/Types/LockOptions";
+import type { NamedQueryLike } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { NamedQueryTable } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
+import type { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { OffsetPaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
+import type { OffsetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
+import type { Page } from "#voltis/modules/Pagination/Page";
+import type { PaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/PaginateOptions";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { RequestPaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
+import type { QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { SelectStatementNode, SetOperationNode, StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectShape } from "#voltis/modules/Database/Query/Builders/Types/SelectShape";
+import type { Selectable } from "#voltis/modules/Database/Query/Expressions/Types/Selectable";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SoftDeleteTable } from "#voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { StreamOptions } from "#voltis/modules/Database/Query/Builders/Types/StreamOptions";
+import type { WindowSpec } from "#voltis/modules/Database/Query/Expressions/Types/WindowSpec";
+import type { SourceNode, WithNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * The read builder: an immutable description of one select — every

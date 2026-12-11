@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { RuleLifetimeMismatchError } from "@voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
-import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { RuleLifetimeMismatchError } from "#voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
+import { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
 
 class FakeRule implements ValidationRule<unknown>
 {

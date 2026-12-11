@@ -1,8 +1,8 @@
-import { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
+import { AuthFrameworkModuleMissingError } from "#voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { TransactionPlacementOutcome } from "#voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
  * How the Auth module reaches the database: through the container, the

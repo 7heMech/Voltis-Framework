@@ -1,4 +1,4 @@
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "#voltis/modules/System/Application";
 
 // The queue's live cases spawn this entry as a real OS process: `bun
 // main.ts queue:work --connection=database` for a worker, `bun main.ts

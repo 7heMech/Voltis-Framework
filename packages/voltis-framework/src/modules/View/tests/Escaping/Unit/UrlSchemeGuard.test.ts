@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
+import { UrlSchemeGuard } from "#voltis/modules/View/Escaping/UrlSchemeGuard";
 
 /**
  * Every URL a view writes into a URL attribute is judged by this guard

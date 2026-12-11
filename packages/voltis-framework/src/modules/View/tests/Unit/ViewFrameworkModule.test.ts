@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { clearGlobalConfigState, installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import { ViewFrameworkModule } from "@voltis/modules/View/ViewFrameworkModule";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { clearGlobalConfigState, installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { ViewFrameworkModule } from "#voltis/modules/View/ViewFrameworkModule";
 
 /**
  * The View module registers one renderer and one sanitiser for an

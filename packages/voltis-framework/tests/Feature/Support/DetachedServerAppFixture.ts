@@ -1,4 +1,4 @@
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 import { DetachedServerReaper } from "./DetachedServerReaper";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";

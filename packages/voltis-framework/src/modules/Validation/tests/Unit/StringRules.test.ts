@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { EmailRule, type EmailOptions, MatchesRule, NotRegexRule, RegexRule } from "@voltis/modules/Validation/Rules/StringRules";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { EmailRule, type EmailOptions, MatchesRule, NotRegexRule, RegexRule } from "#voltis/modules/Validation/Rules/StringRules";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 type MxRecord = { readonly exchange: string; readonly priority: number };
 

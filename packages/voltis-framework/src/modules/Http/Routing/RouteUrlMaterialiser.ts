@@ -1,15 +1,15 @@
 import {
     RoutePatternSegmentKind,
     type RoutePatternSegment,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
-import { RouteQueryString } from "@voltis/modules/Http/Routing/RouteQueryString";
-import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import { RouteQueryString } from "#voltis/modules/Http/Routing/RouteQueryString";
+import type { NamedRouteEntry } from "#voltis/modules/Http/Routing/Types/NamedRouteEntry";
 import type {
     RouteParameterMap,
     RouteParameterValue,
-} from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
-import { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
+} from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import { MissingRouteParameterError } from "#voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { InvalidRouteParameterError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
 
 /**
  * Turns a {@link NamedRouteEntry}'s parsed segments plus a parameter map into a

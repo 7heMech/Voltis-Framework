@@ -1,8 +1,8 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { StackFrameParser } from "@voltis/modules/Logging/Formatters/StackFrameParser";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { StackFrameParser } from "#voltis/modules/Logging/Formatters/StackFrameParser";
 
 /** A value as a log writes it: one of JSON's own kinds, at any depth. */
 export type NormalisedLogValue =

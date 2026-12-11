@@ -4,31 +4,31 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
-import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
+import { ServerAlreadyRunningError } from "#voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ServerError } from "#voltis/modules/Server/Errors/ServerError";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerInstanceRecorder } from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
 import type {
     LiveInstanceCounters,
     ServerBoundAddress,
     ServerInstanceMetadata,
-} from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+} from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { datetimeConfig } from "@voltis/modules/Testing/Internal/DateTime/DateTimeFixtureDefaults";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { datetimeConfig } from "#voltis/modules/Testing/Internal/DateTime/DateTimeFixtureDefaults";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * ServerInstanceRecorder owns the on-disk record of a running server:

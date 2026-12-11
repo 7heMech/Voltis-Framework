@@ -1,6 +1,6 @@
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { CertificateSource, DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { CertificateSource, DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 import type { ConnectionOptions } from "node:tls";
 
 /**

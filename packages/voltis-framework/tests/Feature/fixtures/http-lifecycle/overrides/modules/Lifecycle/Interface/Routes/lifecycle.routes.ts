@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Lifecycle/Interface/Routes/lifecycle.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { LifecycleController } from "../Controllers/LifecycleController";
 import { Scope } from "../Facades/Scope";
 

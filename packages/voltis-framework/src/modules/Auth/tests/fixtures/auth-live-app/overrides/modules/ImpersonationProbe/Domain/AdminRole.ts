@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/ImpersonationProbe/Domain/AdminRole.ts`.
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * Who the fixture app treats as an admin, for its rule on signing in as

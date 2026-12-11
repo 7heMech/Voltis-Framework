@@ -1,10 +1,10 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { registerFrozenClockFactory } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { resolveDefaultZone } from "#voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { registerFrozenClockFactory } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
 
 /**
  * Test `Clock` backend that always returns a single fixed instant.

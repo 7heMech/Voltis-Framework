@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_MAX_STRING_LENGTH } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { DEFAULT_MAX_STRING_LENGTH } from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Drift guard over the real shipped artefacts, not a fixture: the

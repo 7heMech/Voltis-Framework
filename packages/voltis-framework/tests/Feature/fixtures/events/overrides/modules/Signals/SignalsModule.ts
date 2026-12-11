@@ -1,9 +1,9 @@
 // Composed over `minimal-app` as `modules/Signals/SignalsModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Events } from "@voltis/modules/Events/main";
-import type { EventRegistrar } from "@voltis/modules/Events/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Events } from "#voltis/modules/Events/main";
+import type { EventRegistrar } from "#voltis/modules/Events/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { NoticeEvent } from "./Application/Events/NoticeEvent";
 import { SignalEvent } from "./Application/Events/SignalEvent";
 import { SignalRaisedEvent } from "./Application/Events/SignalRaisedEvent";

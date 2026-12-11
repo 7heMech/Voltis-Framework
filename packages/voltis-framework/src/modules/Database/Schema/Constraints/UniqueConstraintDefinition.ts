@@ -1,7 +1,7 @@
-import { ConstraintColumnCheck } from "@voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import { ConstraintColumnCheck } from "#voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
 
 /**
  * A unique constraint declaration — what `unique(...)` returns and the

@@ -1,6 +1,6 @@
-import type { ConsoleKernelDefinition } from "@voltis/modules/Console/ConsoleKernelDefinition";
-import type { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import type { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
+import type { ConsoleKernelDefinition } from "#voltis/modules/Console/ConsoleKernelDefinition";
+import type { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import type { JobKernelDefinition } from "#voltis/modules/Job/JobKernelDefinition";
 
 /**
  * Typed slot map of every channel's userland kernel definition.

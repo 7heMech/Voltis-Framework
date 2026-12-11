@@ -1,7 +1,7 @@
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferentialActionFacts } from "#voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
  * A `foreignKey(...).references(() => [...])` target: one referenced

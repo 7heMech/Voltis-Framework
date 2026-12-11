@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
-import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
-import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
-import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
-import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
-import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { CommandCreateCommand } from "#voltis/modules/Console/Generators/CommandCreateCommand";
+import { ControllerCreateCommand } from "#voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "#voltis/modules/Console/Generators/FacadeCreateCommand";
+import { MiddlewareCreateCommand } from "#voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RequestCreateCommand } from "#voltis/modules/Console/Generators/RequestCreateCommand";
+import { TableCreateCommand } from "#voltis/modules/Console/Generators/TableCreateCommand";
 
 /**
  * The derivation methods are protected workflow steps on `Generator`;

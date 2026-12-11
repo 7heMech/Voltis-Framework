@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 
-import { Job } from "@voltis/modules/Application/Job";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
-import { queue } from "@voltis/modules/Queue/Helpers/queue";
-import { hasGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import { Queue } from "@voltis/modules/Queue/Queue";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { queueConfig } from "@voltis/modules/Testing/Internal/Queue/QueueFixtureDefaults";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { Job } from "#voltis/modules/Application/Job";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueClosedError } from "#voltis/modules/Queue/Errors/QueueClosedError";
+import { queue } from "#voltis/modules/Queue/Helpers/queue";
+import { hasGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import { Queue } from "#voltis/modules/Queue/Queue";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { queueConfig } from "#voltis/modules/Testing/Internal/Queue/QueueFixtureDefaults";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Every way code reaches the queue without a constructor to inject it

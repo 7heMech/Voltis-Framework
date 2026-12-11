@@ -1,8 +1,8 @@
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { PageFields } from "@voltis/modules/Pagination/Page";
-import type { LinkedPageEnvelope } from "@voltis/modules/Pagination/Types/PageEnvelope";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import type { KeysetPageLinks } from "#voltis/modules/Pagination/Links/Types/KeysetPageLinks";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { PageFields } from "#voltis/modules/Pagination/Page";
+import type { LinkedPageEnvelope } from "#voltis/modules/Pagination/Types/PageEnvelope";
 
 /**
  * A keyset page that also carries the absolute URLs continuing the walk

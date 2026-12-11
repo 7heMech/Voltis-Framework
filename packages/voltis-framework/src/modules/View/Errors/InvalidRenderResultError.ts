@@ -1,5 +1,5 @@
-import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ValueKind } from "#voltis/modules/View/Errors/ValueKind";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown while a page renders when a view's `render()` returns something

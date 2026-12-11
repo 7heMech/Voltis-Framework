@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { LogContextCapture } from "#voltis/modules/Logging/LogContextCapture";
 
 /**
  * A log call's context, captured at the call: plain objects and arrays

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import { DigestEncoding } from "#voltis/modules/Hashing/Types/DigestEncoding";
 
 describe("DigestEncoding", () => {
     test("exposes exactly the three encodings supported by Bun.CryptoHasher.digest", () => {

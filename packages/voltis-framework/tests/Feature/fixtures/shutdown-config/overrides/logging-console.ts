@@ -6,7 +6,7 @@
  * exact, and the `warn` floor keeps the rest of the boot narrative out of the
  * capture.
  */
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 export const loggingConfig: LoggingConfigShape = {
     level: "warn",

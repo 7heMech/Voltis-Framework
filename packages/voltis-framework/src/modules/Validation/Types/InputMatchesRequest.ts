@@ -1,12 +1,12 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import type { UploadedFile } from "@voltis/modules/Validation/Fields/FileField";
-import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";
-import type { ValidationDefinition } from "@voltis/modules/Validation/ValidationDefinition";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import type { UploadedFile } from "#voltis/modules/Validation/Fields/FileField";
+import type { InferRequest } from "#voltis/modules/Validation/Types/InferSchema";
+import type { ValidationDefinition } from "#voltis/modules/Validation/ValidationDefinition";
 
 /**
  * A compile-time check that a type written for the browser, the input a

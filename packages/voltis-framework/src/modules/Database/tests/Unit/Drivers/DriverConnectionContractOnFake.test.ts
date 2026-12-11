@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import { runDriverConnectionContract } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
-import type { ConnectionTargetResolution } from "@voltis/modules/Database/Types/ConnectionTargetResolution";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import { runDriverConnectionContract } from "#voltis/modules/Testing/Internal/Database/DriverConnectionContract";
+import type { ConnectionTargetResolution } from "#voltis/modules/Database/Types/ConnectionTargetResolution";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 const ROW_PROBE_TEXT = "select the contract row probe";
 const ZERO_ROW_TEXT = "select the contract zero-row probe";

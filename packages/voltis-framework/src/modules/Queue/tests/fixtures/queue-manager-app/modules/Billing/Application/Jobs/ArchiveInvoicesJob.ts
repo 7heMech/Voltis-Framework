@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 
 // Deliberately left unexported: this is the mistake the fixture exists to
 // show. A class with no static export path is not registered by a

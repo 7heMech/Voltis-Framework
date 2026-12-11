@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { ServerHttpProbe } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
 
 /**
  * ServerHttpProbe performs one bounded HTTP round-trip and reports a

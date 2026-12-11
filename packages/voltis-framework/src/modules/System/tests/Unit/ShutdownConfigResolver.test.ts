@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
-import { ShutdownConfigResolver } from "@voltis/modules/System/Config/ShutdownConfigResolver";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { InvalidShutdownTimeoutError } from "#voltis/modules/System/Config/InvalidShutdownTimeoutError";
+import { ShutdownConfigResolver } from "#voltis/modules/System/Config/ShutdownConfigResolver";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The value-domain contract of the `app.shutdown` block: which shapes fall

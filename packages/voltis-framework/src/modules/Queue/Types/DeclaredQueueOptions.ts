@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
 
 /**
  * The queue options a class declares as statics: a job class, or a

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { UnplaceableRootClassError } from "@voltis/modules/Container/Errors/UnplaceableRootClassError";
-import { ListenerRegistrationError } from "@voltis/modules/Events/main";
-import { Application } from "@voltis/modules/System/main";
+import { UnplaceableRootClassError } from "#voltis/modules/Container/Errors/UnplaceableRootClassError";
+import { ListenerRegistrationError } from "#voltis/modules/Events/main";
+import { Application } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

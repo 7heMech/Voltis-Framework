@@ -1,5 +1,5 @@
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
 
 /**
  * Canonical `hashing.*` config payload for framework test fixtures.
@@ -14,7 +14,7 @@ import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingC
  * Re-export this from each fixture's `config/hashing.ts`:
  *
  * ```ts
- * export { hashingConfig } from "@voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
+ * export { hashingConfig } from "#voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
  * ```
  *
  * Fixtures that genuinely need to vary hashing config (rare —

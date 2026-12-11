@@ -1,8 +1,8 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Infrastructure/Persistence/Schema/UsersTable.ts`.
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
 
 // The users table declared in a schema of its own, `accounts`, for the
 // case that `auth:install-tables` refuses it: its statements name each

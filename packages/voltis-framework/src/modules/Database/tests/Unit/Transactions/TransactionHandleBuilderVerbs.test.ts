@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import { buildQueryBuilderServices } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
-import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import { FragmentSplicer } from "#voltis/modules/Database/Sql/FragmentSplicer";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RawSqlCompiler } from "#voltis/modules/Database/Sql/RawSqlCompiler";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { buildQueryBuilderServices } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { QueryBuilderServices } from "#voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
+import type { TransactionRunner } from "#voltis/modules/Database/Transactions/TransactionRunner";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * A transaction handle can be built without query-builder services —

@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
 
 /**
  * An object another unit of work of the same request tracks was handed

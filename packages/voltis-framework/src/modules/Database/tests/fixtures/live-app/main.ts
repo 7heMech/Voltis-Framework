@@ -1,4 +1,4 @@
-import { App } from "@voltis/modules/System/main";
+import { App } from "#voltis/modules/System/main";
 
 // The live channel tests spawn this entry as a real OS process — `bun
 // main.ts serve` for the startup-box cases, `bun main.ts db:probe` for

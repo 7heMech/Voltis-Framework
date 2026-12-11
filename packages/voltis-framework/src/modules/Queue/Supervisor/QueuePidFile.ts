@@ -1,7 +1,7 @@
 import { join as joinPath } from "node:path";
 
-import { QueueInstanceFileGuard } from "@voltis/modules/Queue/Supervisor/QueueInstanceFileGuard";
-import { PidFile } from "@voltis/modules/Server/Instance/PidFile";
+import { QueueInstanceFileGuard } from "#voltis/modules/Queue/Supervisor/QueueInstanceFileGuard";
+import { PidFile } from "#voltis/modules/Server/Instance/PidFile";
 
 /**
  * The queue supervisor's instance lock: its pid, at

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
     controllerActionReferenceBrand,
     isControllerActionReference,
-} from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+} from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
 
 class ExampleController extends Controller
 {

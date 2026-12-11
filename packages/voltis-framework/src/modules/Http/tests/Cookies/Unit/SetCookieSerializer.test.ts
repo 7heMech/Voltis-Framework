@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { SetCookieSerializer } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
-import type { ResolvedSetCookieAttributes } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
-import { Instant } from "@voltis/modules/DateTime/Instant";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { SetCookieSerializer } from "#voltis/modules/Http/Cookies/SetCookieSerializer";
+import type { ResolvedSetCookieAttributes } from "#voltis/modules/Http/Cookies/SetCookieSerializer";
+import { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * Unit tests for `SetCookieSerializer.serialize`, which wraps Bun's `Cookie`

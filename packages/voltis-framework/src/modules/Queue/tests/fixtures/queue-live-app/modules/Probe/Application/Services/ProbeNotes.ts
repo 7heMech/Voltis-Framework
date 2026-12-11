@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Clock } from "#voltis/modules/DateTime/Clock";
 
 /**
  * How the fixture's jobs tell a spawning test what they did: each appends

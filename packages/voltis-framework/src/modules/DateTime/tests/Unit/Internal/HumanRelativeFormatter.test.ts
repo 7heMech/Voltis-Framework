@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
+import { HumanRelativeFormatter } from "#voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 
 const MILLISECONDS_PER_SECOND = 1_000;
 const MILLISECONDS_PER_MINUTE = 60 * MILLISECONDS_PER_SECOND;

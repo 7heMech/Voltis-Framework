@@ -1,10 +1,10 @@
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
-import type { Argon2idConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { PhcStringParser } from "#voltis/modules/Hashing/Internal/PhcStringParser";
+import type { Argon2idConfig } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Argon2id driver — the framework default. Backed by `Bun.password`

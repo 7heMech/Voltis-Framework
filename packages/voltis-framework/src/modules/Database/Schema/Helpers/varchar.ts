@@ -1,5 +1,5 @@
-import { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+import { TextColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
 
 /**
  * A `varchar` column, unbounded or with its length (`varchar(255)`) —

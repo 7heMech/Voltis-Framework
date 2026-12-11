@@ -1,5 +1,5 @@
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Renders the big-letter framework banner shown on bare `voltis` /

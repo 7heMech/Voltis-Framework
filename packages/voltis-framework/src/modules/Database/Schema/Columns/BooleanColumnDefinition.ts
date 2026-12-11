@@ -1,7 +1,7 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ScalarColumnDefinition } from "@voltis/modules/Database/Schema/ScalarColumnDefinition";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { ScalarColumnDefinition } from "#voltis/modules/Database/Schema/ScalarColumnDefinition";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /** The boolean family. */
 export class BooleanColumnDefinition<State extends ColumnState>

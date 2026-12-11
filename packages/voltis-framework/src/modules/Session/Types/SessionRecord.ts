@@ -1,6 +1,6 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * One stored session as the module holds it: a row a driver read and the

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { TestScheduleEntries } from "@voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { TestScheduleEntries } from "#voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
 
 /**
  * The schedule entries the runner suites hand a `ScheduleRunner` by hand

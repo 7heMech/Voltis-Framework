@@ -1,5 +1,5 @@
-import type { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import type { SlotPosition } from "#voltis/modules/View/Enums/SlotPosition";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * One piece of a quoted URL attribute's value: text the template wrote,

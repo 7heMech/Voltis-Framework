@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
 
 /**
  * The place in a source file an error points at, drawn for the terminal:

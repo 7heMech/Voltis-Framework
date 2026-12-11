@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { flushTestLogger, installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ReferringPagePolicy } from "#voltis/modules/Http/ReferringPagePolicy";
+import { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { flushTestLogger, installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * What the application's own `Referrer-Policy` lets a browser say about

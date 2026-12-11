@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     CannotWriteImmediatelyTransport,
     CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The queue overflow diagnostic is wired through Logger.createQueue so a real

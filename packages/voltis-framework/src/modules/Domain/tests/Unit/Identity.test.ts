@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Entity, Identity, InvalidEntityKeyError } from "@voltis/modules/Domain/main";
-import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Entity, Identity, InvalidEntityKeyError } from "#voltis/modules/Domain/main";
+import { EntityIdentityProtocol } from "#voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The identity an entity is created with: an id known now, through

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Lifecycle/Interface/Controllers/LifecycleController.ts`.
-import { Context, Controller, HttpResponse, HttpStatus, bindController } from "@voltis/modules/Http/main";
+import { Context, Controller, HttpResponse, HttpStatus, bindController } from "#voltis/modules/Http/main";
 import { RequestScopeToken } from "../../Application/Services/RequestScopeToken";
 
 /**

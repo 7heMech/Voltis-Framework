@@ -9,10 +9,10 @@ import {
     Identity,
     InvalidEntityKeyError,
     ValueObject,
-} from "@voltis/modules/Domain/main";
-import type { EntityKey, InvalidEntityKeyReason } from "@voltis/modules/Domain/main";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+} from "#voltis/modules/Domain/main";
+import type { EntityKey, InvalidEntityKeyReason } from "#voltis/modules/Domain/main";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * How the domain bases are typed: an entity is identified by a string

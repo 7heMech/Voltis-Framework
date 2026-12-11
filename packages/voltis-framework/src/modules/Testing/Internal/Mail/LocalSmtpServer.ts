@@ -4,17 +4,17 @@ import type { ParsedMail } from "mailparser";
 import { SMTPServer } from "smtp-server";
 import type { SMTPServerAuthentication, SMTPServerAuthenticationResponse, SMTPServerDataStream, SMTPServerSession } from "smtp-server";
 
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { SmtpMailDriver } from "@voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
-import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import type { MailTestWiringOptions } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import type { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { SmtpMailDriver } from "#voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
+import { MailTestWiring } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import type { MailTestWiringOptions } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import type { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** How a local server is started; every option has a default. */
 export type LocalSmtpServerOptions = {

@@ -1,4 +1,4 @@
-import { Listener } from "@voltis/modules/Application/Listener";
+import { Listener } from "#voltis/modules/Application/Listener";
 import type { ReportsPurgedEvent } from "../Events/ReportsPurgedEvent";
 
 // The one scanned queued listener in the tree. A test declares a class of

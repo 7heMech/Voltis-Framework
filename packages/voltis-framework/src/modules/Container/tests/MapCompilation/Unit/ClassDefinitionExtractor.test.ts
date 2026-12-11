@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
-import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { ClassDefinitionExtractor } from "#voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 function parseSource(sourceText: string): ts.SourceFile
 {

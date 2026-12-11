@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import { CommandSignature, defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import { CommandSignature, defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 /**
  * The typed signature builder — the declaration surface every command

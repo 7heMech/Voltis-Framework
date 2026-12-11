@@ -5,21 +5,21 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
 import type {
     RotationContext,
     RotationDecision,
     RotationStrategy,
-} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
-import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
+} from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 import {
     createTempLogDirectory,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * End-to-end: log calls actually trigger a real rename on disk, and the

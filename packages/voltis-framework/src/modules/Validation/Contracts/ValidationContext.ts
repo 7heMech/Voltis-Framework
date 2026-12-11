@@ -1,4 +1,4 @@
-import type { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+import type { ValidationRun } from "#voltis/modules/Validation/ValidationRun";
 
 /**
  * The context passed to every rule and to the field validator's

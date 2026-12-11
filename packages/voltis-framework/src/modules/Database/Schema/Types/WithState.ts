@@ -1,19 +1,19 @@
-import type { ArrayColumnDefinition } from "@voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
-import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
-import type { BinaryColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BinaryColumnDefinition";
-import type { BooleanColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BooleanColumnDefinition";
-import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { DecimalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
-import type { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
-import type { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
-import type { JsonColumnDefinition } from "@voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
-import type { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
-import type { TemporalColumnDefinition, TemporalSqlType } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
-import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
-import type { TsVectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
-import type { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
+import type { ArrayColumnDefinition } from "#voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
+import type { BigintColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
+import type { BinaryColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BinaryColumnDefinition";
+import type { BooleanColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BooleanColumnDefinition";
+import type { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { DecimalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
+import type { EncryptedColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
+import type { EnumColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import type { JsonColumnDefinition } from "#voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
+import type { NumericColumnDefinition } from "#voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
+import type { TemporalColumnDefinition, TemporalSqlType } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import type { TextColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import type { TsVectorColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
+import type { VectorColumnDefinition } from "#voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 
 /**
  * `true` for a union of literals, `false` for one literal — checked

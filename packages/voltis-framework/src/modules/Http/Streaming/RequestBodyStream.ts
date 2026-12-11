@@ -1,8 +1,8 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import type { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeilingRejection";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 // Structural reader types, deliberately minimal — naming the concrete
 // ReadableStreamDefaultReader type trips the divergence between Bun's

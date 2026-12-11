@@ -1,7 +1,7 @@
 import type {
     QueueTableKey,
     ResolvedQueueTableNames,
-} from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+} from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 
 /**
  * The one source of the SQL behind the queue's tables, which

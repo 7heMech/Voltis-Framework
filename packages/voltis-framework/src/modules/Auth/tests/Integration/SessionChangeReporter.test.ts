@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
-import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { SignOutReason } from "#voltis/modules/Auth/Enums/SignOutReason";
+import { ImpersonationEndedEvent } from "#voltis/modules/Auth/Events/ImpersonationEndedEvent";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { UserSignedOutEvent } from "#voltis/modules/Auth/Events/UserSignedOutEvent";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 
 /**
  * Which sign-in events a request's session save reports, and when. The

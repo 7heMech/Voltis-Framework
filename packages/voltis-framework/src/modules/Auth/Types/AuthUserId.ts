@@ -1,5 +1,5 @@
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The type of a user's id: the type of the `id` column of the app's

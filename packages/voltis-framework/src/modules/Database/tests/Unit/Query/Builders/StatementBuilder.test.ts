@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
-import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, driverResult } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import { UnrestrictedWriteError } from "#voltis/modules/Database/Errors/UnrestrictedWriteError";
+import { archive, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The base every builder shares: explain, the two dump surfaces and

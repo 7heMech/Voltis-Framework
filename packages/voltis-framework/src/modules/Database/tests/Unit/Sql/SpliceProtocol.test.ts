@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import { ValuesSource } from "@voltis/modules/Database/Schema/ValuesSource";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
+import { ColumnSet } from "#voltis/modules/Database/Schema/ColumnSet";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import { ValuesSource } from "#voltis/modules/Database/Schema/ValuesSource";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { valuesSource } from "#voltis/modules/Database/Schema/Helpers/valuesSource";
 
 /**
  * The protocol's whole security argument is its KEY: a symbol cannot

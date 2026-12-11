@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import { CorsConfigurationNormaliser } from "#voltis/modules/Http/Cors/CorsConfigurationNormaliser";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 
 /**
  * `CorsConfigurationNormaliser` checks a CORS policy, from `config/cors.ts`

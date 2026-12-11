@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
-import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
-import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestOwnedObjectError } from "#voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { RollbackJournal } from "#voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import { ScopeEndReporter } from "#voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import type { TransactionRollbackListener } from "#voltis/modules/Database/Types/TransactionRollbackListener";
 
 /**
  * The journal's undo for a transaction itself, which

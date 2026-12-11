@@ -1,7 +1,7 @@
 import { dirname as dirnamePath, join as joinPath } from "node:path";
-import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import { userlandModuleFileGlob, userlandSharedModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
+import { compareByCodeUnits } from "#voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import { userlandModuleFileGlob, userlandSharedModuleFileGlob } from "#voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 export type DiscoveredModuleFile = {
     readonly absolutePath: string;

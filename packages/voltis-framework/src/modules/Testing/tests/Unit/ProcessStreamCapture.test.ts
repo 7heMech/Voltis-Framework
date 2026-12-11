@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 
 // The streams' own write methods, read before any case spies on them: a
 // capture that left its spy in place would leave it for every later case

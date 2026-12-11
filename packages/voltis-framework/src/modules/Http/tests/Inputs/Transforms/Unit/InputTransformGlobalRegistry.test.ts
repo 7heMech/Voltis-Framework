@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import type {
     InputTransform,
     InputTransformReference,
-} from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+} from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // ---------------------------------------------------------------------------
 // Dummy transforms — distinct class identities are the only thing the registry

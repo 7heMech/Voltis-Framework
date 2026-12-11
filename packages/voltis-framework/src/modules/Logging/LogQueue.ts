@@ -1,4 +1,4 @@
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 export type LogQueueOptions<QueuedRecord = LogRecord> = {
     readonly maxSize: number;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { ScriptedViewRenderContext } from "#voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
 
 /**
  * The View module's form and link helpers are tested over this context,

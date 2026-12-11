@@ -1,4 +1,4 @@
-import type { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
+import type { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
 
 /**
  * What the event dispatcher hands a `FrameworkEventDispatcher`: the one

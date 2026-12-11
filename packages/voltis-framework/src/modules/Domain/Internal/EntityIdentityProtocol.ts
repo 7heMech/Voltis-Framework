@@ -1,6 +1,6 @@
-import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
+import type { EntityIdentityCarrier } from "#voltis/modules/Domain/Types/EntityIdentityCarrier";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * How the framework reads an entity's identity, assigns a

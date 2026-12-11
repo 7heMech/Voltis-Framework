@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/RunningProcesses";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RunningProcesses } from "#voltis/modules/Testing/Internal/Process/RunningProcesses";
 
 /**
  * What the process suites ask the operating system: whether a process is

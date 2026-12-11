@@ -1,26 +1,26 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { EstablishedSessionStamp } from "@voltis/modules/Auth/Internal/EstablishedSessionStamp";
-import type { ImpersonationRuleCheck } from "@voltis/modules/Auth/Internal/ImpersonationRuleCheck";
-import { ImpersonationState } from "@voltis/modules/Auth/Internal/ImpersonationState";
-import { UserSnapshot } from "@voltis/modules/Auth/Internal/UserSnapshot";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
-import type { AuthenticatedStream } from "@voltis/modules/Auth/Types/AuthenticatedStream";
-import type { StreamSessionCheck } from "@voltis/modules/Auth/Types/StreamSessionCheck";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { StoredSessionReader } from "@voltis/modules/Session/Internal/StoredSessionReader";
-import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
-import type { StoredFrameworkValue } from "@voltis/modules/Session/Types/StoredFrameworkValue";
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { EstablishedSessionStamp } from "#voltis/modules/Auth/Internal/EstablishedSessionStamp";
+import type { ImpersonationRuleCheck } from "#voltis/modules/Auth/Internal/ImpersonationRuleCheck";
+import { ImpersonationState } from "#voltis/modules/Auth/Internal/ImpersonationState";
+import { UserSnapshot } from "#voltis/modules/Auth/Internal/UserSnapshot";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import type { RequestAuth } from "#voltis/modules/Auth/RequestAuth";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
+import type { AuthenticatedStream } from "#voltis/modules/Auth/Types/AuthenticatedStream";
+import type { StreamSessionCheck } from "#voltis/modules/Auth/Types/StreamSessionCheck";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { StoredSessionReader } from "#voltis/modules/Session/Internal/StoredSessionReader";
+import type { SessionFinaliseReport } from "#voltis/modules/Session/Types/SessionFinaliseReport";
+import type { StoredFrameworkValue } from "#voltis/modules/Session/Types/StoredFrameworkValue";
+import type { SessionRevocationScope } from "#voltis/modules/Session/Types/SessionRevocationScope";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The open streamed responses of signed-in requests, in this server

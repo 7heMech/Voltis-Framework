@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { CountingHashManager } from "@voltis/modules/Testing/Internal/Hashing/CountingHashManager";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { CountingHashManager } from "#voltis/modules/Testing/Internal/Hashing/CountingHashManager";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * The hash manager the Auth suites hand the module, so a case can pin

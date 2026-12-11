@@ -1,13 +1,13 @@
-import type { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { getGlobalAuthManager, setGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
-import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
-import type { AuthInstallationStatus } from "@voltis/modules/Auth/Types/AuthInstallationStatus";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import type { CreateUserOptions } from "@voltis/modules/Auth/Types/CreateUserOptions";
-import type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
-import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
-import type { ChangeEmailOptions } from "@voltis/modules/Auth/Types/ChangeEmailOptions";
+import type { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { getGlobalAuthManager, setGlobalAuthManager } from "#voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import type { AuthDeclaration } from "#voltis/modules/Auth/Types/AuthDeclaration";
+import type { AuthInstallationStatus } from "#voltis/modules/Auth/Types/AuthInstallationStatus";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import type { CreateUserOptions } from "#voltis/modules/Auth/Types/CreateUserOptions";
+import type { DeleteUserOptions } from "#voltis/modules/Auth/Types/DeleteUserOptions";
+import type { NewUser } from "#voltis/modules/Auth/Types/NewUser";
+import type { ChangeEmailOptions } from "#voltis/modules/Auth/Types/ChangeEmailOptions";
 
 /**
  * Static facade for the user store: any user, anywhere, with no

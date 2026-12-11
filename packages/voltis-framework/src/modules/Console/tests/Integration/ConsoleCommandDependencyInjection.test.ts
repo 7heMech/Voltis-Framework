@@ -4,21 +4,21 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { CommandClassLoader } from "@voltis/modules/Console/Invocation/CommandClassLoader";
-import { ConsoleCommandInvoker } from "@voltis/modules/Console/Invocation/ConsoleCommandInvoker";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { CommandClassLoader } from "#voltis/modules/Console/Invocation/CommandClassLoader";
+import { ConsoleCommandInvoker } from "#voltis/modules/Console/Invocation/ConsoleCommandInvoker";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { CommandManifestCommand } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * End-to-end dependency injection for console commands: a mock userland

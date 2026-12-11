@@ -1,5 +1,5 @@
-import { InvalidUnhandledRejectionPolicyError } from "@voltis/modules/System/Config/InvalidUnhandledRejectionPolicyError";
-import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import { InvalidUnhandledRejectionPolicyError } from "#voltis/modules/System/Config/InvalidUnhandledRejectionPolicyError";
+import { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
 
 /**
  * Resolves the optional `app.unhandledRejections` setting of

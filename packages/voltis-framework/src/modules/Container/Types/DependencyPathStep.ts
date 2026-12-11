@@ -1,4 +1,4 @@
-import type { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import type { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 /**
  * One step on a dependency path the captive-dependency checks report:

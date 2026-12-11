@@ -3,29 +3,29 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
-import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
-import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
-import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
-import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
+import { LoggerConfigurator } from "#voltis/modules/Logging/Config/LoggerConfigurator";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
+import { EnvProcessor } from "#voltis/modules/Logging/Processors/EnvProcessor";
+import { MemoryProcessor } from "#voltis/modules/Logging/Processors/MemoryProcessor";
+import { TimestampProcessor } from "#voltis/modules/Logging/Processors/TimestampProcessor";
+import { IntrospectionProcessor } from "#voltis/modules/Logging/Processors/IntrospectionProcessor";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { UserIdProcessor } from "#voltis/modules/Logging/Processors/UserIdProcessor";
 import {
     resetGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 import type { IanaTimeZone } from "voltis/datetime";
 
 function buildLogger(): Logger

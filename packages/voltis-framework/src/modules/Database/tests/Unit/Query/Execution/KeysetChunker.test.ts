@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { archive, notes, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import { ChunkBoundary } from "#voltis/modules/Database/Types/ChunkBoundary";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, driverResult } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { archive, notes, posts, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * `chunk()` walks a table in batches by a KEY rather than by offset,

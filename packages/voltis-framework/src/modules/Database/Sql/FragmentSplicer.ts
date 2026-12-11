@@ -1,13 +1,13 @@
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * The ONE walk from a fragment tree to SQL text, shared by the tagged

@@ -1,4 +1,4 @@
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /** Any error class, abstract ones included, matched by `instanceof`. */
 type ErrorClass<ErrorType extends Error> = abstract new (...constructorArguments: never[]) => ErrorType;

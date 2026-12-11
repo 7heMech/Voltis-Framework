@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DB } from "@voltis/modules/Database/DB";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { db } from "@voltis/modules/Database/Helpers/db";
+import { DB } from "#voltis/modules/Database/DB";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { db } from "#voltis/modules/Database/Helpers/db";
 import {
     resetGlobalDatabaseManager,
     setGlobalDatabaseManager,
-} from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+} from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
 
 function boundManager(): DatabaseManager
 {

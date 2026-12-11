@@ -1,7 +1,7 @@
-import { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
-import type { DependencyPathStep } from "@voltis/modules/Container/Types/DependencyPathStep";
-import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { CaptiveResolutionError } from "#voltis/modules/Container/Errors/CaptiveResolutionError";
+import type { DependencyPathStep } from "#voltis/modules/Container/Types/DependencyPathStep";
+import type { InFlightResolution } from "#voltis/modules/Container/Types/InFlightResolution";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 /**
  * What every position in one top-level resolution shares: the positions

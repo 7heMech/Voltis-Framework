@@ -1,5 +1,5 @@
-import type { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import type { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+import type { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import type { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
 
 /**
  * A foreign key's actions and deferrability as recorded — `null` where

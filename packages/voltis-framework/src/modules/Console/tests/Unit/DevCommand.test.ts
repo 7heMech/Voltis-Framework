@@ -3,19 +3,19 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { DevCommand } from "@voltis/modules/Console/Commands/DevCommand";
-import { DevelopmentSupervisor } from "@voltis/modules/Console/Development/DevelopmentSupervisor";
-import type { DevelopmentSupervisorOptions } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorOptions";
-import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import type { CommandRunOutcome } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { ViteProject } from "@voltis/modules/View/Vite/ViteProject";
+import { Command } from "#voltis/modules/Console/Command";
+import { DevCommand } from "#voltis/modules/Console/Commands/DevCommand";
+import { DevelopmentSupervisor } from "#voltis/modules/Console/Development/DevelopmentSupervisor";
+import type { DevelopmentSupervisorOptions } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorOptions";
+import { NotAVoltisAppRootError } from "#voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import type { CommandRunOutcome } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { ViteProject } from "#voltis/modules/View/Vite/ViteProject";
 
 /**
  * `voltis dev` checks what it can before it starts anything: a

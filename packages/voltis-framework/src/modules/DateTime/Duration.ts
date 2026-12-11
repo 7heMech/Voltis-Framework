@@ -1,9 +1,9 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
-import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
-import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
-import type { DurationFields, DurationFieldsSnapshot } from "@voltis/modules/DateTime/Types/DurationFields";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { InvalidDurationError } from "#voltis/modules/DateTime/Errors/InvalidDurationError";
+import { UnsupportedDurationUnitError } from "#voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
+import { IsoParser } from "#voltis/modules/DateTime/Internal/IsoParser";
+import type { DurationFields, DurationFieldsSnapshot } from "#voltis/modules/DateTime/Types/DurationFields";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * A unit accepted by `Duration.total(...)` for lossy single-unit

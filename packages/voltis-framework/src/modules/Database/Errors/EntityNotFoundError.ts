@@ -1,5 +1,5 @@
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import type { EntityNotFoundOperation } from "@voltis/modules/Database/Types/EntityNotFoundOperation";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import type { EntityNotFoundOperation } from "#voltis/modules/Database/Types/EntityNotFoundOperation";
 
 /**
  * The one `code` an `EntityNotFoundError` carries — this class's member

@@ -1,5 +1,5 @@
-import type { Router } from "@voltis/modules/Http/main";
-import { ValidateSignatureMiddleware } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
+import { ValidateSignatureMiddleware } from "#voltis/modules/Http/main";
 
 // Named routes for the URL-generation feature suite. Mirrors the userland
 // route-registration pattern (a register*Routes function called from the

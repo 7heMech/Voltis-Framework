@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PathMutator } from "@voltis/modules/Validation/Normalisation/PathMutator";
+import { PathMutator } from "#voltis/modules/Validation/Normalisation/PathMutator";
 
 describe("PathMutator", () =>
 {

@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Compile-time pins over the `DatabaseValue` domain. The

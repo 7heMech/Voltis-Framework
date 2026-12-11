@@ -1,30 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
-import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
-import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ExpressionNode, FrameBoundNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { FrameMode } from "#voltis/modules/Database/Query/Ast/FrameMode";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { WindowFunctionName } from "#voltis/modules/Database/Query/Ast/WindowFunctionName";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { caseWhen } from "#voltis/modules/Database/Query/Helpers/caseWhen";
+import { cast } from "#voltis/modules/Database/Query/Helpers/cast";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { notExists } from "#voltis/modules/Database/Query/Helpers/notExists";
+import { rowNumber } from "#voltis/modules/Database/Query/Helpers/rowNumber";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { tsQuery } from "#voltis/modules/Database/Query/Helpers/tsQuery";
+import { teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ExpressionNode, FrameBoundNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * One emitter at a time, through `compileExpression`. The interesting

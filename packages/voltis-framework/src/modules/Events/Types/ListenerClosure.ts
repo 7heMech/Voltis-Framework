@@ -1,4 +1,4 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * A listener written inline, in a module's `events()` hook. It receives

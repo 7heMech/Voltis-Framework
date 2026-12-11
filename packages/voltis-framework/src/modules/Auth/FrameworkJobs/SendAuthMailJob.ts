@@ -1,8 +1,8 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
-import type { AuthMailSender } from "@voltis/modules/Auth/Internal/AuthMailSender";
-import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Job } from "#voltis/modules/Application/Job";
+import { AuthMailSendOutcome } from "#voltis/modules/Auth/Enums/AuthMailSendOutcome";
+import type { AuthMailSender } from "#voltis/modules/Auth/Internal/AuthMailSender";
+import type { SendAuthMailRequest } from "#voltis/modules/Auth/Types/SendAuthMailRequest";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * One of the framework's own jobs: it sends a queued auth email. It is

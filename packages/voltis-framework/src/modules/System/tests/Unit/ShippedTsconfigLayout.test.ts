@@ -4,8 +4,8 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
 
 import ts from "typescript";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { TypeScriptLanguageServerClient } from "@voltis/modules/Testing/Internal/TypeScript/TypeScriptLanguageServerClient";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { TypeScriptLanguageServerClient } from "#voltis/modules/Testing/Internal/TypeScript/TypeScriptLanguageServerClient";
 
 /**
  * An application has two type-checks: the server's, which leaves the

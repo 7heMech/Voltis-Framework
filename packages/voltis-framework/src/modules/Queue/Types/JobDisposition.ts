@@ -1,4 +1,4 @@
-import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
+import type { WorkerLossReason } from "#voltis/modules/Job/Types/WorkerLossReason";
 
 /**
  * What a worker does with the row it just reserved:

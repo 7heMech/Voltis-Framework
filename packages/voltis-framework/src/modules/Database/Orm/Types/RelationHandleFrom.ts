@@ -1,4 +1,4 @@
-import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
+import type { AnyLoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
 
 /**
  * Any relation handle whose relations start from the table aliased

@@ -1,4 +1,4 @@
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
 
 /** What a `ScriptedViewRenderContext` answers with. */
 export type ScriptedRenderContextOptions = {

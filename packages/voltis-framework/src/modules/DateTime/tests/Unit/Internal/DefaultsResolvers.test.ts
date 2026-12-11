@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ConfigKeyMissingError } from "voltis/config";
-import { DefaultZoneMissingError } from "@voltis/modules/DateTime/Errors/DefaultZoneMissingError";
-import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { DefaultZoneMissingError } from "#voltis/modules/DateTime/Errors/DefaultZoneMissingError";
+import { resolveDefaultZone } from "#voltis/modules/DateTime/Internal/DefaultZoneResolver";
 import {
     resolveIsoPrecision,
     resolveWeekStart,
-} from "@voltis/modules/DateTime/Internal/DefaultsResolver";
+} from "#voltis/modules/DateTime/Internal/DefaultsResolver";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 /**
  * Two small internal accessors that mediate between the userland

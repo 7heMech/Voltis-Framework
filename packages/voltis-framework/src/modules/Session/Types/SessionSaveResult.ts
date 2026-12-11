@@ -1,6 +1,6 @@
-import type { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionCookieChange, SessionStoredState } from "@voltis/modules/Session/Types/SessionFinalisation";
-import type { SessionSaveOutcome } from "@voltis/modules/Session/Types/SessionSaveOutcome";
+import type { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionCookieChange, SessionStoredState } from "#voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionSaveOutcome } from "#voltis/modules/Session/Types/SessionSaveOutcome";
 
 /**
  * What a request's one save came to: the cookie the response must

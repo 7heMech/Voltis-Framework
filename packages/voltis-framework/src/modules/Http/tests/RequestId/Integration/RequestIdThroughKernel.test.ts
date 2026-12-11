@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import {
     enableRequestIdsOnTestLogger,
     flushTestLogger,
     installCapturingLogger,
     type CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFolderBuilder } from "#voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
 
 /**
  * A request's id, followed through the HTTP kernel: where it is shown to

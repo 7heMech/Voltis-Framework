@@ -1,4 +1,4 @@
-import type { AggregateRepositoryContract } from "@voltis/modules/Application/main";
+import type { AggregateRepositoryContract } from "#voltis/modules/Application/main";
 
 import type { Note } from "../../Domain/Entities/Note";
 

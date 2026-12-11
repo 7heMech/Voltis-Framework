@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { TemporalPlainDataExtension } from "@voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { TemporalPlainDataExtension } from "#voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
 
 /**
  * The extension DateTime gives `PlainDataCodec`, held to the extension

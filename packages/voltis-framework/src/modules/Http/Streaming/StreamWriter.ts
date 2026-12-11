@@ -1,5 +1,5 @@
-import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
+import type { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import { StreamClosedError } from "#voltis/modules/Http/Streaming/Errors/StreamClosedError";
 
 /**
  * The chunk writer handed to a `response.stream()` callback. Framework-

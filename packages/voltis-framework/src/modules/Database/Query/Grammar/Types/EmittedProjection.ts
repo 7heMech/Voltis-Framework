@@ -1,9 +1,9 @@
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/ProjectionShape";
-import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/Types/ProjectionSource";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ProjectionShape } from "#voltis/modules/Database/Query/Execution/Types/ProjectionShape";
+import type { ProjectionSource } from "#voltis/modules/Database/Query/Execution/Types/ProjectionSource";
 
 /**
  * One emitted select-list item: the node it was emitted from (a set

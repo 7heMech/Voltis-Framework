@@ -1,5 +1,5 @@
-import type { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import type { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+import type { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import type { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
 
 /**
  * The second argument of `.references(() => other.column, options)`:

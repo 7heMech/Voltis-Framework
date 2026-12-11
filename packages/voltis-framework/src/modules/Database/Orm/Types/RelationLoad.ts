@@ -1,4 +1,4 @@
-import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
+import type { RelationCardinality } from "#voltis/modules/Database/Orm/Types/RelationCardinality";
 
 /**
  * What loading one relation puts on a row, as a type: the related row,

@@ -1,7 +1,7 @@
-import { ValuesSource } from "@voltis/modules/Database/Schema/ValuesSource";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { RowOf } from "@voltis/modules/Database/Schema/Types/RowOf";
-import type { ValuesTable } from "@voltis/modules/Database/Schema/Types/ValuesTable";
+import { ValuesSource } from "#voltis/modules/Database/Schema/ValuesSource";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { RowOf } from "#voltis/modules/Database/Schema/Types/RowOf";
+import type { ValuesTable } from "#voltis/modules/Database/Schema/Types/ValuesTable";
 
 /**
  * A typed `VALUES` list as a row source — `valuesSource('incoming',

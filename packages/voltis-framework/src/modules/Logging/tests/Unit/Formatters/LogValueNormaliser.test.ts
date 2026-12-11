@@ -2,9 +2,9 @@ import { LocalDate } from "voltis/datetime";
 
 import { describe, expect, test } from "bun:test";
 
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { NormalisedLogRecord, SerialisedException } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { NormalisedLogRecord, SerialisedException } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
 
 /**
  * How every kind of value is written to a log. Both formatters write what

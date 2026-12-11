@@ -1,6 +1,6 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 
 /**
  * Implements the `voltis compile` subcommand.

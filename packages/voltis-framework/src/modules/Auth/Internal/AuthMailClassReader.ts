@@ -1,8 +1,8 @@
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
-import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthMailClassError } from "#voltis/modules/Auth/Errors/AuthMailClassError";
+import { AuthCallInput } from "#voltis/modules/Auth/Internal/AuthCallInput";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
 
 /**
  * Reads the `mail` object an app gives `Auth.configure()`, as untyped

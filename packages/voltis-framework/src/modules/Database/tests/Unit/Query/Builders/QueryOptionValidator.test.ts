@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
-import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryOptionValidator } from "#voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
+import { TimerDelayCeiling } from "#voltis/modules/Database/Internal/TimerDelayCeiling";
 
 /**
  * Every per-call numeric option is validated to its HONEST domain,

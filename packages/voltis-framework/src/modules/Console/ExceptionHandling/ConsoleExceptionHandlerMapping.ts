@@ -1,6 +1,6 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ExceptionHandlerIndexEntry } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ExceptionHandlerIndexEntry } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
 
 /**
  * Constructor reference for a userland `ConsoleExceptionHandler`

@@ -1,4 +1,4 @@
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
+import type { SessionRevocationScope } from "#voltis/modules/Session/Types/SessionRevocationScope";
 
 /**
  * What another framework module registers with the session module's

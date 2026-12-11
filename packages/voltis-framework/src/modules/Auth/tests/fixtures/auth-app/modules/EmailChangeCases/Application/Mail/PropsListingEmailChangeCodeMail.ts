@@ -1,5 +1,5 @@
-import { EmailChangeCodeMail } from "@voltis/modules/Auth/Mail/EmailChangeCodeMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailChangeCodeMail } from "#voltis/modules/Auth/Mail/EmailChangeCodeMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for the code of a change of address that writes, beside

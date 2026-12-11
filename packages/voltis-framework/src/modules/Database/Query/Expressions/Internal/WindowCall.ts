@@ -1,10 +1,10 @@
-import { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
+import { WindowExpression } from "#voltis/modules/Database/Query/Expressions/WindowExpression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { WindowFunctionName } from "#voltis/modules/Database/Query/Ast/WindowFunctionName";
 
 /** The window-function node behind every window helper — `over` is `null` until `.over(...)` supplies it. */
 export class WindowCall

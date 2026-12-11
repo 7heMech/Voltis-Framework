@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { Job } from "@voltis/modules/Application/Job";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { RecordingFrameworkJobQueue } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
+import { Job } from "#voltis/modules/Application/Job";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { RecordingFrameworkJobQueue } from "#voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
 
 /**
  * The framework job queue the Mail and Auth suites hand their module:

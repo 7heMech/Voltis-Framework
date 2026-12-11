@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 
 /**
  * The message says what the code did that came too late: a read of a

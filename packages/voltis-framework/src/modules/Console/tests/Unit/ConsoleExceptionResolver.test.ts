@@ -1,32 +1,32 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import { ConsoleExceptionResolver } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionResolver";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { Application } from "@voltis/modules/System/Application";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { DuplicateEnvKeyError } from "#voltis/modules/Console/Errors/DuplicateEnvKeyError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ConsoleExceptionHandlerMapping } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { ConsoleExceptionResolver } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionResolver";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { DuplicateExceptionMappingError } from "#voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { ExceptionConstructor } from "#voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { Application } from "#voltis/modules/System/Application";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 ensureTestLoggerBootstrapped();
 

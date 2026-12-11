@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ForeignKeyTargetThunk } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
+import { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ForeignKeyTargetThunk } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { ReferentialActionFacts } from "#voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
  * `ForeignKeyDefinition` is the completed composite key: four fields

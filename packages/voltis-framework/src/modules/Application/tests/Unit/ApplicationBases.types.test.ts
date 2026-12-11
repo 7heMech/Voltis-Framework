@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent, Handler, Job, Listener, Service, Subscriber } from "@voltis/modules/Application/main";
-import { Command } from "@voltis/modules/Console/Command";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { AggregateRepositoryContract, TransactionalOptions } from "@voltis/modules/Application/main";
-import type { AggregateRepositoryContract as DeclaredContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
-import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { ApplicationEvent, Handler, Job, Listener, Service, Subscriber } from "#voltis/modules/Application/main";
+import { Command } from "#voltis/modules/Console/Command";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { AggregateRepositoryContract, TransactionalOptions } from "#voltis/modules/Application/main";
+import type { AggregateRepositoryContract as DeclaredContract } from "#voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+import type { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
 
 /**
  * How the unit-of-work methods, `dispatch()` and `queue()` are typed on

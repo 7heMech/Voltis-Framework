@@ -1,16 +1,16 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
-import { QueueTableInstaller } from "@voltis/modules/Queue/Drivers/Database/QueueTableInstaller";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
-import type { QueueTableKey, ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
-import type { QueueTableNames } from "@voltis/modules/Queue/Config/QueueConfig";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { LiveManagerOptions } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseQueueDriver } from "#voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
+import { QueueTableInstaller } from "#voltis/modules/Queue/Drivers/Database/QueueTableInstaller";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { QueueTableKey, ResolvedQueueTableNames } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { DatabaseJobHistory } from "#voltis/modules/Queue/History/DatabaseJobHistory";
+import type { QueueTableNames } from "#voltis/modules/Queue/Config/QueueConfig";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { LiveManagerOptions } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /** Which of the queue's four tables a read names. */
 export type LiveQueueTable = QueueTableKey;

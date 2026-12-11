@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { TaskList, TaskListRenderMode, type TaskListFallbackWriters } from "@voltis/modules/Console/Io/TaskList";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { TaskList, TaskListRenderMode, type TaskListFallbackWriters } from "#voltis/modules/Console/Io/TaskList";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * Multi-step orchestration behind `io.tasks()`.

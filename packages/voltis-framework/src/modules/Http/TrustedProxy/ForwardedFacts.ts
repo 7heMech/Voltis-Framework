@@ -1,4 +1,4 @@
-import type { ForwardedHop } from "@voltis/modules/Http/TrustedProxy/ForwardedHop";
+import type { ForwardedHop } from "#voltis/modules/Http/TrustedProxy/ForwardedHop";
 
 /**
  * The uniform, source-agnostic shape of the forwarded values the resolver

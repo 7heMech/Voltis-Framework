@@ -1,7 +1,7 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
-import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { Command } from "#voltis/modules/Console/Command";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
+import { EntryResolver } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
 
 /**
  * Shared base for the commands that manage a detached process from the

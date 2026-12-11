@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
-import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { RowDecoder } from "#voltis/modules/Database/Query/Execution/RowDecoder";
+import { UnrepresentableNumericValueError } from "#voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The per-cell conversions a query DECLARED. The rule that decides

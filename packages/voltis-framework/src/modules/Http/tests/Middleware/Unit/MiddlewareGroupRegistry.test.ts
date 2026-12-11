@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { defineMiddlewareGroups } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 class ThemeMiddleware extends Middleware
 {

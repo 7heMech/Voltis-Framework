@@ -1,7 +1,7 @@
-import type { FieldSizeViolation } from "@voltis/modules/Validation/FieldValidator";
-import { getGlobalMaxStringLength } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { countStringLength } from "@voltis/modules/Validation/Internal/stringLength";
-import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
+import type { FieldSizeViolation } from "#voltis/modules/Validation/FieldValidator";
+import { getGlobalMaxStringLength } from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { countStringLength } from "#voltis/modules/Validation/Internal/stringLength";
+import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
 
 /**
  * The limits one string field declares, which decide the ceiling it is

@@ -1,7 +1,7 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
-import { GlobalOptionDefinitions } from "@voltis/modules/Console/Signature/GlobalOptionDefinitions";
-import type { CommandHelpText } from "@voltis/modules/Console/Signature/SignatureUsageComposer";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
+import { GlobalOptionDefinitions } from "#voltis/modules/Console/Signature/GlobalOptionDefinitions";
+import type { CommandHelpText } from "#voltis/modules/Console/Signature/SignatureUsageComposer";
 
 export type CommandHelpRenderOptions = {
     readonly commandName: string;

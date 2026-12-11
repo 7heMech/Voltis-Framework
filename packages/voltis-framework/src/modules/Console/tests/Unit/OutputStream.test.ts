@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { OutputStream } from "@voltis/modules/Console/Io/OutputStream";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { OutputStream } from "#voltis/modules/Console/Io/OutputStream";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
 
 /**
  * OutputStream is the single write funnel: it owns the two streams and

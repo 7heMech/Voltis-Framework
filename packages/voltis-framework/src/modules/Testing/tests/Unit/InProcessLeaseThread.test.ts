@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import type { LeaseThreadStart } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessLeaseThreads } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
-import { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
+import { LeaseKeeper } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseThreadStart } from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessLeaseThreads } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
+import { ScriptedLeaseRenewer } from "#voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
 
 /**
  * The in-process lease thread the worker suites start in place of a real

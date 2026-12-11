@@ -1,4 +1,4 @@
-import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
+import type { StandaloneConnectionTarget } from "#voltis/modules/Database/Types/StandaloneConnectionTarget";
 
 /**
  * How the database driver's lease thread renews a lease: one compiled

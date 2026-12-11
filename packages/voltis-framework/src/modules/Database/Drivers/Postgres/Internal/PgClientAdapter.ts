@@ -1,24 +1,24 @@
 import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
 import Cursor from "pg-cursor";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
-import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { PgCursorAdapter } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
+import { PgTypeParsers } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
 import type { ConnectionOptions } from "node:tls";
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { PgErrorTranslator } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /**
  * The one member of the native cursor this adapter wraps, which the

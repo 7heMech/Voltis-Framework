@@ -1,6 +1,6 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailHeader } from "@voltis/modules/Mail/Types/MailHeader";
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailHeader } from "#voltis/modules/Mail/Types/MailHeader";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
 
 /**
  * One email, ready for a driver: every field checked, both bodies

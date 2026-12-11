@@ -1,6 +1,6 @@
-import type { BooleanExpression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
+import type { BooleanExpression, OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { SingleColumnQuery } from "#voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 
 /**
  * The operators common to every column reference and expression. `eq`

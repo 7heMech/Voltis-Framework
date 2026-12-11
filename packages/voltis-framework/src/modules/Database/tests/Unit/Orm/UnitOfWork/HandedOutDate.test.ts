@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { types } from "node:util";
 
-import { HandedOutDate } from "@voltis/modules/Database/Orm/UnitOfWork/HandedOutDate";
-import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/OwnedObjectLookup";
-import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
+import { HandedOutDate } from "#voltis/modules/Database/Orm/UnitOfWork/HandedOutDate";
+import { OwnedValueCopier } from "#voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { OwnedObjectLookup } from "#voltis/modules/Database/Orm/Types/OwnedObjectLookup";
+import type { RequestOwnership } from "#voltis/modules/Database/Orm/Types/RequestOwnership";
 
 /**
  * The date an object a request owns hands out for a `Date` it holds: a

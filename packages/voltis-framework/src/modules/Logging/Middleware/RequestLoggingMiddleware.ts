@@ -1,13 +1,13 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
-import type { ResponseFinalisedListener } from "@voltis/modules/Http/Types/ResponseFinalisedListener";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { RequestAbortClassifier } from "#voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
+import type { ResponseFinalisedListener } from "#voltis/modules/Http/Types/ResponseFinalisedListener";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { RequestLogExclusions } from "#voltis/modules/Logging/Middleware/RequestLogExclusions";
 
 /**
  * Logs every HTTP request as a single record on the `HTTP` channel.

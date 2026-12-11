@@ -1,5 +1,5 @@
-import { Command, defineSignature } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
 
 // The one-shot database command the channel tests dispatch — spawned
 // as `bun main.ts db:probe` for the natural-exit close story, and

@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthConfigValidator } from "@voltis/modules/Auth/Internal/AuthConfigValidator";
-import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthConfigValidator } from "#voltis/modules/Auth/Internal/AuthConfigValidator";
+import { LocalPathRule } from "#voltis/modules/Auth/Internal/LocalPathRule";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The check `config/auth.ts` passes at boot. A mistake there must stop

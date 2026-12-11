@@ -1,5 +1,5 @@
-import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
-import type { RelationLoad } from "@voltis/modules/Database/Orm/Types/RelationLoad";
+import type { AnyLoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
+import type { RelationLoad } from "#voltis/modules/Database/Orm/Types/RelationLoad";
 
 /**
  * The loads one handle asks for, read off its path: each step's relation

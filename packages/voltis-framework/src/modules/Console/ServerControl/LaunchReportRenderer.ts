@@ -1,8 +1,8 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { LaunchReport } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import { LaunchFailureRenderer } from "@voltis/modules/Console/ServerControl/LaunchFailureRenderer";
-import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { LaunchReport } from "#voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import { LaunchFailureRenderer } from "#voltis/modules/Console/ServerControl/LaunchFailureRenderer";
+import type { ServerProbeResult } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 export type LaunchRenderContext = {
     /** Whether `--dist` selected the entry — shapes the missing-entry guidance. */

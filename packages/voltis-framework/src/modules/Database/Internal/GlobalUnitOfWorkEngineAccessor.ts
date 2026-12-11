@@ -1,6 +1,6 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import type { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 /**
  * Global slot for the unit-of-work engine — see

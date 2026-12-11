@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { SchemaSourceDiscoverer } from "@voltis/modules/Console/SchemaValidation/SchemaSourceDiscoverer";
-import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaSourceDiscovery } from "@voltis/modules/Console/SchemaValidation/Types/SchemaSourceDiscovery";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { SchemaSourceDiscoverer } from "#voltis/modules/Console/SchemaValidation/SchemaSourceDiscoverer";
+import type { DiscoveredSchemaSourceFile } from "#voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaSourceDiscovery } from "#voltis/modules/Console/SchemaValidation/Types/SchemaSourceDiscovery";
 
 /**
  * The scan `schema:validate` starts from: which directories count as
@@ -57,7 +57,7 @@ async function writeFixtureFile(absolutePath: string, contents: string): Promise
 
 /**
  * A real declaration importing the framework by absolute path, so a
- * temp root — which has no tsconfig to map `@voltis/*` — still holds
+ * temp root — which has no tsconfig to map `#voltis/*` — still holds
  * what a userland schema file holds. The discoverer never imports it;
  * the shape is kept honest for the reader.
  */

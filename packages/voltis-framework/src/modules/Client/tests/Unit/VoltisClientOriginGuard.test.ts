@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedFetch";
+import { CrossOriginRequestError } from "#voltis/modules/Client/Errors/CrossOriginRequestError";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { ScriptedFetch } from "#voltis/modules/Testing/Internal/Client/ScriptedFetch";
 
 /**
  * The client sends the session's cookie and the CSRF token, so it calls

@@ -1,6 +1,6 @@
 import ts from "typescript";
-import type { ImportSpecifierResolver } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
-import type { ParsedSourceFile } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
+import type { ImportSpecifierResolver } from "#voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
+import type { ParsedSourceFile } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
 
 export type ImportedSymbolOrigin = {
     readonly targetFileRelativePath: string;

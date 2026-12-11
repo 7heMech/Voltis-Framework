@@ -1,22 +1,22 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
-import type { ClientPage } from "@voltis/modules/Client/Types/ClientPage";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import type { Application } from "@voltis/modules/System/Application";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { SessionLiveAnswer, SessionLiveRequest } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { RequestFailedError } from "#voltis/modules/Client/Errors/RequestFailedError";
+import type { ClientPage } from "#voltis/modules/Client/Types/ClientPage";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import type { Application } from "#voltis/modules/System/Application";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { SessionLiveAnswer, SessionLiveRequest } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 // Views and a stored session, end to end: a booted app served on a
 // socket, its sessions in Postgres, its pages asked for as a browser asks

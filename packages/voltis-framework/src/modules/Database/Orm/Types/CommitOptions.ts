@@ -1,4 +1,4 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /** Options for `commit(options)`. */
 export type CommitOptions = {

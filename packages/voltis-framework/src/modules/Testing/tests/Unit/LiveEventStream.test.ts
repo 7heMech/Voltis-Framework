@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveEventStream } from "@voltis/modules/Testing/Internal/Http/LiveEventStream";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveEventStream } from "#voltis/modules/Testing/Internal/Http/LiveEventStream";
 
 /**
  * The live suites about streams ended with their session read each

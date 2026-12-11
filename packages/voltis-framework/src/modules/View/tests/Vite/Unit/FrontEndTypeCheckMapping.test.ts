@@ -4,9 +4,9 @@ import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from
 
 import ts from "typescript";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
-import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import { BrowserImportGuard } from "#voltis/modules/View/Vite/BrowserImportGuard";
 
 /**
  * An import written `import type` never reaches Vite, so the browser

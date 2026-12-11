@@ -1,11 +1,11 @@
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import type { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { getGlobalHashManager, setGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
-import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Argon2idHashInfo, HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import type { Result } from "@voltis/modules/Utilities/Result/Result";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import type { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { getGlobalHashManager, setGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
+import type { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Argon2idHashInfo, HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import type { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Static facade for password hashing. Mirrors the `Clock` pattern —

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { TagContent } from "@voltis/modules/View/Enums/TagContent";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { OpenElementTracker } from "@voltis/modules/View/Rendering/OpenElementTracker";
-import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
+import { TemplateCompilation } from "#voltis/modules/Testing/Internal/View/TemplateCompilation";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { TagContent } from "#voltis/modules/View/Enums/TagContent";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { OpenElementTracker } from "#voltis/modules/View/Rendering/OpenElementTracker";
+import type { TagAttributeRecord } from "#voltis/modules/View/Types/TagAttributeRecord";
 
 /**
  * The tracker is the part of the template compiler that knows the HTML

@@ -1,4 +1,4 @@
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 
 // The error-path command for the console feature tests: handle() throws a
 // plain Error, so the framework's DefaultConsoleExceptionHandler floor must

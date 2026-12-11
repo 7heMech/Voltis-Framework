@@ -1,5 +1,5 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
 
 /**
  * What one `queue()` call can say about its mail. Each takes precedence

@@ -1,5 +1,5 @@
-import { Command, CommandValidation, defineSignature, Input } from "@voltis/modules/Console/main";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { Command, CommandValidation, defineSignature, Input } from "#voltis/modules/Console/main";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 // Declared before the command so the command's static initialiser can
 // reference it by identity.

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SeededRandom } from "#voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
 
 /**
  * The random source the model checks draw from: one seed gives one

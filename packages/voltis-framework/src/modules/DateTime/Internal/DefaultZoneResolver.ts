@@ -1,6 +1,6 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { DefaultZoneMissingError } from "@voltis/modules/DateTime/Errors/DefaultZoneMissingError";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { DefaultZoneMissingError } from "#voltis/modules/DateTime/Errors/DefaultZoneMissingError";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
 
 /**
  * Resolves the default IANA time zone for any DateTime API call that

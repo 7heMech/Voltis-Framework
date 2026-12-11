@@ -1,5 +1,5 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 /**
  * The parts of a failed detached start that `server:start` and

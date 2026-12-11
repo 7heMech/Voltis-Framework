@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
-import { SchemaSourceLoader } from "@voltis/modules/Console/SchemaValidation/SchemaSourceLoader";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
-import type { RegisteredEnum } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
-import type { RegisteredTable } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaSourceLoadReport } from "@voltis/modules/Console/SchemaValidation/Types/SchemaSourceLoadReport";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import { SchemaSourceLoader } from "#voltis/modules/Console/SchemaValidation/SchemaSourceLoader";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { DiscoveredSchemaSourceFile } from "#voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
+import type { RegisteredEnum } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredEnum";
+import type { RegisteredTable } from "#voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaSourceLoadReport } from "#voltis/modules/Console/SchemaValidation/Types/SchemaSourceLoadReport";
 
 /**
  * The import step of `schema:validate`: each discovered file is
@@ -97,7 +97,7 @@ async function load(files: readonly DiscoveredSchemaSourceFile[]): Promise<Schem
 
 /**
  * A declaration importing the framework by absolute path: a temp root
- * has no tsconfig to map `@voltis/*`, and the import must resolve to
+ * has no tsconfig to map `#voltis/*`, and the import must resolve to
  * the SAME copy of the framework this suite runs against, or every
  * export would be reported as a foreign copy.
  */

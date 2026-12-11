@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import * as sessionBarrel from "@voltis/modules/Session/main";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import { SessionStartedEvent } from "#voltis/modules/Session/Events/SessionStartedEvent";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import * as sessionBarrel from "#voltis/modules/Session/main";
 import type {
     FormerSessionKey,
     RequestSession,
@@ -19,7 +19,7 @@ import type {
     SessionSummary,
     SessionUserId,
     SessionValue,
-} from "@voltis/modules/Session/main";
+} from "#voltis/modules/Session/main";
 
 /**
  * `voltis/session`, the Session module's public surface: the schema

@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
+import { EmptyResultError } from "#voltis/modules/Database/Errors/EmptyResultError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
 
 // The runner narrates its lifecycle on the Database channel — a bound
 // logger is a precondition for every case here (idempotent).

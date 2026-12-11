@@ -1,5 +1,5 @@
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { MailProtocol } from "@voltis/modules/Mail/MailProtocol";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { MailProtocol } from "#voltis/modules/Mail/MailProtocol";
 
 /**
  * How the Auth module tells which of its bases an app's mail class

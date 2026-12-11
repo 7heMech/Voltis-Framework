@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
-import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { RouteCompiler } from "#voltis/modules/Http/Routing/RouteCompiler";
+import { createRouteDefinition } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 describe("RouteCompiler", () => {
     describe("compile", () => {

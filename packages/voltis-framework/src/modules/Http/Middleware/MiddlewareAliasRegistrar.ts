@@ -1,7 +1,7 @@
-import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { MiddlewareAliasRegistry } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import type { MiddlewareAliasKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 // Short-lived per-module wrapper around MiddlewareAliasRegistry.
 // Created fresh for each module in ModuleRegistrar.registerMiddlewareGroups()

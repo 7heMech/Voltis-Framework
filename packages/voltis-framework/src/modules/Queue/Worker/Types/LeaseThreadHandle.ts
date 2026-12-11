@@ -2,7 +2,7 @@ import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
 
 /**
  * What a worker's main thread needs of its lease thread, which a `Worker`

@@ -1,4 +1,4 @@
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Processor — middleware for log records.

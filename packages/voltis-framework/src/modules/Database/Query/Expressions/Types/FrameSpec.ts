@@ -1,5 +1,5 @@
-import type { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import type { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
+import type { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import type { FrameMode } from "#voltis/modules/Database/Query/Ast/FrameMode";
 
 /** One frame bound; `offset` only for `Preceding` / `Following`. */
 export type FrameBoundSpec = {

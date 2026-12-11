@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
-import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { Events } from "@voltis/modules/Events/Events";
-import { AuthEventRecording } from "@voltis/modules/Testing/Internal/Auth/AuthEventRecording";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import { SignInFailedEvent } from "#voltis/modules/Auth/Events/SignInFailedEvent";
+import { UserCreatedEvent } from "#voltis/modules/Auth/Events/UserCreatedEvent";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { Events } from "#voltis/modules/Events/Events";
+import { AuthEventRecording } from "#voltis/modules/Testing/Internal/Auth/AuthEventRecording";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Records the auth events an application's listeners would hear, through

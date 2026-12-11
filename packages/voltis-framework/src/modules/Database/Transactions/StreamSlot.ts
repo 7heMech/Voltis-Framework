@@ -1,6 +1,6 @@
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { StatementDescription } from "#voltis/modules/Database/Query/Execution/Types/StatementDescription";
 
 /**
  * The one stream a transaction session admits at a time: claimed at

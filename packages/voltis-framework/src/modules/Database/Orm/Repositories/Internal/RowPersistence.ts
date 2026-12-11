@@ -1,15 +1,15 @@
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
-import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
-import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
-import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import { RowWriteShape } from "@voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
-import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import { DuplicateTranslator } from "#voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import { ManagedColumnResolver } from "#voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
+import { PersistenceBindingAssembler } from "#voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
+import type { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { RowWriteShape } from "#voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { AppliedStoredValues } from "#voltis/modules/Database/Orm/Types/AppliedStoredValues";
+import type { ObjectBinding } from "#voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * How the unit of work reads and updates one table's rows, for every

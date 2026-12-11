@@ -1,8 +1,8 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
 
 /**
  * The checks a class passes before it runs as a job, at the push and again

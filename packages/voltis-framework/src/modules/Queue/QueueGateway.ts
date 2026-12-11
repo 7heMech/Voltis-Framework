@@ -1,6 +1,6 @@
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { getGlobalQueueManager, hasGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { getGlobalQueueManager, hasGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
 
 /**
  * The seam a base class's `queue()` goes through. Not a facade: no binding,

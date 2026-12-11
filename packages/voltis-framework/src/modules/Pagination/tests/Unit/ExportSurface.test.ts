@@ -3,18 +3,18 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import * as paginationBarrel from "@voltis/modules/Pagination/main";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import * as paginationBarrel from "#voltis/modules/Pagination/main";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { InvalidCursorException } from "#voltis/modules/Pagination/Exceptions/InvalidCursorException";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import type {
     Cursor,
     KeysetPageLinks,
@@ -35,7 +35,7 @@ import type {
     PaginationConfigShape,
     PaginationParameterNames,
     PaginationSettingsFields,
-} from "@voltis/modules/Pagination/main";
+} from "#voltis/modules/Pagination/main";
 
 describe("voltis/pagination export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {

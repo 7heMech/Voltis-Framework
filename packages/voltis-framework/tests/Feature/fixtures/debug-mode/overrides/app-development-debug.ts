@@ -4,7 +4,7 @@
  * true: a development boot gives no warning about debug mode, since
  * debug mode is meant for development, which is what this scenario checks.
  */
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 export const appConfig = {
     name: env<string>("APP_NAME", "SystemFixtureApp"),

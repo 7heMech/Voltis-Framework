@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
-import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { CsrfOriginCheck } from "#voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { RequestOrigin } from "#voltis/modules/Session/Enums/RequestOrigin";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * `CsrfOriginCheck` judges where a request that would change something

@@ -1,15 +1,15 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { DurationFields } from "#voltis/modules/DateTime/Types/DurationFields";
 import {
     getBoundClock,
     requireDefaultClockFactory,
     requireFrozenClockFactory,
     setBoundClock,
-} from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+} from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
 
 /**
  * The framework's testable "now" source. `Clock` has two faces:

@@ -1,29 +1,29 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
-import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { HttpViewRenderContext } from "@voltis/modules/Http/View/HttpViewRenderContext";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionRequestOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ErrorViewProps } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { HttpViewRenderContext } from "#voltis/modules/Http/View/HttpViewRenderContext";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionRequestOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ScriptedViewRenderContext } from "#voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A view's `route()` and `url()`, built by the URL generator the server

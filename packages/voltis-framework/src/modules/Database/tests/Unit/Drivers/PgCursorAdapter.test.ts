@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
-import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { PgCursorAdapter } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
+import { PgErrorTranslator } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { StatementTimeoutError } from "#voltis/modules/Database/Errors/StatementTimeoutError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 import type {
     NativeCursorHandle,
     NativeCursorReadCallback,
-} from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
+} from "#voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
 
 /**
  * The wrapper around one submitted native cursor, driven over a

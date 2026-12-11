@@ -1,10 +1,10 @@
-import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { HttpDatePatterns } from "@voltis/modules/DateTime/Internal/HttpDatePatterns";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { InvalidHttpDateError } from "#voltis/modules/DateTime/Errors/InvalidHttpDateError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { HttpDatePatterns } from "#voltis/modules/DateTime/Internal/HttpDatePatterns";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Parser for HTTP `Date`-style header values per RFC 7231 §7.1.1.1.

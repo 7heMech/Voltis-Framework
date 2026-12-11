@@ -1,6 +1,6 @@
-import type { JobDisposition } from "@voltis/modules/Queue/Types/JobDisposition";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { JobDisposition } from "#voltis/modules/Queue/Types/JobDisposition";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
 
 /** One job a worker now holds. */
 export type JobReservation = {

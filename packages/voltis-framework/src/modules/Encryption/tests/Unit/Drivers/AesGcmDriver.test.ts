@@ -1,10 +1,10 @@
 import { createCipheriv } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
-import { AesGcmDriver } from "@voltis/modules/Encryption/Drivers/AesGcmDriver";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { AesGcmDriver } from "#voltis/modules/Encryption/Drivers/AesGcmDriver";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Build a fresh AES-GCM driver and a fresh IvGenerator. The

@@ -1,4 +1,4 @@
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
 /**
  * What an install does with one of a module's tables, by what the table's

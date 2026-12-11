@@ -1,8 +1,8 @@
-import type { CompiledRouteBucket } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
-import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
-import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
+import type { CompiledRouteBucket } from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+import type { RouteParamValues } from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import { MalformedRouteParameterException } from "#voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+import { UnsafeRouteParameterException } from "#voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 
 // An encoded path separator — `%2F` (`/`) or `%5C` (`\`), either hex case. These
 // survive URL normalisation (unlike a literal `..`/`/`) and would decode into a

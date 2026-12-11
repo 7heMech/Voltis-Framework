@@ -1,8 +1,8 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import type { TransactionCommitOutcome } from "#voltis/modules/Database/Types/TransactionCommitListener";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
 
 /**
  * Queues the unit of work's after-commit hooks on a transaction — the

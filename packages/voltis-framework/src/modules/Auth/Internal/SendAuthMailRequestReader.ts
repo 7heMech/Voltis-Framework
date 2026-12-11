@@ -1,10 +1,10 @@
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthMailRequestError } from "#voltis/modules/Auth/Errors/AuthMailRequestError";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { SendAuthMailRequest } from "#voltis/modules/Auth/Types/SendAuthMailRequest";
 
 /**
  * Reads what a queued auth email's job was handed. A queue's rows are

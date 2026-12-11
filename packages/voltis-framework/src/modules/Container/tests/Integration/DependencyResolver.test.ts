@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { createTestClassMetadata, createTestParameterMetadata } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "#voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { createTestClassMetadata, createTestParameterMetadata } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class FrameworkStubService
 {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Page } from "@voltis/modules/Pagination/Page";
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import { Page } from "#voltis/modules/Pagination/Page";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The keyset page as a value: what it carries, what it derives, what

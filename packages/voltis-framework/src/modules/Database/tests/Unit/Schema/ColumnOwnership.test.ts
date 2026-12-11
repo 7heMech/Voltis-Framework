@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { valuesSource } from "#voltis/modules/Database/Schema/Helpers/valuesSource";
 
 /**
  * A column names its table only by alias, while the database

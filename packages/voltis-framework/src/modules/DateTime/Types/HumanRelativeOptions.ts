@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
 
 /**
  * Output verbosity for `toHumanRelative(...)`.

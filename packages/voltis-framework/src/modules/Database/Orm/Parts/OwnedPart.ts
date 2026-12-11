@@ -1,12 +1,12 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
-import type { OwnedPartDeclaration } from "@voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
-import type { OnePartOrNull } from "@voltis/modules/Database/Orm/Types/OnePartOrNull";
-import type { PartCardinality } from "@voltis/modules/Database/Orm/Types/PartCardinality";
-import type { PartDeclarations, PartDeclarationsOf } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ColumnOf } from "#voltis/modules/Database/Orm/Types/ColumnOf";
+import type { OwnedPartDeclaration } from "#voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
+import type { OnePartOrNull } from "#voltis/modules/Database/Orm/Types/OnePartOrNull";
+import type { PartCardinality } from "#voltis/modules/Database/Orm/Types/PartCardinality";
+import type { PartDeclarations, PartDeclarationsOf } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Any part declaration `ownsMany()` / `ownsOne()` hand over, whatever

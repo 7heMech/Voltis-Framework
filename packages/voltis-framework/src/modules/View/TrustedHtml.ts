@@ -1,4 +1,4 @@
-import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
+import { TrustedHtmlSource } from "#voltis/modules/View/Enums/TrustedHtmlSource";
 
 /**
  * HTML the renderer writes as it is, without escaping. It is the only

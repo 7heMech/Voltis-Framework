@@ -5,16 +5,16 @@ import { join as joinPath } from "node:path";
 
 import packageDefinition from "../../../../../package.json" with { type: "json" };
 
-import { Application } from "@voltis/modules/System/Application";
-import { BunVersionSupport } from "@voltis/modules/System/Enums/BunVersionSupport";
-import { BunVersionRequirement } from "@voltis/modules/System/Runtime/BunVersionRequirement";
-import { UnsupportedBunVersionError } from "@voltis/modules/System/Runtime/UnsupportedBunVersionError";
+import { Application } from "#voltis/modules/System/Application";
+import { BunVersionSupport } from "#voltis/modules/System/Enums/BunVersionSupport";
+import { BunVersionRequirement } from "#voltis/modules/System/Runtime/BunVersionRequirement";
+import { UnsupportedBunVersionError } from "#voltis/modules/System/Runtime/UnsupportedBunVersionError";
 import {
     installCapturingLogger,
     recordsCapturedOnChannel,
     warningsCapturedBy,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * The range of Bun versions the framework supports, and what an

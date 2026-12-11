@@ -1,4 +1,4 @@
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 
 /**
  * The ONE narrowing site for the conditional-type lenses (`AggregateOf`,

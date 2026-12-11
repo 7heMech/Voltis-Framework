@@ -1,4 +1,4 @@
-import type { UnresolvedMiddlewareKeyLocation } from "@voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
+import type { UnresolvedMiddlewareKeyLocation } from "#voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
 
 /**
  * Thrown when a middleware group or alias key is still an unexpanded string

@@ -1,6 +1,6 @@
-import { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/ProjectionShape";
-import type { ProjectionEntry } from "@voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
-import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/Types/ProjectionSource";
+import { ProjectionShape } from "#voltis/modules/Database/Query/Execution/Types/ProjectionShape";
+import type { ProjectionEntry } from "#voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
+import type { ProjectionSource } from "#voltis/modules/Database/Query/Execution/Types/ProjectionSource";
 
 /**
  * What the grammar emits beside a statement's text: every projected

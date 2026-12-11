@@ -1,9 +1,9 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { MiddlewareResolver } from "#voltis/modules/Http/Middleware/MiddlewareResolver";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 export class MiddlewareRunner
 {

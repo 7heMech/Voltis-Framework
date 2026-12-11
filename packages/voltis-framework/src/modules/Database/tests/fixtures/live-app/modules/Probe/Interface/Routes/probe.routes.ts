@@ -1,6 +1,6 @@
-import { app } from "@voltis/modules/System/main";
-import { db } from "@voltis/modules/Database/main";
-import type { Router } from "@voltis/modules/Http/main";
+import { app } from "#voltis/modules/System/main";
+import { db } from "#voltis/modules/Database/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { DatabaseProbeCommand } from "../Commands/DatabaseProbeCommand";
 import { notes } from "../Schema/notes";
 

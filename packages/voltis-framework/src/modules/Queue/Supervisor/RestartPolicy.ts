@@ -1,6 +1,6 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { WorkerProcessExit } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { WorkerProcessExit } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
 
 /** What the supervisor does about a worker that exited while it is not stopping. */
 export type RestartDecision =

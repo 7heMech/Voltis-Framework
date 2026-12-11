@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DetachedServerLauncher } from "#voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import type { StopReport } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { LaunchReportRenderer } from "#voltis/modules/Console/ServerControl/LaunchReportRenderer";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Implements `voltis server:restart` — stop the running instance (when

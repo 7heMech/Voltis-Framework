@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Infrastructure/Persistence/WikiPageRepository.ts`.
-import type { InferInsert, InferRow } from "@voltis/modules/Database/main";
+import type { InferInsert, InferRow } from "#voltis/modules/Database/main";
 
 import { AggregateRepository } from "../../../../shared/Infrastructure/Persistence/AggregateRepository";
 import type { WikiPageRepositoryInterface } from "../../Application/Contracts/WikiPageRepositoryInterface";

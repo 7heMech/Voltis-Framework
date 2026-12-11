@@ -1,8 +1,8 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import type { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import type { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { TextExpression } from "#voltis/modules/Database/Query/Expressions/TextExpression";
+import type { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
 
 /** The text family's operators. Pattern operators bind their pattern; nothing is spliced. */
 export interface TextOperators<Refs extends string>

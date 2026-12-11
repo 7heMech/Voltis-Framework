@@ -1,8 +1,8 @@
 import type {
     CommandManifestCommand,
     CommandManifestFile,
-} from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { ArgumentKind, type SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+} from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { ArgumentKind, type SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 /**
  * The in-memory view over a compiled command manifest: name lookups

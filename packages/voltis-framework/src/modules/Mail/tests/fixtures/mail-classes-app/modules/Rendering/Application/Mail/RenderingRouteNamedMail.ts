@@ -1,5 +1,5 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 export type RenderingRouteNamedMailProps = {
     /** The name of the route the mail links to, or a path when `linksToPath` is set. */

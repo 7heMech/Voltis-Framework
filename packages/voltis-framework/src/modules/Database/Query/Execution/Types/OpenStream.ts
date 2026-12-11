@@ -1,4 +1,4 @@
-import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
+import type { StatementDescription } from "#voltis/modules/Database/Query/Execution/Types/StatementDescription";
 
 /**
  * The structural slice of a stream that the request-settlement leak

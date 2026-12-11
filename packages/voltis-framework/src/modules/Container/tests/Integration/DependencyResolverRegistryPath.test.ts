@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "#voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 
 /**
  * DependencyResolver registry-path integration tests.

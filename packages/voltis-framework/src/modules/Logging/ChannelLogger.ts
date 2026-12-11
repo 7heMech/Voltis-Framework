@@ -1,6 +1,6 @@
-import type { SynchronousDispatchOutcome } from "@voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
-import type { FatalOptions, Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { SynchronousDispatchOutcome } from "#voltis/modules/Logging/Enums/SynchronousDispatchOutcome";
+import type { FatalOptions, Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * Per-channel logger handle. Captures the channel name once and forwards every

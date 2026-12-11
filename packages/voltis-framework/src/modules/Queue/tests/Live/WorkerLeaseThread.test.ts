@@ -5,33 +5,33 @@ import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
-import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import { LeaseThreadBootRefusedError } from "#voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
+import { LeaseThreadStartError } from "#voltis/modules/Queue/Errors/LeaseThreadStartError";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { DatabaseLeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import { LeaseKeeper } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import { QueueWorker } from "#voltis/modules/Queue/Worker/QueueWorker";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendCount, waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { ProbeNote } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitForValue, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { ProbeNote } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * A queue worker's lease thread, as real `queue:work` processes and real

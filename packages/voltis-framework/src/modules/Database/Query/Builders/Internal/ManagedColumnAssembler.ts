@@ -1,10 +1,10 @@
-import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { InsertStatementNode, MergeStatementNode, UpdateStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { AssignmentNode, MergeArmNode, OnConflictNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { ManagedWriteMode } from "@voltis/modules/Database/Query/Builders/Types/ManagedWriteMode";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import { WriteValueBinder } from "#voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { InsertStatementNode, MergeStatementNode, UpdateStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { AssignmentNode, MergeArmNode, OnConflictNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { ManagedWriteMode } from "#voltis/modules/Database/Query/Builders/Types/ManagedWriteMode";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /**
  * Adds to a builder write the columns its table declares writes

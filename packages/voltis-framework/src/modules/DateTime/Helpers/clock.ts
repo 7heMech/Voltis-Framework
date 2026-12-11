@@ -1,4 +1,4 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
+import { Clock } from "#voltis/modules/DateTime/Clock";
 
 /**
  * Returns the currently bound `Clock` instance. Useful when a piece

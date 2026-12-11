@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { Application } from "@voltis/modules/System/Application";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
-import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
-import type { TerminationRequest } from "@voltis/modules/System/Types/TerminationRequest";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { CapturingTransport, flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { Application } from "#voltis/modules/System/Application";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
+import type { ShutdownReport, ShutdownStepRecord } from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownStepFailedError } from "#voltis/modules/System/Shutdown/ShutdownStepFailedError";
+import { TerminationCause } from "#voltis/modules/System/Enums/TerminationCause";
+import type { TerminationRequest } from "#voltis/modules/System/Types/TerminationRequest";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { CapturingTransport, flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ProcessTerminationListeners } from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
 import type {
     TerminationEventName,
     TerminationListenerSnapshot,
     TerminationSignalName,
     UncaughtFailureEventName,
-} from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+} from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * `Application.onTerminationRequest()`, the seam a long-running command

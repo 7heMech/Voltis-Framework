@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
 
 /**
  * What the Mail module does to text before it becomes part of an email.

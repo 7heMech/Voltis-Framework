@@ -1,4 +1,4 @@
-import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
+import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
  * Thrown when a `{ format }` option supplied to a validator, or a

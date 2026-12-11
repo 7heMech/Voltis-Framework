@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { SmtpMailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { MailConfigShape } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { SmtpMailerSettings } from "#voltis/modules/Mail/Types/MailerSettings";
 
 /**
  * `config/mail.ts` as the module reads it: each setting an app left out

@@ -1,7 +1,7 @@
-import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
-import type { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { UnsafeInputKeyException } from "#voltis/modules/Http/Exceptions/UnsafeInputKeyException";
+import type { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 
 /**
  * Refuses request input that holds a key able to change an object's

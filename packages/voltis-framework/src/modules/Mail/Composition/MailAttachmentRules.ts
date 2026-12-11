@@ -1,6 +1,6 @@
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
 
 /**
  * Checks what an email says about a file it carries. A file's name and

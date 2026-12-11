@@ -35,9 +35,6 @@
     "types": [
       "bun"
     ],
-    "paths": {
-      "@voltis/*": ["./src/*"],
-    },
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
   },

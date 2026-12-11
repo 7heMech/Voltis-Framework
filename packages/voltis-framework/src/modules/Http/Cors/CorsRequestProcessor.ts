@@ -1,17 +1,17 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod, isHttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 import type {
     PreflightRouteResolveResult,
     RouteResolveResult,
-} from "@voltis/modules/Http/Routing/Router";
-import type { CorsConfig, NormalisedCorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
-import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
+} from "#voltis/modules/Http/Routing/Router";
+import type { CorsConfig, NormalisedCorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import { RouteCorsMode } from "#voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import type { RouteCorsDefinition } from "#voltis/modules/Http/Cors/Types/RouteCors";
+import { CorsConfigurationNormaliser } from "#voltis/modules/Http/Cors/CorsConfigurationNormaliser";
 
 type ParsedRequestOrigin = {
     hasOriginHeader: boolean;

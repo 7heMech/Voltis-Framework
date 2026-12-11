@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
-import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
-import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestModuleSubclass } from "@voltis/modules/Testing/Internal/System/ModuleTestHelpers";
-import type { TestModuleEventsHook } from "@voltis/modules/Testing/Internal/System/ModuleTestHelpers";
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
-import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ModuleRegistrar } from "#voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import type { LoadedModule } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import { defineMiddlewareGroups } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestModuleSubclass } from "#voltis/modules/Testing/Internal/System/ModuleTestHelpers";
+import type { TestModuleEventsHook } from "#voltis/modules/Testing/Internal/System/ModuleTestHelpers";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistrationWindow } from "#voltis/modules/Events/ListenerRegistrationWindow";
+import { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 class WebMiddleware extends Middleware
 {

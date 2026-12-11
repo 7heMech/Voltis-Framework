@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join as joinPath } from "node:path";
-import type { EnvSchemaDefinition } from "@voltis/modules/Config/Env/Types/EnvSchemaDefinition";
+import type { EnvSchemaDefinition } from "#voltis/modules/Config/Env/Types/EnvSchemaDefinition";
 
 const ENV_SCHEMA_FILE_NAME = "env.schema.ts";
 const EXPECTED_EXPORT_NAME = "envSchema";

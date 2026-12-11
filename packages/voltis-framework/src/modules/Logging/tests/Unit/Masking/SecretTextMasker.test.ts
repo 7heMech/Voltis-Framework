@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SecretFieldNames } from "@voltis/modules/Logging/Masking/SecretFieldNames";
-import { SecretTextMasker } from "@voltis/modules/Logging/Masking/SecretTextMasker";
+import { SecretFieldNames } from "#voltis/modules/Logging/Masking/SecretFieldNames";
+import { SecretTextMasker } from "#voltis/modules/Logging/Masking/SecretTextMasker";
 
 /**
  * The secrets a log replaces inside a piece of text. A secret can sit in

@@ -1,10 +1,10 @@
 import type {
     ParsedArgumentValue,
     ParsedArgumentValues,
-} from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import type { InferValidation } from "@voltis/modules/Validation/Types/InferSchema";
+} from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import type { AnyCommandSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import type { InferValidation } from "#voltis/modules/Validation/Types/InferSchema";
 
 export type InputOptions<SignatureType extends AnyCommandSignature> = {
     readonly signature: SignatureType;

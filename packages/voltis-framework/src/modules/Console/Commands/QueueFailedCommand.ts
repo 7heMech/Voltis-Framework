@@ -1,10 +1,10 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { QueueHistoryCommand } from "@voltis/modules/Console/QueueControl/QueueHistoryCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import type { FailedJobRow } from "@voltis/modules/Queue/Types/FailedJobRow";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { QueueHistoryCommand } from "#voltis/modules/Console/QueueControl/QueueHistoryCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import type { FailedJobRow } from "#voltis/modules/Queue/Types/FailedJobRow";
 
 /**
  * Implements `voltis queue:failed`: lists a database queue connection's

@@ -1,9 +1,9 @@
 import dns from "node:dns/promises";
 
-import type { RuleOutcome, RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { countStringLength } from "@voltis/modules/Validation/Internal/stringLength";
-import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
-import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
+import type { RuleOutcome, RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { countStringLength } from "#voltis/modules/Validation/Internal/stringLength";
+import { StringPatterns } from "#voltis/modules/Validation/Internal/StringPatterns";
+import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
 
 /**
  * Default English messages for the string rules. Templates use the

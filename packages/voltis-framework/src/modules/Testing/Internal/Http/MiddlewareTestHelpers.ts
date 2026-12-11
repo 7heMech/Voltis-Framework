@@ -1,5 +1,5 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { Context } from "@voltis/modules/Http/Context";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { Context } from "#voltis/modules/Http/Context";
 
 export type TrailContext = Pick<Context, "get" | "set">;
 

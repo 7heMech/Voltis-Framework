@@ -1,10 +1,10 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
-import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverCursorBatch } from "#voltis/modules/Database/Types/DriverCursorBatch";
+import type { PgErrorTranslator } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 
 /**
  * What a native-cursor batch callback receives beside its rows: the

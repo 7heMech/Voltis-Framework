@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `env.schema.ts` (the base carries none).
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 /**
  * Every setting the uncaught-failure feature tests turn, declared so the

@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/SessionViews/SessionViewsModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerSessionViewsRoutes } from "./Interface/Routes/session-views.routes";
 
 // The views the session's views live suite drives over a socket,

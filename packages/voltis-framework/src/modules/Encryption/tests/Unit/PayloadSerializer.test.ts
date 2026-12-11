@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
-import { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
-import { PayloadSerializer } from "@voltis/modules/Encryption/PayloadSerializer";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { InvalidPayloadError } from "#voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { UnsupportedPayloadVersionError } from "#voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
+import { PayloadSerializer } from "#voltis/modules/Encryption/PayloadSerializer";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import type { EncryptedPayload } from "#voltis/modules/Encryption/Types/EncryptedPayload";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Build a well-formed AEAD envelope by hand for round-trip tests.

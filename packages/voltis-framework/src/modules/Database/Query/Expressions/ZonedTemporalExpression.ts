@@ -1,18 +1,18 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import { TemporalPartNodes } from "@voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
-import type { AtTimeZoneNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { DatePartOperators, DateTimeProjectionOperators, TimePartOperators } from "@voltis/modules/Database/Query/Expressions/Types/TemporalOperators";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import { TemporalPartNodes } from "#voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
+import type { AtTimeZoneNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatePartOperators, DateTimeProjectionOperators, TimePartOperators } from "#voltis/modules/Database/Query/Expressions/Types/TemporalOperators";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
 
 /**
  * `(instant at time zone $n)` — a wall-clock datetime in that zone,

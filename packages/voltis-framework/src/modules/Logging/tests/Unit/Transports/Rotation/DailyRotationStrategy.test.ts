@@ -5,12 +5,12 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
 import {
     createTempLogDirectory,
     createWrittenTestLogRecord,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("DailyRotationStrategy", () => {
     let temporaryDirectory: string;

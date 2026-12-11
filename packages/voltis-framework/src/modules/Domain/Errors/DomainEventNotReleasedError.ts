@@ -1,4 +1,4 @@
-import { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
+import { DomainModelError } from "#voltis/modules/Domain/Errors/DomainModelError";
 
 /**
  * Thrown by `DomainEvent.getAggregateId()` before the event has been

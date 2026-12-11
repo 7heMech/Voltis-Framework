@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
 
 /**
  * Global slot for the `RuleRegistry` singleton owned by the Validation

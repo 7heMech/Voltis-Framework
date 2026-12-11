@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * One user signed in as another, as the session's framework values

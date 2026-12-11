@@ -1,6 +1,6 @@
 import { join as joinPath } from "node:path";
 
-import { CaptureLog } from "@voltis/modules/Console/ServerControl/CaptureLog";
+import { CaptureLog } from "#voltis/modules/Console/ServerControl/CaptureLog";
 
 /**
  * The detached server's raw stdio destination:

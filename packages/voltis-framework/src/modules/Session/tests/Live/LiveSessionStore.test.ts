@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveSessionStore } from "#voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
 // LiveSessionStore, which the session's live suites run against: it must
 // install the table in the test file's own schema, read and count rows through

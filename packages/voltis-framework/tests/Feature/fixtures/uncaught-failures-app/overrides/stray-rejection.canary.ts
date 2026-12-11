@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `stray-rejection.canary.ts` (the base carries none).
 import { test } from "bun:test";
 
-import { App } from "@voltis/modules/System/main";
+import { App } from "#voltis/modules/System/main";
 
 /**
  * Run by the uncaught-failure suite as a test file of its own, in a child

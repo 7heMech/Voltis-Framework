@@ -1,9 +1,9 @@
-import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
-import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
+import { AuthTokenPruner } from "#voltis/modules/Auth/Internal/AuthTokenPruner";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * Implements `voltis auth:prune`: deletes the reset links, magic links

@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/MailProbe/Application/Mail/AttachingProbeMail.ts`.
-import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * A mail that attaches the file its props name, read from the disk of

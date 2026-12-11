@@ -1,4 +1,4 @@
-import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
+import type { OffsetPageLinks } from "#voltis/modules/Pagination/Links/Types/OffsetPageLinks";
 
 /**
  * The server's types of a numbered page, exported from

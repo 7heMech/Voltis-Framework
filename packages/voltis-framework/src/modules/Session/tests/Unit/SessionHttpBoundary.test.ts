@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The HTTP kernel saves a request's session and sends its cookie through
@@ -39,11 +39,11 @@ describe("Http and the Session module", () =>
     {
         const httpFilesNamingSession = graph.sourceFilesUnder(graph.modulesRoot)
             .filter((filePath) => graph.relativeToModules(filePath).startsWith("Http/"))
-            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier.startsWith("@voltis/modules/Session/")));
+            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier.startsWith("#voltis/modules/Session/")));
 
         for (const filePath of httpFilesNamingSession)
         {
-            expect([graph.relativeToModules(filePath), graph.runtimeSpecifiersOf(filePath).filter((specifier) => specifier.startsWith("@voltis/modules/Session/"))])
+            expect([graph.relativeToModules(filePath), graph.runtimeSpecifiersOf(filePath).filter((specifier) => specifier.startsWith("#voltis/modules/Session/"))])
                 .toEqual([graph.relativeToModules(filePath), []]);
         }
     });

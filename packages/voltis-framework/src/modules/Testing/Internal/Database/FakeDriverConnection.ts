@@ -1,14 +1,14 @@
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { FakeDriverCursorScript } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDriverCursor } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { FakeDriverCursorScript } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
 
 export type FakeDriverConnectionOptions = {
     /** Rendered into rejection messages; defaults to a fake redacted form. */

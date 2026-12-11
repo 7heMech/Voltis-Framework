@@ -1,6 +1,6 @@
-import type { QuerySource, QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { RefsOf, SelectionOf } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { QuerySource, QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { RefsOf, SelectionOf } from "#voltis/modules/Database/Query/Builders/Types/SelectionOf";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /** The aliases the query's sources provide. */
 export type SourceAliases<Sources extends readonly QuerySource[]> = Sources[number]["alias"];

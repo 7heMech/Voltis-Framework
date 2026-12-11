@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateRepository, idPrimaryKey, integer, softDeletes, table, text, uuid } from "@voltis/modules/Database/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import { AggregateRepository, idPrimaryKey, integer, softDeletes, table, text, uuid } from "#voltis/modules/Database/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { AggregateRepositoryContract } from "#voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /**
  * How `AggregateRepositoryContract` is typed: the finders and staging

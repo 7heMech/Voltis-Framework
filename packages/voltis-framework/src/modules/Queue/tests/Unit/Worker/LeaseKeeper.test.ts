@@ -1,28 +1,28 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { EventEmitter } from "node:events";
 
-import { LeaseKeeperMisuseError } from "@voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
-import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseSettlement } from "@voltis/modules/Queue/Types/JobSettlement";
-import type { LeaseKeeperMisuseReason } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
-import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import type { LeaseKeeperEvents } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
-import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import type { LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
-import type { LeaseThreadInstruction, LeaseThreadReport } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { InProcessThreadDeath } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import type { InProcessLeaseThreadsOptions } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
-import { InProcessLeaseThreads } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
-import { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { LeaseKeeperMisuseError } from "#voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
+import { LeaseThreadStartError } from "#voltis/modules/Queue/Errors/LeaseThreadStartError";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseSettlement } from "#voltis/modules/Queue/Types/JobSettlement";
+import type { LeaseKeeperMisuseReason } from "#voltis/modules/Queue/Types/LeaseKeeperMisuse";
+import type { DatabaseLeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { LeaseKeeperEvents } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import type { LeaseRenewalFailure } from "#voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
+import { LeaseKeeper } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseThreadStarter } from "#voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
+import type { LeaseThreadInstruction, LeaseThreadReport } from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { ThreadDeadline } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { InProcessThreadDeath } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import type { InProcessLeaseThreadsOptions } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
+import { InProcessLeaseThreads } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
+import { ScriptedLeaseRenewer } from "#voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
  * `LeaseKeeper`, the main thread's side of a queue worker's lease thread:

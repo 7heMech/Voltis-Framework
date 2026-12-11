@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { copyOf } from "@voltis/modules/Database/Orm/Helpers/copyOf";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { clearGlobalConfigState, installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { AuditNoteRepository, Basket } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
-import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { copyOf } from "#voltis/modules/Database/Orm/Helpers/copyOf";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { JobPayloadCodec } from "#voltis/modules/Job/Payload/JobPayloadCodec";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { clearGlobalConfigState, installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { AuditNoteRepository, Basket } from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import type { JobPayloadRefusalReason } from "#voltis/modules/Job/Types/JobPayloadRefusalReason";
 
 /**
  * `JobPayloadCodec` is the boundary a job's data crosses: what it is

@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord, WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Masking through the logger as a whole: a log call in, and what each

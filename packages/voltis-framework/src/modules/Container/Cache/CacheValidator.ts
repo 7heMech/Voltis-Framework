@@ -1,4 +1,4 @@
-import type { DependencyMapCacheFile, DependencyMapCacheFileEntry } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import type { DependencyMapCacheFile, DependencyMapCacheFileEntry } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
 
 export type FreshlyScannedFileHashes = ReadonlyMap<string, string>;
 

@@ -1,4 +1,4 @@
-import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
+import type { SessionOwner } from "#voltis/modules/Session/Types/SessionOwner";
 
 /**
  * What the row reader made of a stored row read with its id and user

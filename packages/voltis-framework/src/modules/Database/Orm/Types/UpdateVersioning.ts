@@ -1,4 +1,4 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * How an UPDATE moves a versioned row's version column: it sets it to

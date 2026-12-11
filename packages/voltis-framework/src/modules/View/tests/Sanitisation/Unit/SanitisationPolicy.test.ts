@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
-import { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InvalidSanitisationPolicyError } from "#voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { SanitisationPolicy } from "#voltis/modules/View/Sanitisation/SanitisationPolicy";
 
 /**
  * An application builds the policy its editor needs from the standard

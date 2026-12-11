@@ -28,13 +28,15 @@ export type StubTypeCheckResult =
  *     fresh temp directory shaped as a minimal userland project.
  *   - `voltis/<subpath>` aliases are derived from the framework
  *     package.json's OWN `exports` map at check time, so the alias set can
- *     never drift from what a real app resolves. `@voltis/*` maps to the
- *     framework `src/` for the internal imports those entry points pull in.
+ *     never drift from what a real app resolves. The internal `#voltis/*`
+ *     imports those entry points pull in get no alias: the framework's
+ *     files are read where they sit, and resolve them through the
+ *     framework package.json's `imports`, as they do in an installed app.
  *   - Compiler options mirror the userland template
  *     (`packages/create-voltis/template/tsconfig.json`): the stub must
  *     compile under the settings a freshly scaffolded app actually uses.
- *     Resolution differs by necessity — the `voltis/*` and `@voltis/*`
- *     aliases stand in for the app's `node_modules`. The template's own
+ *     Resolution differs by necessity — the `voltis/*` aliases stand in
+ *     for the app's `node_modules`. The template's own
  *     aliases (`@app/*` … `@bootstrap/*`) are read from its tsconfig at
  *     check time and resolve inside the temp project, so a stub that
  *     imports the app's shared bases or another generated file compiles
@@ -160,7 +162,6 @@ export class GeneratedStubTypeChecker
                 typeRoots: [joinPath(frameworkRootPath, "node_modules", "@types")],
                 paths: {
                     ...await this.buildVoltisAliasPaths(frameworkRootPath),
-                    "@voltis/*": [joinPath(frameworkRootPath, "src", "*")],
                     ...await this.readTemplateAliasPaths(frameworkRootPath),
                 },
                 ...compilerOptionOverrides,

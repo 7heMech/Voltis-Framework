@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { EnvSchemaLoader } from "@voltis/modules/Config/Env/EnvSchemaLoader";
+import { EnvSchemaLoader } from "#voltis/modules/Config/Env/EnvSchemaLoader";
 
 function fixturePath(relative: string): string
 {

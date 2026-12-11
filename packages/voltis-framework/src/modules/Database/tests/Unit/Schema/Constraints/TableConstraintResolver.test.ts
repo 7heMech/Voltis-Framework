@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { TableConstraintResolver } from "@voltis/modules/Database/Schema/Constraints/TableConstraintResolver";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { check } from "@voltis/modules/Database/Schema/Helpers/check";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { TableConstraintCallbacks } from "@voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
-import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
+import { Expression, OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { TableConstraintResolver } from "#voltis/modules/Database/Schema/Constraints/TableConstraintResolver";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { check } from "#voltis/modules/Database/Schema/Helpers/check";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { unique } from "#voltis/modules/Database/Schema/Helpers/unique";
+import { teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { TableConstraintCallbacks } from "#voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
+import type { TableConstraints } from "#voltis/modules/Database/Schema/Types/TableConstraints";
 
 /**
  * `TableConstraintResolver` runs the four table-level callbacks of

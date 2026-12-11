@@ -1,5 +1,5 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import type { ReservedUserColumn } from "@voltis/modules/Auth/Types/ReservedUserColumn";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import type { ReservedUserColumn } from "#voltis/modules/Auth/Types/ReservedUserColumn";
 
 /**
  * Thrown by `Auth.createUser()`, before any SQL, when its input holds a

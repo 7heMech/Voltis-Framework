@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { PoolStats } from "#voltis/modules/Database/Types/PoolStats";
 
 /**
  * A caller's acquire ran past `pool.acquireTimeoutMs` — waiting in the

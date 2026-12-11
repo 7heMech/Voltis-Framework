@@ -3,14 +3,14 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
-import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { Events } from "@voltis/modules/Events/Events";
-import { events } from "@voltis/modules/Events/Helpers/events";
-import * as eventsBarrel from "@voltis/modules/Events/main";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
+import { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { Events } from "#voltis/modules/Events/Events";
+import { events } from "#voltis/modules/Events/Helpers/events";
+import * as eventsBarrel from "#voltis/modules/Events/main";
 import type {
     EventConstructor,
     EventDispatcherWiringReason,
@@ -25,7 +25,7 @@ import type {
     SubscriberConstructor,
     SubscriptionHandler,
     SubscriptionRegistrar,
-} from "@voltis/modules/Events/main";
+} from "#voltis/modules/Events/main";
 
 /**
  * `voltis/events`, the Events module's public surface: the root every

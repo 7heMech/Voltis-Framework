@@ -1,4 +1,4 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 /**
  * Minimal app config for the graceful-shutdown fixture. `app.hostname` /

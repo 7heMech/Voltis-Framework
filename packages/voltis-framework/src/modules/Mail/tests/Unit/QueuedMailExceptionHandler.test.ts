@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import { QueuedMailExceptionHandler } from "@voltis/modules/Mail/FrameworkJobs/QueuedMailExceptionHandler";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import { QueuedMailExceptionHandler } from "#voltis/modules/Mail/FrameworkJobs/QueuedMailExceptionHandler";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
 
 /**
  * What happens to a queued mail whose attempt failed. A refusal the mail

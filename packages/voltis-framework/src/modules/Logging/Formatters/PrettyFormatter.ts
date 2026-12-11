@@ -3,14 +3,14 @@ import type { ChalkInstance } from "chalk";
 
 import { type IanaTimeZone, type Instant } from "voltis/datetime";
 
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
-import { InlineValueRenderer } from "@voltis/modules/Logging/Formatters/InlineValueRenderer";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { NormalisedLogRecord } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import { ExceptionFormatter } from "#voltis/modules/Logging/Formatters/ExceptionFormatter";
+import { InlineValueRenderer } from "#voltis/modules/Logging/Formatters/InlineValueRenderer";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { NormalisedLogRecord } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 

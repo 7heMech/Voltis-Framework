@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstraintColumnCheck } from "@voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ConstraintColumnCheck } from "#voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * `ConstraintColumnCheck` is the one throw site behind every

@@ -1,6 +1,6 @@
-import type { ConnectionTargetResolution } from "@voltis/modules/Database/Types/ConnectionTargetResolution";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import type { ConnectionTargetResolution } from "#voltis/modules/Database/Types/ConnectionTargetResolution";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /**
  * The module's entire coupling to any driver library. A driver turns

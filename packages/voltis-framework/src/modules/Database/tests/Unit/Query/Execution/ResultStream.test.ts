@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
-import { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
-import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import { FakeDriverCursor } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { ResultStream } from "#voltis/modules/Database/Query/Execution/ResultStream";
+import { StreamIdleTimeoutError } from "#voltis/modules/Database/Errors/StreamIdleTimeoutError";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverCursorBatch } from "#voltis/modules/Database/Types/DriverCursorBatch";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import type { RowAssembler } from "#voltis/modules/Database/Query/Execution/RowAssembler";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 /**
  * The stream's two lifecycle invariants, driven through a cursor whose

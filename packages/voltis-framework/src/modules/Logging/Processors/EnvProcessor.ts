@@ -1,6 +1,6 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Attaches `extra.env` with the current `app.environment` value.

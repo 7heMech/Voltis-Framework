@@ -1,9 +1,9 @@
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { authConfig } from "@voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { VerificationCodePurpose } from "#voltis/modules/Auth/Enums/VerificationCodePurpose";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { authConfig } from "#voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /** What a case may set on a row of the verification codes table; everything else is the default `heldRow()` gives. */
 export type HeldVerificationCodeRowValues = {

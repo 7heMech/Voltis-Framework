@@ -1,5 +1,5 @@
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /** Arithmetic on the numeric family; every result is numeric again, so operators chain. No operand takes `null`: a computation against unknown yields null for every row — `coalesce()` the operand instead. */
 export interface NumericOperators<Refs extends string, Type>

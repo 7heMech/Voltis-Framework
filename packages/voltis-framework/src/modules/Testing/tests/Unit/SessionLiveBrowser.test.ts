@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import type { Application } from "@voltis/modules/System/Application";
-import { SessionLiveBrowser } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
+import type { Application } from "#voltis/modules/System/Application";
+import { SessionLiveBrowser } from "#voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 
 /**
  * The session live tier carries a session across requests through this

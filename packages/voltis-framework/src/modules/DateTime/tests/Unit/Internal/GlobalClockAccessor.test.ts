@@ -8,7 +8,7 @@ import {
     requireFrozenClockFactory,
     resetBoundClock,
     setBoundClock,
-} from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
+} from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
 
 const REFERENCE_INSTANT = Instant.fromIso("2024-06-15T12:00:00Z");
 

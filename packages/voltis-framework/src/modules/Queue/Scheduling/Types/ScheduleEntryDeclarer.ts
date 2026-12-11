@@ -1,5 +1,5 @@
-import type { ScheduleDraft } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { ScheduleDraft } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /**
  * Declares one entry for the registry: it checks the job, its payload and

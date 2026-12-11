@@ -1,4 +1,4 @@
-import { InvalidCacheDirectiveError } from "@voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
+import { InvalidCacheDirectiveError } from "#voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
 
 /**
  * Immutable builder for a `Cache-Control` response header value (RFC 9111).

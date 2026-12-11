@@ -1,4 +1,4 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when a helper of a mail class or a mail view is called where it

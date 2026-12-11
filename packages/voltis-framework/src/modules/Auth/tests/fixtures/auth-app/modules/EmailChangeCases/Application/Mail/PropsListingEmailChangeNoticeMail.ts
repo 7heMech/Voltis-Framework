@@ -1,5 +1,5 @@
-import { EmailChangeNoticeMail } from "@voltis/modules/Auth/Mail/EmailChangeNoticeMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailChangeNoticeMail } from "#voltis/modules/Auth/Mail/EmailChangeNoticeMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for the notice of a changed address that writes, beside

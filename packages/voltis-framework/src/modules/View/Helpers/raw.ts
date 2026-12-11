@@ -1,5 +1,5 @@
-import { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlError";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import { InvalidRawHtmlError } from "#voltis/modules/View/Errors/InvalidRawHtmlError";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * Marks a string as HTML to write exactly as it is, with no escaping:

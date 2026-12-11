@@ -1,6 +1,6 @@
 import { join as joinPath } from "node:path";
 
-import { CaptureLog } from "@voltis/modules/Console/ServerControl/CaptureLog";
+import { CaptureLog } from "#voltis/modules/Console/ServerControl/CaptureLog";
 
 /**
  * The queue supervisor's raw stdio, and its workers', which inherit it:

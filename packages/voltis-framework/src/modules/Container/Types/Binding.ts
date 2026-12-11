@@ -1,7 +1,7 @@
-import type { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+import type { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
 
 /**
  * Distinguishes how a binding produces its instance.

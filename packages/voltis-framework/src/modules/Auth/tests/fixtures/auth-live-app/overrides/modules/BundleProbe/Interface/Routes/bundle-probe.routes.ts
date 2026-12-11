@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/BundleProbe/Interface/Routes/bundle-probe.routes.ts`.
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
 import { answerWhoAmI } from "../../../AuthProbe/Interface/Routes/auth-probe.routes";
 import { AuthServicesController } from "../Controllers/AuthServicesController";
 import { ReadOnlyMarkLookalikeMiddleware } from "../Middleware/ReadOnlyMarkLookalikeMiddleware";

@@ -4,26 +4,26 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
-import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
-import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { KeyRotateCommand } from "#voltis/modules/Console/Commands/KeyRotateCommand";
+import { ApplicationKeyGenerator } from "#voltis/modules/Console/Env/ApplicationKeyGenerator";
+import { EnvFileEditor } from "#voltis/modules/Console/Env/EnvFileEditor";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
 import {
     getGlobalLogger,
     hasGlobalLogger,
     resetGlobalLogger,
     setGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis key:rotate` driven directly through `handle()` on the

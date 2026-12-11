@@ -1,20 +1,20 @@
-import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
-import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
-import type { ProjectionEntry } from "@voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
-import type { SingleKeyGuard, SingleValueOf } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
-import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { StatementNode, WriteStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import { NamedQuery } from "#voltis/modules/Database/Query/Builders/NamedQuery";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { SelectionResolver } from "#voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
+import { SingleValueExtractor } from "#voltis/modules/Database/Internal/SingleValueExtractor";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { NamedQueryTable } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
+import type { ProjectionEntry } from "#voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SingleKeyGuard, SingleValueOf } from "#voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
+import type { SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { StatementNode, WriteStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 /**
  * What `returning()` switches a write into: the read terminals over

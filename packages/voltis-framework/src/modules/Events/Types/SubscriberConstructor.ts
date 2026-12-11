@@ -1,4 +1,4 @@
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
 
 /**
  * A subscriber class: a class extending the application layer's

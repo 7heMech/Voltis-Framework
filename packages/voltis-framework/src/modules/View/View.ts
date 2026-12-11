@@ -1,21 +1,21 @@
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
-import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
-import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
-import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
-import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
-import { OldInputReader } from "@voltis/modules/View/Forms/OldInputReader";
-import { RenderableView } from "@voltis/modules/View/RenderableView";
-import { ViewStacks } from "@voltis/modules/View/Rendering/ViewStacks";
-import { StackOutlet } from "@voltis/modules/View/StackOutlet";
-import type { Template } from "@voltis/modules/View/Template";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
-import type { LinkOptions } from "@voltis/modules/View/Types/LinkOptions";
-import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
-import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
-import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { JsonDataBlockError } from "#voltis/modules/View/Errors/JsonDataBlockError";
+import { ViewHelperUnavailableError } from "#voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { HtmlEscaper } from "#voltis/modules/View/Escaping/HtmlEscaper";
+import { JsonDataBlockEncoder } from "#voltis/modules/View/Escaping/JsonDataBlockEncoder";
+import { CsrfTokenTags } from "#voltis/modules/View/Forms/CsrfTokenTags";
+import { OldInputReader } from "#voltis/modules/View/Forms/OldInputReader";
+import { RenderableView } from "#voltis/modules/View/RenderableView";
+import { ViewStacks } from "#voltis/modules/View/Rendering/ViewStacks";
+import { StackOutlet } from "#voltis/modules/View/StackOutlet";
+import type { Template } from "#voltis/modules/View/Template";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
+import type { LinkOptions } from "#voltis/modules/View/Types/LinkOptions";
+import type { LinkParameters } from "#voltis/modules/View/Types/LinkParameters";
+import type { NoViewProps } from "#voltis/modules/View/Types/NoViewProps";
+import type { ViewConstructorArguments } from "#voltis/modules/View/Types/ViewConstructorArguments";
 
 /**
  * The base of every server-rendered view: a page, a layout, or a piece of

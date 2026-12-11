@@ -1,6 +1,6 @@
-import type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
-import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
-import type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
+import type { AuthMailClasses } from "#voltis/modules/Auth/Types/AuthMailClasses";
+import type { ConfigurableUsersTable } from "#voltis/modules/Auth/Types/ConfigurableUsersTable";
+import type { ImpersonationRule } from "#voltis/modules/Auth/Types/ImpersonationRule";
 
 /**
  * What an app tells the framework with `Auth.configure()`: the things

@@ -1,4 +1,4 @@
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
 
 /**
  * The app's rule for who may sign in as whom, given to

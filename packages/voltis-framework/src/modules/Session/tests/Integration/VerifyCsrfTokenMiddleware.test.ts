@@ -1,21 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
-import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
-import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
-import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SentRequest, SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { CsrfOriginException } from "#voltis/modules/Http/Exceptions/CsrfOriginException";
+import { CsrfTokenMismatchException } from "#voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import { SessionNotStartedError } from "#voltis/modules/Session/Errors/SessionNotStartedError";
+import { SessionMiddleware } from "#voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "#voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest, SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `VerifyCsrfTokenMiddleware` is what stops a page on another site from

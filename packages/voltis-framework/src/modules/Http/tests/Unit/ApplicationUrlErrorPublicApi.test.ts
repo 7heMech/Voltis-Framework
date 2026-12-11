@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import * as httpPublicApi from "@voltis/modules/Http/main";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
+import * as httpPublicApi from "#voltis/modules/Http/main";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
 
 /**
  * `InvalidApplicationUrlError` is what a boot with a missing or malformed

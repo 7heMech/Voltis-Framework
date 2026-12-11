@@ -1,5 +1,5 @@
-import { FirstPasswordMail } from "@voltis/modules/Auth/Mail/FirstPasswordMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { FirstPasswordMail } from "#voltis/modules/Auth/Mail/FirstPasswordMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The fixture app's own mail class for this auth email. Its text body

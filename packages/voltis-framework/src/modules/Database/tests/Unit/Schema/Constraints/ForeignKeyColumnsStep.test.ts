@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
-import { ForeignKeyColumnsStep } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
-import { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { memberships, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ForeignKeyTargetThunk } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
+import { ForeignKeyColumnsStep } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
+import { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { memberships, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ForeignKeyTargetThunk } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
 
 /**
  * `foreignKey(...columns)` is the half-declared key: it records the

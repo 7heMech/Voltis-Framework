@@ -2,16 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
-import { InvalidCredentialsException } from "@voltis/modules/Auth/Exceptions/InvalidCredentialsException";
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
-import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import * as authBarrel from "@voltis/modules/Auth/main";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import { UserCreatedEvent } from "#voltis/modules/Auth/Events/UserCreatedEvent";
+import { InvalidCredentialsException } from "#voltis/modules/Auth/Exceptions/InvalidCredentialsException";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
+import { LoadAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import * as authBarrel from "#voltis/modules/Auth/main";
 import type {
     AuthConfigShape,
     AuthDeclaration,
@@ -59,9 +59,9 @@ import type {
     UserColumnsOptions,
     VerificationCodeStatus,
     VerificationSendReport,
-} from "@voltis/modules/Auth/main";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+} from "#voltis/modules/Auth/main";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * `voltis/auth`, the Auth module's public surface: the four facades with

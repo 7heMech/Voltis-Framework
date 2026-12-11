@@ -1,8 +1,8 @@
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedEventDelivery } from "@voltis/modules/Job/Types/QueuedEventDelivery";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import { JobPayloadCodec } from "#voltis/modules/Job/Payload/JobPayloadCodec";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedEventDelivery } from "#voltis/modules/Job/Types/QueuedEventDelivery";
 
 /**
  * The form an event takes on the queue, for one delivery to a queued

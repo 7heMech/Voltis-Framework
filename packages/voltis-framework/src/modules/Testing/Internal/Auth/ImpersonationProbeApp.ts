@@ -1,9 +1,9 @@
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { AuthLiveAppOptions } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { AuthLiveAppOptions } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /** What a case states about the app beyond its name; each is the fixture's own when left out. */
 export type ImpersonationProbeAppSettings = {

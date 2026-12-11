@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
 
 /**
  * The fully-resolved attributes a cookie is serialised with — produced by the

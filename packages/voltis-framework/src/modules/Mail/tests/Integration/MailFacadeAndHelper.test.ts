@@ -1,22 +1,22 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { mail } from "@voltis/modules/Mail/Helpers/mail";
-import { hasGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
-import { Mail } from "@voltis/modules/Mail/Mail";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
-import { MailModuleBoot } from "@voltis/modules/Testing/Internal/Mail/MailModuleBoot";
-import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { mail } from "#voltis/modules/Mail/Helpers/mail";
+import { hasGlobalMailManager } from "#voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
+import { Mail } from "#voltis/modules/Mail/Mail";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { InMemoryMailDriver } from "#voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
+import { MailModuleBoot } from "#voltis/modules/Testing/Internal/Mail/MailModuleBoot";
+import { MailTestWiring } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { SendingNotifier } from "../fixtures/mail-classes-app/modules/Sending/Application/Services/SendingNotifier";
 
 /**

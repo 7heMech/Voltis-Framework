@@ -1,5 +1,5 @@
-import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
+import type { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import type { PaginationConfigShape } from "#voltis/modules/Pagination/Config/PaginationConfig";
 
 /** The values a `PaginationSettings` is built from — a validated `pagination.*` tree, key for key. */
 export type PaginationSettingsFields = {

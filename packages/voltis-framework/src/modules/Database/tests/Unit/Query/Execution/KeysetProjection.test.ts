@@ -1,29 +1,29 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
-import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { KeysetJoinShape } from "#voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
+import { KeysetProjection } from "#voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { KeysetContext } from "#voltis/modules/Database/Query/Execution/Types/KeysetContext";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /**
  * What the two keyset walks share, one static at a time. The hidden

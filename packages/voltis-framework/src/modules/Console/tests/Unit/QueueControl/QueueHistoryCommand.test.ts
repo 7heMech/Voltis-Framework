@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueueHistoryCommand } from "@voltis/modules/Console/QueueControl/QueueHistoryCommand";
+import { QueueHistoryCommand } from "#voltis/modules/Console/QueueControl/QueueHistoryCommand";
 
 /**
  * What the history commands share beyond their reads: how long a job has

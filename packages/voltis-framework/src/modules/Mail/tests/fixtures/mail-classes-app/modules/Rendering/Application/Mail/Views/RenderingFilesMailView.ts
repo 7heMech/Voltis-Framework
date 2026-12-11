@@ -1,5 +1,5 @@
-import { MailView } from "@voltis/modules/Mail/MailView";
-import { html } from "@voltis/modules/View/Helpers/html";
+import { MailView } from "#voltis/modules/Mail/MailView";
+import { html } from "#voltis/modules/View/Helpers/html";
 import { RenderingLogoLayoutView } from "./RenderingLogoLayoutView";
 
 export type RenderingFilesMailViewProps = {

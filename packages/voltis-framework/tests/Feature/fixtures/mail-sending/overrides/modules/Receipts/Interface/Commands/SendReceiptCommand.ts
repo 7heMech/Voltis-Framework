@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Receipts/Interface/Commands/SendReceiptCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
-import { log } from "@voltis/modules/Logging/main";
-import { MailManager } from "@voltis/modules/Mail/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
+import { log } from "#voltis/modules/Logging/main";
+import { MailManager } from "#voltis/modules/Mail/main";
 import { ReceiptMail } from "../../Application/Mail/ReceiptMail";
 
 /**

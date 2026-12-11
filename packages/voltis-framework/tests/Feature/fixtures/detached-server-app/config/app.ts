@@ -1,4 +1,4 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 /**
  * App config for the detached server-control feature tests. Port 0 keeps

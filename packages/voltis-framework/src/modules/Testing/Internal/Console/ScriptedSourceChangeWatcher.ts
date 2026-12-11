@@ -1,6 +1,6 @@
-import { SourceChangeWatcher } from "@voltis/modules/Console/Development/SourceChangeWatcher";
-import type { SourceWatch } from "@voltis/modules/Console/Development/Types/SourceWatch";
-import type { SourceWatchOptions } from "@voltis/modules/Console/Development/Types/SourceWatchOptions";
+import { SourceChangeWatcher } from "#voltis/modules/Console/Development/SourceChangeWatcher";
+import type { SourceWatch } from "#voltis/modules/Console/Development/Types/SourceWatch";
+import type { SourceWatchOptions } from "#voltis/modules/Console/Development/Types/SourceWatchOptions";
 
 /**
  * A `SourceChangeWatcher` that watches nothing on disk: the test reports

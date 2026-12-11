@@ -1,5 +1,5 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { IvCounterSaturatedError } from "@voltis/modules/Encryption/Errors/IvCounterSaturatedError";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { IvCounterSaturatedError } from "#voltis/modules/Encryption/Errors/IvCounterSaturatedError";
 
 /**
  * Counter-based 96-bit IV generator for AEAD ciphers (AES-GCM and

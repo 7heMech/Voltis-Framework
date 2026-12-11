@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
 
 /**
  * The result of a worker changing a job it reserved (renewing, finishing,

@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
 
 /**
  * The throwaway certificate the mail live tier encrypts with: made by

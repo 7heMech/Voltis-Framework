@@ -1,16 +1,16 @@
-import { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
-import { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
-import { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
-import { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
-import { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
-import { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
-import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
-import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import { DeleteQueryBuilder } from "#voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import { InsertQueryBuilder } from "#voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import { MergeUsingStep } from "#voltis/modules/Database/Query/Builders/MergeUsingStep";
+import { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import { TruncateStatement } from "#voltis/modules/Database/Query/Builders/TruncateStatement";
+import { UpdateQueryBuilder } from "#voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+import { WithClauseBuilder } from "#voltis/modules/Database/Query/Builders/WithClauseBuilder";
+import type { FromState } from "#voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { SourceEntryOf, WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { TruncateOptions } from "#voltis/modules/Database/Query/Builders/Types/TruncateOptions";
 
 /**
  * Constructs builders over one target: the connection and the

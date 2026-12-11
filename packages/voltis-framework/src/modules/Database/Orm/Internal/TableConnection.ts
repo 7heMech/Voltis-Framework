@@ -1,5 +1,5 @@
-import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { getGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * The connection the unit of work writes a table through: the table's

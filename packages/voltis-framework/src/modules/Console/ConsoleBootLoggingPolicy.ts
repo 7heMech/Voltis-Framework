@@ -1,6 +1,6 @@
-import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { GlobalFlagExtractor } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * Decides how chatty the console log transport may be while an

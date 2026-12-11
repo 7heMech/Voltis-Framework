@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DomainException } from "@voltis/modules/ExceptionHandling/DomainException";
+import { DomainException } from "#voltis/modules/ExceptionHandling/DomainException";
 
 describe("DomainException", () => {
     describe("construction", () => {
@@ -71,7 +71,7 @@ describe("DomainException", () => {
         test("is not an instance of AppException", () => {
             // Domain and application exceptions are sibling hierarchies.
             // A DomainException must not match an AppException catch-all.
-            const { AppException } = require("@voltis/modules/ExceptionHandling/AppException");
+            const { AppException } = require("#voltis/modules/ExceptionHandling/AppException");
             const error = new DomainException("msg");
 
             expect(error).not.toBeInstanceOf(AppException);

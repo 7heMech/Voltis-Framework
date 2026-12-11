@@ -2,18 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
-import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
-import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
-import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
-import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
-import { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
-import { Resource } from "@voltis/modules/Http/Resources/Resource";
-import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { EmptyJsonResponseError } from "#voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseAlreadyFinalisedError } from "#voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
+import { ResponseCycleError } from "#voltis/modules/Http/Errors/ResponseCycleError";
+import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { AsyncResourceOutputError } from "#voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
+import { ResourceError } from "#voltis/modules/Http/Resources/Errors/ResourceError";
+import { ResourceInvocationError } from "#voltis/modules/Http/Resources/Errors/ResourceInvocationError";
+import { Resource } from "#voltis/modules/Http/Resources/Resource";
+import { ViewRenderingUnavailableError } from "#voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The errors raised while a response is shaped — by a resource, by
@@ -234,13 +234,13 @@ describe("the errors raised while a response is shaped", () => {
 
     describe("the voltis/http barrel", () => {
         test.each(catalogueRows)("exports %s as the same class, so a mapping written against the barrel matches what is thrown", async (className, entry) => {
-            const httpPublicApi: Record<string, unknown> = await import("@voltis/modules/Http/main");
+            const httpPublicApi: Record<string, unknown> = await import("#voltis/modules/Http/main");
 
             expect(httpPublicApi[className]).toBe(entry.errorClass);
         });
 
         test("exports Resource and the ResourceError base as the same classes", async () => {
-            const httpPublicApi = await import("@voltis/modules/Http/main");
+            const httpPublicApi = await import("#voltis/modules/Http/main");
 
             expect(httpPublicApi.Resource).toBe(Resource);
             expect(httpPublicApi.ResourceError).toBe(ResourceError);

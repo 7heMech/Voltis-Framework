@@ -1,10 +1,10 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { FinishedJobPruning } from "@voltis/modules/Queue/History/FinishedJobPruning";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import { Job } from "#voltis/modules/Application/Job";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { FinishedJobPruning } from "#voltis/modules/Queue/History/FinishedJobPruning";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
 
 /**
  * One of the framework's own jobs: it removes the history of finished jobs

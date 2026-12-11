@@ -1,4 +1,4 @@
-import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import type { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Metadata returned by `Lockbox.inspect(token)` — describes a payload

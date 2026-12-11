@@ -1,8 +1,8 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { AssignmentNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { AssignmentNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 type BoundValue = {
     readonly columnName: string;

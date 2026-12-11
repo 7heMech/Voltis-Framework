@@ -1,9 +1,9 @@
-import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { DependencyMap, MutableDependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import { ClassNameIndexBuilder } from "#voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { DependencyMap, MutableDependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 
 export function createTestServiceContainer(): ServiceContainer
 {

@@ -1,8 +1,8 @@
-import { PartSet } from "@voltis/modules/Database/Orm/Parts/PartSet";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { PartDeclarations } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
-import type { PartOwnerOf } from "@voltis/modules/Database/Orm/Types/PartOwnerOf";
-import type { PartsOf } from "@voltis/modules/Database/Orm/Types/PartsOf";
+import { PartSet } from "#voltis/modules/Database/Orm/Parts/PartSet";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { PartDeclarations } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { PartOwnerOf } from "#voltis/modules/Database/Orm/Types/PartOwnerOf";
+import type { PartsOf } from "#voltis/modules/Database/Orm/Types/PartsOf";
 
 /**
  * Declares the parts an aggregate root owns, for an aggregate

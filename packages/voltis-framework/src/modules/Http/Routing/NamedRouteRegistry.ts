@@ -1,9 +1,9 @@
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import { RoutePatternParser } from "@voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
-import { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
+import { RoutePatternParser } from "#voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
+import { DuplicateRouteNameError } from "#voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import type { NamedRouteEntry } from "#voltis/modules/Http/Routing/Types/NamedRouteEntry";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
 
 /**
  * The compile-time index of named routes — the lookup half of reverse routing.

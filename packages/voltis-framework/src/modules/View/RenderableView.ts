@@ -1,13 +1,13 @@
-import { AttributeSet } from "@voltis/modules/View/AttributeSet";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
-import type { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
-import type { Template } from "@voltis/modules/View/Template";
-import type { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
-import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
-import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
-import type { ViewRenderBinding } from "@voltis/modules/View/Types/ViewRenderBinding";
+import { AttributeSet } from "#voltis/modules/View/AttributeSet";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { ViewHelperUnavailableError } from "#voltis/modules/View/Errors/ViewHelperUnavailableError";
+import type { SanitisationPolicy } from "#voltis/modules/View/Sanitisation/SanitisationPolicy";
+import type { Template } from "#voltis/modules/View/Template";
+import type { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
+import type { AttributeMap } from "#voltis/modules/View/Types/AttributeMap";
+import type { NoViewProps } from "#voltis/modules/View/Types/NoViewProps";
+import type { ViewRenderBinding } from "#voltis/modules/View/Types/ViewRenderBinding";
 
 /**
  * What the renderer renders: the base under a page's `View` and under the

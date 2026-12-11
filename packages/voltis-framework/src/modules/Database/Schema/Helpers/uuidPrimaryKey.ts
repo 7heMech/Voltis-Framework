@@ -1,6 +1,6 @@
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { uuidv7 } from "@voltis/modules/Database/Query/Helpers/uuidv7";
-import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { uuidv7 } from "#voltis/modules/Database/Query/Helpers/uuidv7";
+import type { TextColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 
 /**
  * The conventional uuid key — `uuid().default(uuidv7()).primaryKey()`:

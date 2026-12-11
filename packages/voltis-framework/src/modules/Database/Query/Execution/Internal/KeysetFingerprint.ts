@@ -1,10 +1,10 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * What binds a cursor to its query: sixteen hex characters of SHA-256

@@ -1,8 +1,8 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { CacheControlDirectives } from "@voltis/modules/Http/Headers/CacheControlDirectives";
-import type { CacheDirective } from "@voltis/modules/Http/Headers/Types/CacheDirective";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { Context } from "#voltis/modules/Http/Context";
+import { CacheControlDirectives } from "#voltis/modules/Http/Headers/CacheControlDirectives";
+import type { CacheDirective } from "#voltis/modules/Http/Headers/Types/CacheDirective";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * Decides, as a response is finalised, what its cache headers let a

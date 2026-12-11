@@ -1,4 +1,4 @@
-import type { RecordedFetchRequest } from "@voltis/modules/Testing/Internal/Client/Types/RecordedFetchRequest";
+import type { RecordedFetchRequest } from "#voltis/modules/Testing/Internal/Client/Types/RecordedFetchRequest";
 
 /**
  * A `fetch` for `VoltisClient`'s `fetch` option that sends nothing: it

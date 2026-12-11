@@ -1,12 +1,12 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ScalarColumnDefinition } from "@voltis/modules/Database/Schema/ScalarColumnDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { EnumTypeIdentity } from "@voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ScalarColumnDefinition } from "#voltis/modules/Database/Schema/ScalarColumnDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { EnumTypeIdentity } from "#voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { WithState } from "#voltis/modules/Database/Schema/Types/WithState";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

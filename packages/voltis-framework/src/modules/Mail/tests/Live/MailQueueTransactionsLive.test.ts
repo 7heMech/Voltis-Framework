@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "#voltis/modules/Testing/Internal/Database/RolledBackTransaction";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * A mail queued with `queue()` on the database queue connection, on real
@@ -75,7 +75,7 @@ function twoConnectionsDatabaseConfigSource(caseName: string): string
     };
 
     return "// Composed over `queue-live-app` as `config/database.ts`, with a second connection beside the queue's.\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+        + "import type { DatabaseConfigShape } from \"#voltis/modules/Database/Config/DatabaseConfig\";\n\n"
         + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
 }
 

@@ -1,4 +1,4 @@
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 /**
  * Thrown eagerly by `Application.boot` (during `applyLoggerConfig`) when

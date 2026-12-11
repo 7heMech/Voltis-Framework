@@ -8,9 +8,9 @@ import {
     LocalDateTime,
     LocalTime,
     ZonedDateTime,
-} from "@voltis/modules/DateTime/main";
-import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
-import { ValueObject } from "@voltis/modules/Domain/ValueObject";
+} from "#voltis/modules/DateTime/main";
+import { StructuralEquality } from "#voltis/modules/Domain/Internal/StructuralEquality";
+import { ValueObject } from "#voltis/modules/Domain/ValueObject";
 
 /**
  * The domain's value-equality judge, through its two entry points:

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * Per-rule coverage for `PasswordField`. The schema-level happy path

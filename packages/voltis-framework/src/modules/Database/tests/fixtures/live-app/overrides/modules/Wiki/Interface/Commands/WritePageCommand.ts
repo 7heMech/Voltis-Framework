@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/Wiki/Interface/Commands/WritePageCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
 import { WritePageAction } from "../../Application/Actions/WritePage/WritePageAction";
 import { WritePageHandler } from "../../Application/Actions/WritePage/WritePageHandler";
 import { wikiPages } from "../../Infrastructure/Persistence/Schema/WikiPagesTable";

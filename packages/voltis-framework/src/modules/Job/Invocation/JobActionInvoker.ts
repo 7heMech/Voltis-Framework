@@ -1,15 +1,15 @@
-import type { Job } from "@voltis/modules/Application/Job";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { Job } from "#voltis/modules/Application/Job";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { writeJobExceptionReport } from "#voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 export type JobInvocation = {
     readonly jobClass: JobClass;

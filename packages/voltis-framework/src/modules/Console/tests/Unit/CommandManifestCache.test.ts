@@ -3,13 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath, sep } from "node:path";
 
-import { CommandManifestCache } from "@voltis/modules/Console/Manifest/CommandManifestCache";
+import { CommandManifestCache } from "#voltis/modules/Console/Manifest/CommandManifestCache";
 import {
     commandManifestSchemaVersion,
     type CommandManifestFileEntry,
-} from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+} from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 function defaultCacheFilePath(basePath: string): string
 {

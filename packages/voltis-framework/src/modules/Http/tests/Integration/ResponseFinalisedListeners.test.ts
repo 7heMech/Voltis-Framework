@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { ResponseAlreadyFinalisedError } from "@voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { ResponseAlreadyFinalisedError } from "#voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import {
     flushTestLogger,
     installCapturingLogger,
     type CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `context.onResponseFinalised()` is how code that ran before a handler

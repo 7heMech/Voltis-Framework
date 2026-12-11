@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { PartDeclarations } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { PartDeclarations } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
 
 /**
  * Which table a part set was declared for: the one `parts()` names, or

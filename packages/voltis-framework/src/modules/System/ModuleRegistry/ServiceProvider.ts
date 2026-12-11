@@ -1,4 +1,4 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * Base class for userland service providers.

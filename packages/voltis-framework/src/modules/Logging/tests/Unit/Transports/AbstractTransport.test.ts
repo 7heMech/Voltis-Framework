@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { AbstractTransport } from "#voltis/modules/Logging/Transports/AbstractTransport";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { createWrittenTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The shared base every built-in transport extends: its defaults, its

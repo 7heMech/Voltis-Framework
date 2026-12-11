@@ -1,5 +1,5 @@
-import type { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /** How a process asked to stop ended, or why it could not be stopped. */
 export type TerminationOutcome =

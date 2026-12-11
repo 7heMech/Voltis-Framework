@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { AuthConfigValidator } from "@voltis/modules/Auth/Internal/AuthConfigValidator";
-import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { AuthConfigValidator } from "#voltis/modules/Auth/Internal/AuthConfigValidator";
+import { LocalPathRule } from "#voltis/modules/Auth/Internal/LocalPathRule";
 
 /**
  * Drift guard over both shipped apps: the addresses of the auth pages

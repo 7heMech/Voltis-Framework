@@ -2,12 +2,12 @@ import { afterEach } from "bun:test";
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 
-import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
-import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { ExitSignalName } from "#voltis/modules/Server/Instance/ExitSignalName";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** The signals a test delivers to a spawned app. */
 export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGHUP" | "SIGKILL";

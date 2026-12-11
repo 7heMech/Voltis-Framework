@@ -1,16 +1,16 @@
 import { describe, expect } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { ContractTestFunction } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { ContractTestFunction } from "#voltis/modules/Testing/Internal/Database/DriverConnectionContract";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 export type QueueDriverContractContext = {
     /** Names the driver under contract in the describe block. */

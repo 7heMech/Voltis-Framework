@@ -1,14 +1,14 @@
 import { join as joinPath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
-import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
+import { Command } from "#voltis/modules/Console/Command";
+import { ApplicationKeyGenerator } from "#voltis/modules/Console/Env/ApplicationKeyGenerator";
+import { EnvFileEditor } from "#voltis/modules/Console/Env/EnvFileEditor";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { InvalidKeyFormatError } from "#voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { KeyMaterial } from "#voltis/modules/Encryption/Types/KeyMaterial";
 
 /**
  * Implements `voltis key:rotate` — generates a fresh APP_KEY and

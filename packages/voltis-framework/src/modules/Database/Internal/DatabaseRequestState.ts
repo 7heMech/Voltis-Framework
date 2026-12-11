@@ -1,9 +1,9 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
-import type { OpenManualTransaction } from "@voltis/modules/Database/Types/OpenManualTransaction";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LastResortErrorWriter } from "#voltis/modules/Logging/LastResortErrorWriter";
+import type { OpenManualTransaction } from "#voltis/modules/Database/Types/OpenManualTransaction";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 
 /**
  * Per-invocation database state, resolved through the active request

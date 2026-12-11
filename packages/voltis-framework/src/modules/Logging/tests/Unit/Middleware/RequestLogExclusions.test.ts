@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { RequestLogExclusions } from "#voltis/modules/Logging/Middleware/RequestLogExclusions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `logging.requests.exclude` leaves paths out of the request log. An

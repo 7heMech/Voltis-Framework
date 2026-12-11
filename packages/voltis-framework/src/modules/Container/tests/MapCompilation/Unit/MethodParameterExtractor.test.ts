@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
-import { MethodParameterExtractor } from "@voltis/modules/Container/MapCompilation/MethodParameterExtractor";
-import { TypeReferenceNormaliser } from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+import { MethodParameterExtractor } from "#voltis/modules/Container/MapCompilation/MethodParameterExtractor";
+import { TypeReferenceNormaliser } from "#voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
 
 function parseClassDeclaration(sourceText: string): ts.ClassDeclaration
 {

@@ -1,4 +1,4 @@
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
 
 // The application event the tree's queued listeners hear.
 export class ParcelDispatchedEvent extends ApplicationEvent

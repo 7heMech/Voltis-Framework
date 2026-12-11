@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Signals/Interface/Facades/Trail.ts`.
-import { Lifetime, RequestScopedServiceSlot } from "@voltis/modules/Container/main";
-import type { ServiceContainer, ServiceToken } from "@voltis/modules/Container/main";
+import { Lifetime, RequestScopedServiceSlot } from "#voltis/modules/Container/main";
+import type { ServiceContainer, ServiceToken } from "#voltis/modules/Container/main";
 import { SignalTrail } from "../../Application/Services/SignalTrail";
 
 // The current request's trail, for code the container does not build: a

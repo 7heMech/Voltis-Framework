@@ -1,7 +1,7 @@
 import type { SingleBar } from "cli-progress";
 
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * The Voltis-defined progress surface handed back by `io.progress()` —

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
-import { InvalidCacheDirectiveError } from "@voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import { HttpHeaderError } from "#voltis/modules/Http/Headers/Errors/HttpHeaderError";
+import { InvalidCacheDirectiveError } from "#voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
 
 describe("CacheControl", () =>
 {

@@ -1,4 +1,4 @@
-import type { QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
+import type { QueuedMailData } from "#voltis/modules/Mail/Types/QueuedMailData";
 
 /**
  * Queued mails as the queue stores them, for the suites that hand the

@@ -1,4 +1,4 @@
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * What `withTrashed()` / `onlyTrashed()` take: a table reference, or an

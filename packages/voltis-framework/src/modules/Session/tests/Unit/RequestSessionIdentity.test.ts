@@ -1,21 +1,21 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
-import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
-import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { RequestSession } from "@voltis/modules/Session/RequestSession";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionUserIdError } from "#voltis/modules/Session/Errors/SessionUserIdError";
+import { SessionUserNotAttachedError } from "#voltis/modules/Session/Errors/SessionUserNotAttachedError";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentity } from "#voltis/modules/Session/Internal/SessionIdentity";
+import { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { RequestSession } from "#voltis/modules/Session/RequestSession";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * Who a request's session is, and what the request asks to change about

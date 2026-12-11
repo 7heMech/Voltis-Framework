@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import type { SessionManager } from "@voltis/modules/Session/SessionManager";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
-import type { SessionTestWiringOptions } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionInTransactionError } from "#voltis/modules/Session/Errors/SessionInTransactionError";
+import { SessionUserIdError } from "#voltis/modules/Session/Errors/SessionUserIdError";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import type { SessionManager } from "#voltis/modules/Session/SessionManager";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionEventRecording } from "#voltis/modules/Testing/Internal/Session/SessionEventRecording";
+import type { SessionTestWiringOptions } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `SessionManager`, the session store as code outside a request reaches

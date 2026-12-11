@@ -1,4 +1,4 @@
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 // APP_PORT defaults to 0 so the OS assigns a free port to every composed
 // instance — collision-free and parallel-safe. The detached child publishes

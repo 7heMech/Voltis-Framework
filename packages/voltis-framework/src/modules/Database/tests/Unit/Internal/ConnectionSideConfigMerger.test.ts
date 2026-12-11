@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 const BASE_ENTRY: DatabaseConnectionConfig = {
     driver: "postgres",

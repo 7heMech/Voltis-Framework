@@ -1,5 +1,5 @@
-import type { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import type { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 export type SerialisedSignatureArgument = {
     readonly name: string;

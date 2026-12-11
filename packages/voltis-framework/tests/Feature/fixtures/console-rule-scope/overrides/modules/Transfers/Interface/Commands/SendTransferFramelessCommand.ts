@@ -1,5 +1,5 @@
 // Composed over `console-app` as `modules/Transfers/Interface/Commands/SendTransferFramelessCommand.ts`.
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 import { TransferBudget } from "../../Application/Services/TransferBudget";
 import { SendTransferValidation } from "./SendTransferCommand";
 

@@ -1,8 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { ConsoleKernelDefinition } from "@voltis/modules/Console/ConsoleKernelDefinition";
-import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
-import { Application } from "@voltis/modules/System/main";
+import { ConsoleKernelDefinition } from "#voltis/modules/Console/ConsoleKernelDefinition";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import { JobKernelDefinition } from "#voltis/modules/Job/JobKernelDefinition";
+import { Application } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 

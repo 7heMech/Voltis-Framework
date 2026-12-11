@@ -4,17 +4,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { DetachedQueueLauncher } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
-import { QueueStartCheck } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import type { QueueStartCheckReport } from "@voltis/modules/Console/QueueControl/QueueStartCheck";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CaptureLogSeeder } from "@voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
-import { LowestFreeDescriptorProbe } from "@voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { DetachedQueueLauncher } from "#voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import { QueueStartCheck } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import type { QueueStartCheckReport } from "#voltis/modules/Console/QueueControl/QueueStartCheck";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CaptureLogSeeder } from "#voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
+import { LowestFreeDescriptorProbe } from "#voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * The check `queue:restart` runs before it stops the running workers: it

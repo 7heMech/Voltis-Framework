@@ -1,7 +1,7 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { setGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { setGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Wires the Events module: one `EventDispatcher` per boot, published on

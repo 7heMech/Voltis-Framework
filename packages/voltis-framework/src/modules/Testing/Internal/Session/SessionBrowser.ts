@@ -1,4 +1,4 @@
-import type { SentRequest, SessionKernelHarness, SessionRequestOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest, SessionKernelHarness, SessionRequestOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 
 /**
  * A client of a `SessionKernelHarness` that holds the session cookie as a

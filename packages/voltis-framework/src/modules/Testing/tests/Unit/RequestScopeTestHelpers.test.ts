@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     runInEndingTestRequestScope,
     runInTestRequestScope,
     testRequestFrame,
-} from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+} from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
  * The request-scope helpers the suites open frames with: a TEST frame

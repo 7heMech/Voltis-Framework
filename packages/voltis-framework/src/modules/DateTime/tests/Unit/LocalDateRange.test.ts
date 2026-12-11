@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { Duration, Instant, LocalDate, LocalDateTime } from "voltis/datetime";
 import type { IanaTimeZone } from "voltis/datetime";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
 
 /**
  * A `LocalDate` lies within the dates of `Instant.EARLIEST` and

@@ -1,8 +1,8 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
-import type { PartsOf } from "@voltis/modules/Database/Orm/Types/PartsOf";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ColumnOf } from "#voltis/modules/Database/Orm/Types/ColumnOf";
+import type { PartsOf } from "#voltis/modules/Database/Orm/Types/PartsOf";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /**
  * What `ownsMany()` / `ownsOne()` declare about a part:

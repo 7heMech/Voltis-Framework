@@ -1,7 +1,7 @@
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
-import { UnresolvedMiddlewareKeyLocation } from "@voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
-import { UnresolvedMiddlewareKeyError } from "@voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareRouteReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import { UnresolvedMiddlewareKeyLocation } from "#voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
+import { UnresolvedMiddlewareKeyError } from "#voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
 
 /**
  * Post-compile cast: asserts that a route middleware entry is a resolved

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Expand/Interface/Controllers/ExpandController.ts`.
-import { Context, Controller, HttpResponse, bindController } from "@voltis/modules/Http/main";
+import { Context, Controller, HttpResponse, bindController } from "#voltis/modules/Http/main";
 
 /**
  * Drives the bracket-key input-expansion feature suite. Each action echoes the

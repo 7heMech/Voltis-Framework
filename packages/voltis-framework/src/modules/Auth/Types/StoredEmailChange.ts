@@ -1,4 +1,4 @@
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A change of email address that has been written, for what follows

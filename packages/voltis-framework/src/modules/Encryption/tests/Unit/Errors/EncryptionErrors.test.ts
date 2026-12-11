@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { EncryptionConfigInvalidError } from "@voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
-import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
-import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
-import { IvCounterSaturatedError } from "@voltis/modules/Encryption/Errors/IvCounterSaturatedError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
-import { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { EncryptionConfigInvalidError } from "#voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
+import { EncryptionConfigMissingError } from "#voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionKeyMissingError } from "#voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
+import { InvalidKeyFormatError } from "#voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { InvalidPayloadError } from "#voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { IvCounterSaturatedError } from "#voltis/modules/Encryption/Errors/IvCounterSaturatedError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
+import { UnsupportedPayloadVersionError } from "#voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 describe("Encryption error taxonomy", () =>
 {

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { CommandListRenderer, type CommandListEntry } from "@voltis/modules/Console/Rendering/CommandListRenderer";
-import { GlobalOptionDefinitions } from "@voltis/modules/Console/Signature/GlobalOptionDefinitions";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { CommandListRenderer, type CommandListEntry } from "#voltis/modules/Console/Rendering/CommandListRenderer";
+import { GlobalOptionDefinitions } from "#voltis/modules/Console/Signature/GlobalOptionDefinitions";
 
 type CapturedIo = {
     readonly io: ConsoleIo;

@@ -1,5 +1,5 @@
-import type { OwnedPart } from "@voltis/modules/Database/Orm/Parts/OwnedPart";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { OwnedPart } from "#voltis/modules/Database/Orm/Parts/OwnedPart";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
 
 /** What one declared part loads as: an array, or one part or `null`. */
 type PartValueOf<Declaration> =

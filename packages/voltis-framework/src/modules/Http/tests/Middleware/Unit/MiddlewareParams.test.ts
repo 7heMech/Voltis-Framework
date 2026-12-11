@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
-import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
-import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareResolver } from "#voltis/modules/Http/Middleware/MiddlewareResolver";
+import { MiddlewareRunner } from "#voltis/modules/Http/Middleware/MiddlewareRunner";
+import { MiddlewareStackBuilder } from "#voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import {
     isBoundMiddlewareReference,
     resolveMiddlewareIdentity,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 
 // ---------------------------------------------------------------------------
 // Shared middleware fixtures

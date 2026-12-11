@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Thrown by `EmailVerification.verify()` when the code the signed-in

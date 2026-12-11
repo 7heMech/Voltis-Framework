@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import type { BindNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { InsertStatementNode, MergeStatementNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import { MergeMatch } from "#voltis/modules/Database/Query/Ast/MergeMatch";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { mergeAction } from "#voltis/modules/Database/Query/Helpers/mergeAction";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import type { BindNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { InsertStatementNode, MergeStatementNode, StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The write statements, golden. Two facts beyond the text are pinned

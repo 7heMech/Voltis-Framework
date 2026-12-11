@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { Context } from "@voltis/modules/Http/Context";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { Context } from "#voltis/modules/Http/Context";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { StoreDisposalRecorder } from "#voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createJsonRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * Pins the per-request lifetime of the request-scoped instance store created in

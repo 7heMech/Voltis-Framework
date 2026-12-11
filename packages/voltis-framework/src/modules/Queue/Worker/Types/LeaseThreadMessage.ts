@@ -1,7 +1,7 @@
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import type { LeaseRenewalFailure } from "@voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
-import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { LeaseRenewalFailure } from "#voltis/modules/Queue/Worker/Types/LeaseRenewalFailure";
+import type { ThreadDeadline } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /** What a lease thread is started with, as its `workerData`. */
 export type LeaseThreadStart = {

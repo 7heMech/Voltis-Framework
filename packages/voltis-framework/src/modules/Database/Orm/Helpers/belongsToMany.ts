@@ -1,7 +1,7 @@
-import { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationDeclarationsFrom } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { RelationNameRules } from "@voltis/modules/Database/Orm/Types/RelationNameRules";
+import { Relation } from "#voltis/modules/Database/Orm/Relations/Relation";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationDeclarationsFrom } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { RelationNameRules } from "#voltis/modules/Database/Orm/Types/RelationNameRules";
 
 /**
  * Declares a relation through a pivot table, inside `relations()`: the

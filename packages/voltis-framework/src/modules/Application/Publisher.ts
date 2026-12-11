@@ -1,4 +1,4 @@
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
 
 /**
  * The base of a publisher: one class that declares every domain event

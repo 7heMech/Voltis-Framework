@@ -1,6 +1,6 @@
 // Composed over `console-app` as `modules/Transfers/Interface/Commands/SendTransferCommand.ts`.
-import { Command, CommandValidation, defineSignature } from "@voltis/modules/Console/main";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { Command, CommandValidation, defineSignature } from "#voltis/modules/Console/main";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 import { TransferBudget } from "../../Application/Services/TransferBudget";
 
 // Declared before the commands so their static initialisers can reference

@@ -1,7 +1,7 @@
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { FakeDriverConnectionOptions } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { ConnectionFactory } from "#voltis/modules/Database/Types/ConnectionFactory";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { FakeDriverConnectionOptions } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * One creation held open by `deferCreations()` — the test settles it

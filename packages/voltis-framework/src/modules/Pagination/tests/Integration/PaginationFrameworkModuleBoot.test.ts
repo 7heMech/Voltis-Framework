@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { clearGlobalConfigState, installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigMissingError } from "#voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { PaginationFrameworkModule } from "#voltis/modules/Pagination/PaginationFrameworkModule";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { clearGlobalConfigState, installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { paginationConfig } from "#voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
 
 /**
  * `PaginationFrameworkModule.register()` against a real config

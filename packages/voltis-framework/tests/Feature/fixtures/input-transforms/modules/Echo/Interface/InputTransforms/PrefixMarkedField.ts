@@ -1,4 +1,4 @@
-import type { InputTransform } from "@voltis/modules/Http/main";
+import type { InputTransform } from "#voltis/modules/Http/main";
 import { MarkerService } from "../../Infrastructure/Services/MarkerService";
 
 /**

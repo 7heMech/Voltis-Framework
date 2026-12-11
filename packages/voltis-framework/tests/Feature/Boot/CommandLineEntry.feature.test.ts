@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Application } from "@voltis/modules/System/main";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { Application } from "#voltis/modules/System/main";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RecordingScheduleTimers } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RecordingScheduleTimers } from "#voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
 
 /**
  * The recording timer seam the scheduling suites drive a `ScheduleRunner`

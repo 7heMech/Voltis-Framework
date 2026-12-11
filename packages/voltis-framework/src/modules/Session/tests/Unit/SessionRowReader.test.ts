@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionRowReader } from "@voltis/modules/Session/Drivers/Database/SessionRowReader";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import type { StoredSessionRow } from "@voltis/modules/Session/Types/StoredSessionRow";
+import { SessionRowReader } from "#voltis/modules/Session/Drivers/Database/SessionRowReader";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import type { StoredSessionRow } from "#voltis/modules/Session/Types/StoredSessionRow";
 
 /**
  * A stored session row comes from outside the process: other code may

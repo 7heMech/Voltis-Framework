@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { Context } from "@voltis/modules/Http/Context";
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import { CacheHeaderGuard } from "@voltis/modules/Http/Headers/CacheHeaderGuard";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { Context } from "#voltis/modules/Http/Context";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import { CacheHeaderGuard } from "#voltis/modules/Http/Headers/CacheHeaderGuard";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `CacheHeaderGuard` decides, as a response is finalised, what its cache

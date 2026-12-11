@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * The mails the driver suites hand a driver directly. Every message id is

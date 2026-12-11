@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
-import { ReferentialActions } from "@voltis/modules/Database/Schema/Constraints/ReferentialActions";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
+import { ReferentialActions } from "#voltis/modules/Database/Schema/Constraints/ReferentialActions";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
 
 /**
  * `ReferentialActions` is the one place a `references()` call's

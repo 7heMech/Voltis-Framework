@@ -1,4 +1,4 @@
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * Where an identity stands: assigned, with its id, or pending until the

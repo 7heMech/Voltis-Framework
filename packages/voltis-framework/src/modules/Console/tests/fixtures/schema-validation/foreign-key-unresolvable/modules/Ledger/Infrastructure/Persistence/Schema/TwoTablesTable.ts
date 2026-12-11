@@ -1,4 +1,4 @@
-import { bigint, foreignKey, idPrimaryKey, table } from "@voltis/modules/Database/main";
+import { bigint, foreignKey, idPrimaryKey, table } from "#voltis/modules/Database/main";
 import { teams } from "./TeamsTable";
 import { users } from "./UsersTable";
 

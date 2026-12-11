@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `modules/HostileProbe/HostileProbeModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { registerHostileProbeRoutes } from "./Interface/Routes/hostile-probe.routes";
 
 /**

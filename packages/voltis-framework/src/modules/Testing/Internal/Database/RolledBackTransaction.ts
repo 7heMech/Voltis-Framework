@@ -1,6 +1,6 @@
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * Runs a case's work inside a database transaction that is rolled back

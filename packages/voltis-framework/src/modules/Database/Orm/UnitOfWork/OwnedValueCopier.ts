@@ -1,6 +1,6 @@
-import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/OwnedObjectLookup";
+import { UncopyableEntityError } from "#voltis/modules/Database/Errors/UncopyableEntityError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { OwnedObjectLookup } from "#voltis/modules/Database/Orm/Types/OwnedObjectLookup";
 
 /**
  * Which way a copy runs: into an object a request owns, as a value

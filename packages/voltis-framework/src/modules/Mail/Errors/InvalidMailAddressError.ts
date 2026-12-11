@@ -1,5 +1,5 @@
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when an address given to a mail is not one an email can be sent

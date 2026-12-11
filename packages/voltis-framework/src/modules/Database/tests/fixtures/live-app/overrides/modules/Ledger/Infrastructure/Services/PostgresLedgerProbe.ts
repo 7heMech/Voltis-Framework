@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Infrastructure/Services/PostgresLedgerProbe.ts`.
-import { db } from "@voltis/modules/Database/main";
+import { db } from "#voltis/modules/Database/main";
 
 import type { LedgerProbeInterface } from "../../Application/Contracts/LedgerProbeInterface";
 

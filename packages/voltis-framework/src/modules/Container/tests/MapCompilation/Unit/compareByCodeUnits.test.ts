@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
+import { compareByCodeUnits } from "#voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
 
 /**
  * The one order the compiled class registry lists module files in and

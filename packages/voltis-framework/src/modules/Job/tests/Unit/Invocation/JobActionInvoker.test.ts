@@ -1,33 +1,33 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { JobActionInvoker, type JobInvocation } from "@voltis/modules/Job/Invocation/JobActionInvoker";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { Job } from "#voltis/modules/Application/Job";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobExceptionHandlerConstructor } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { JobActionInvoker, type JobInvocation } from "#voltis/modules/Job/Invocation/JobActionInvoker";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     type CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `JobActionInvoker` builds a job through the container, binds the

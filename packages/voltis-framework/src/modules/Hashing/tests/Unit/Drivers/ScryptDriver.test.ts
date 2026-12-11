@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import type { ScryptConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import type { ScryptConfig } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 function makeDriver(overrides: Partial<ScryptConfig> = {}): ScryptDriver
 {

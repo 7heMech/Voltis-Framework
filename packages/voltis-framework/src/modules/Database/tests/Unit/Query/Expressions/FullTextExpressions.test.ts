@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { phraseTsQuery } from "@voltis/modules/Database/Query/Helpers/phraseTsQuery";
-import { plainTsQuery } from "@voltis/modules/Database/Query/Helpers/plainTsQuery";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { tsHeadline } from "@voltis/modules/Database/Query/Helpers/tsHeadline";
-import { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
-import { tsRank } from "@voltis/modules/Database/Query/Helpers/tsRank";
-import { tsRankCd } from "@voltis/modules/Database/Query/Helpers/tsRankCd";
-import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { webSearchTsQuery } from "@voltis/modules/Database/Query/Helpers/webSearchTsQuery";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { phraseTsQuery } from "#voltis/modules/Database/Query/Helpers/phraseTsQuery";
+import { plainTsQuery } from "#voltis/modules/Database/Query/Helpers/plainTsQuery";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { tsHeadline } from "#voltis/modules/Database/Query/Helpers/tsHeadline";
+import { tsQuery } from "#voltis/modules/Database/Query/Helpers/tsQuery";
+import { tsRank } from "#voltis/modules/Database/Query/Helpers/tsRank";
+import { tsRankCd } from "#voltis/modules/Database/Query/Helpers/tsRankCd";
+import { tsvector } from "#voltis/modules/Database/Schema/Helpers/tsvector";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { webSearchTsQuery } from "#voltis/modules/Database/Query/Helpers/webSearchTsQuery";
 
 /**
  * Full text. `matches(text)` is deliberately the SAFE default: a

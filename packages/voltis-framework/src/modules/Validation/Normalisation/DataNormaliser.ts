@@ -1,9 +1,9 @@
-import { PathMutator } from "@voltis/modules/Validation/Normalisation/PathMutator";
+import { PathMutator } from "#voltis/modules/Validation/Normalisation/PathMutator";
 import type {
     NormaliseOperation,
     TransformFunction,
-} from "@voltis/modules/Validation/Normalisation/Types/NormaliseOperation";
-import { ValueCoercer } from "@voltis/modules/Validation/Normalisation/ValueCoercer";
+} from "#voltis/modules/Validation/Normalisation/Types/NormaliseOperation";
+import { ValueCoercer } from "#voltis/modules/Validation/Normalisation/ValueCoercer";
 
 /**
  * Fluent builder for shaping the raw request body inside

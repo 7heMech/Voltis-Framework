@@ -1,15 +1,15 @@
-import { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnEncryption, EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
-import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
-import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnEncryption, EncryptedPlaintextKind } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnOwner } from "#voltis/modules/Database/Schema/Types/ColumnOwner";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { GeneratedColumnOptions } from "#voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+import type { GeneratedExpression } from "#voltis/modules/Database/Schema/Types/GeneratedExpression";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
+import type { ReferencesThunk } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /** What distinguishes one encrypted declaration from another. */
 export type EncryptedColumnFacts = {

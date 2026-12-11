@@ -1,10 +1,10 @@
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { IsNullableSource } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { QuerySource } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { TableColumns } from "@voltis/modules/Database/Schema/Types/TableColumns";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { IsNullableSource } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { QuerySource } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { TableColumns } from "#voltis/modules/Database/Schema/Types/TableColumns";
 
 /** A table reference or a column set inside `select()` stands for each of its columns — expanded in place, everything else kept. */
 export type ExpandTables<Items extends readonly unknown[]> = {

@@ -1,4 +1,4 @@
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
 
 /**
  * What `MigrationFolder.list()` found: no folder, files whose names are

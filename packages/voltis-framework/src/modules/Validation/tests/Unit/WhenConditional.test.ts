@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * Comprehensive coverage for `.when(dependencyPath, spec)`. Pins the

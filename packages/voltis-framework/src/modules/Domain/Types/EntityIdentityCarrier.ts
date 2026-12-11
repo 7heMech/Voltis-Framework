@@ -1,6 +1,6 @@
-import type { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
+import type { EntityIdentityProtocol } from "#voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * Any object implementing the identity protocol: an `Entity` from any

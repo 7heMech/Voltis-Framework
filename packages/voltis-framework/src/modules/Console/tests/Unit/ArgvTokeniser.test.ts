@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ArgvTokeniser, ArgvTokenKind, type ArgvToken } from "@voltis/modules/Console/Parsing/ArgvTokeniser";
+import { ArgvTokeniser, ArgvTokenKind, type ArgvToken } from "#voltis/modules/Console/Parsing/ArgvTokeniser";
 
 /**
  * Shape-level coverage for the deliberately dumb tokeniser: it only

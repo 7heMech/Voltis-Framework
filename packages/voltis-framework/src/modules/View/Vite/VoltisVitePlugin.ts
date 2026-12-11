@@ -3,14 +3,14 @@ import { basename as basenamePath, dirname as dirnamePath, join as joinPath, res
 
 import type { ConfigEnv, Plugin, UserConfig, ViteDevServer } from "vite";
 
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { FrontEndDevelopmentServerOrigin } from "@voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
-import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath";
-import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
-import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
-import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
-import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
-import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { FrontEndDevelopmentServerOrigin } from "#voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
+import { RelativeAssetPath } from "#voltis/modules/View/Assets/RelativeAssetPath";
+import { ValueKind } from "#voltis/modules/View/Errors/ValueKind";
+import { BrowserImportGuard } from "#voltis/modules/View/Vite/BrowserImportGuard";
+import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
+import type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
 
 /**
  * The Vite plugin that fits an application's front end to its Voltis

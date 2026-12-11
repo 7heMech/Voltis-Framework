@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedFetch";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ScriptedFetch } from "#voltis/modules/Testing/Internal/Client/ScriptedFetch";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `voltis/client`'s suites send through this fetch. A fetch that

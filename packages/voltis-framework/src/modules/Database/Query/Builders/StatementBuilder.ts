@@ -1,18 +1,18 @@
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import { ExplainPlanParser } from "@voltis/modules/Database/Query/Execution/ExplainPlanParser";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
-import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { CompileOptions } from "@voltis/modules/Database/Query/Grammar/Types/CompileOptions";
-import type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ExplainPlan } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ExplainPlanParser } from "#voltis/modules/Database/Query/Execution/ExplainPlanParser";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SingleValueExtractor } from "#voltis/modules/Database/Internal/SingleValueExtractor";
+import { StatementNature } from "#voltis/modules/Database/Query/Builders/Internal/StatementNature";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { CompileOptions } from "#voltis/modules/Database/Query/Grammar/Types/CompileOptions";
+import type { ExplainOptions } from "#voltis/modules/Database/Query/Execution/Types/ExplainOptions";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExplainPlan } from "#voltis/modules/Database/Query/Execution/Types/ExplainPlan";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * What every builder shares: the debugging and explain surface over

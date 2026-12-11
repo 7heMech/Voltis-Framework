@@ -1,5 +1,5 @@
-import { ContentTypeHeaderParser } from "@voltis/modules/Http/Headers/ContentTypeHeaderParser";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { ContentTypeHeaderParser } from "#voltis/modules/Http/Headers/ContentTypeHeaderParser";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
 
 /**
  * Immutable value object representing a parsed HTTP Content-Type header.

@@ -2,11 +2,11 @@ import { Instant } from "voltis/datetime";
 
 import { describe, expect, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { createTestLogRecord, createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord, createWrittenTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The JSON formatter's line shape, its expansion of errors and its handling

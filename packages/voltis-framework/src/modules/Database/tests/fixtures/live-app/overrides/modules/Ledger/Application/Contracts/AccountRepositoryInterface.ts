@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Application/Contracts/AccountRepositoryInterface.ts`.
-import type { AggregateRepositoryContract } from "@voltis/modules/Application/main";
+import type { AggregateRepositoryContract } from "#voltis/modules/Application/main";
 
 import type { Account } from "../../Domain/Entities/Account";
 

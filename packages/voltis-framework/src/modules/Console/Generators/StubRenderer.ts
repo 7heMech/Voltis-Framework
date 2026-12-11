@@ -1,4 +1,4 @@
-import { StubRenderingError } from "@voltis/modules/Console/Errors/StubRenderingError";
+import { StubRenderingError } from "#voltis/modules/Console/Errors/StubRenderingError";
 
 const stubTokenPattern = /\{\{\s*(\w+)\s*\}\}/g;
 

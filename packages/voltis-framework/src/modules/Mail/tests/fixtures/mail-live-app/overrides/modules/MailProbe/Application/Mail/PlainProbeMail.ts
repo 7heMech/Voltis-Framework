@@ -1,5 +1,5 @@
 // Composed over `queue-live-app` as `modules/MailProbe/Application/Mail/PlainProbeMail.ts`.
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * A mail class that declares no `displayName`, as an application's own

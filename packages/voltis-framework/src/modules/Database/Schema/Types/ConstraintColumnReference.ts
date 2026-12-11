@@ -1,4 +1,4 @@
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * What the plain-column positions of the constraint helpers take: a

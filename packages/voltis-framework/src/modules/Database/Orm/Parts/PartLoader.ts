@@ -1,14 +1,14 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
-import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { OwnedPartBinding } from "#voltis/modules/Database/Orm/Types/OwnedPartBinding";
+import type { RepositoryQueryState } from "#voltis/modules/Database/Orm/Types/RepositoryQueryState";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import type { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * One part's rows for a batch of owners, grouped by the normalised owner

@@ -1,11 +1,11 @@
-import { DynamicRouteCompiler, type DynamicRouteCompileEntry } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
-import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
-import { DynamicRoutePatternCompiler } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
-import type { RoutePatternVariant } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
-import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
-import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import { DynamicRouteCompiler, type DynamicRouteCompileEntry } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
+import { DynamicRouteMatcher } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
+import { DynamicRoutePatternCompiler } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
+import type { RoutePatternVariant } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+import { RegexRouteMatcher } from "#voltis/modules/Http/Routing/RegexRouteMatcher";
+import { StaticRouteTable } from "#voltis/modules/Http/Routing/StaticRouteTable";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
 
 export type CompiledRouterArtifacts = {
     readonly staticRouteTable: StaticRouteTable;

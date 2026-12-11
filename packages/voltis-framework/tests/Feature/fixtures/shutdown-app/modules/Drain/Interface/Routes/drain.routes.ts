@@ -1,4 +1,4 @@
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { DrainController } from "../Controllers/DrainController";
 
 // Routes exercised by the graceful-drain feature suite. Each maps to a

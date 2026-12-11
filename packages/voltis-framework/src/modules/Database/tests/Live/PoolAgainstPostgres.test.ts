@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendCount, waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
+import { ConnectionAcquireTimeoutError } from "#voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { PoolClosedError } from "#voltis/modules/Database/Errors/PoolClosedError";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitForValue, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
 
 /**
  * The pool proven over real backends: the cap observed in

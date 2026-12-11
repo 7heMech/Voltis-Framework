@@ -1,5 +1,5 @@
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Attaches a snapshot of the process's memory usage to each record.

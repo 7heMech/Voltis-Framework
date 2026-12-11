@@ -1,19 +1,19 @@
 import { existsSync } from "node:fs";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
-import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
-import { ControlFileClock } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/ControlFileClock";
-import { SharedLogControl } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
-import { SharedLogLine } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogLine";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { LogLevel, logLevelName } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import type { RotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
+import { ControlFileClock } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/ControlFileClock";
+import { SharedLogControl } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
+import { SharedLogLine } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogLine";
 
 /**
  * What a writer is told to do, read from its command line by

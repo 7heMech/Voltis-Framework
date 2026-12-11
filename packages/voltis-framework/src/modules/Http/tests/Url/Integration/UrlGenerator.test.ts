@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { Uri } from "@voltis/modules/Http/Url/Uri";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
-import { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
-import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { UnknownRouteActionError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
+import { AmbiguousRouteActionError } from "#voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { MissingRouteParameterError } from "#voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for {@link UrlGenerator}'s NON-SIGNING surface — `to`,

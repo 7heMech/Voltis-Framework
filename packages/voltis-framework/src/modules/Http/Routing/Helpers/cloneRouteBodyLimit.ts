@@ -1,4 +1,4 @@
-import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
+import type { RouteBodyLimit } from "#voltis/modules/Http/Routing/Types/RouteBodyLimit";
 
 /**
  * An independent copy of a route's body-limit holder — group inheritance

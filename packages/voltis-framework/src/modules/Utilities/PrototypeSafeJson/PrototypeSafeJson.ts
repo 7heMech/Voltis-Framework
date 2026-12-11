@@ -1,5 +1,5 @@
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { UnremovableJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { UnremovableJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
 
 /**
  * What to do with a prototype-pollution vector when one is found:

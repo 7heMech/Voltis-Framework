@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ApplicationEvent } from "@voltis/modules/Application/main";
-import { EventDispatcher, EventDispatcherClosedError, Events } from "@voltis/modules/Events/main";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ApplicationEvent } from "#voltis/modules/Application/main";
+import { EventDispatcher, EventDispatcherClosedError, Events } from "#voltis/modules/Events/main";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { EventsAppFixture } from "../Support/EventsAppFixture";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

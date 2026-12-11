@@ -1,6 +1,6 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import type { JobPayloadRefusalReason } from "#voltis/modules/Job/Types/JobPayloadRefusalReason";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
 
 /**
  * Thrown when a job's payload, or an event queued for a listener, cannot

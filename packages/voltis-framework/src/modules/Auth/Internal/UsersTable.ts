@@ -1,20 +1,20 @@
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthTableInspector } from "@voltis/modules/Auth/Install/AuthTableInspector";
-import { AuthTableInstaller } from "@voltis/modules/Auth/Install/AuthTableInstaller";
-import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import { MissingAuthTable } from "@voltis/modules/Auth/Internal/MissingAuthTable";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { FrameworkUsersTable } from "@voltis/modules/Auth/Types/FrameworkUsersTable";
-import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
-import type { StoredUserRow } from "@voltis/modules/Auth/Types/StoredUserRow";
-import type { UserCredentials } from "@voltis/modules/Auth/Types/UserCredentials";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthTableInspector } from "#voltis/modules/Auth/Install/AuthTableInspector";
+import { AuthTableInstaller } from "#voltis/modules/Auth/Install/AuthTableInstaller";
+import type { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { MissingAuthTable } from "#voltis/modules/Auth/Internal/MissingAuthTable";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { FrameworkUsersTable } from "#voltis/modules/Auth/Types/FrameworkUsersTable";
+import type { LockedUserRow } from "#voltis/modules/Auth/Types/LockedUserRow";
+import type { StoredUserRow } from "#voltis/modules/Auth/Types/StoredUserRow";
+import type { UserCredentials } from "#voltis/modules/Auth/Types/UserCredentials";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The app's users table as the Auth module reads and writes it: the one

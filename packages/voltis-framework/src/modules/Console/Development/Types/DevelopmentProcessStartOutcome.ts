@@ -1,4 +1,4 @@
-import type { SupervisedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SupervisedDevelopmentProcess";
+import type { SupervisedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SupervisedDevelopmentProcess";
 
 /**
  * How an attempt to start one of the `dev` command's processes ended:

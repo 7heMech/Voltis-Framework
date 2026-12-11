@@ -1,11 +1,11 @@
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import type { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
-import type { MailHistoryTableInstaller } from "@voltis/modules/Mail/History/MailHistoryTableInstaller";
-import type { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
-import { Mailer } from "@voltis/modules/Mail/Mailer";
-import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { PendingMail } from "@voltis/modules/Mail/PendingMail";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import type { MailHistory } from "#voltis/modules/Mail/History/MailHistory";
+import type { MailHistoryTableInstaller } from "#voltis/modules/Mail/History/MailHistoryTableInstaller";
+import type { MailDispatcher } from "#voltis/modules/Mail/Internal/MailDispatcher";
+import { Mailer } from "#voltis/modules/Mail/Mailer";
+import type { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { PendingMail } from "#voltis/modules/Mail/PendingMail";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
 
 /**
  * Sends the application's mail: the mailers `config/mail.ts` declares,

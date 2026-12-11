@@ -1,18 +1,18 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { ValidationConfigInvalidError } from "@voltis/modules/Validation/Config/ValidationConfigInvalidError";
-import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
-import { setGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
-import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
-import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
-import { setGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { ValidationConfigInvalidError } from "#voltis/modules/Validation/Config/ValidationConfigInvalidError";
+import { ValidationConfigMissingError } from "#voltis/modules/Validation/Config/ValidationConfigMissingError";
+import { setGlobalNamedRuleResolver } from "#voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+import { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
+import { RuleResolver } from "#voltis/modules/Validation/Registry/RuleResolver";
+import { setGlobalRuleRegistry } from "#voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import {
     DEFAULT_MAX_STRING_LENGTH,
     setGlobalMaxArrayItems,
     setGlobalMaxStringLength,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Config keys the Validation module reads at boot. `maxArrayItems` is

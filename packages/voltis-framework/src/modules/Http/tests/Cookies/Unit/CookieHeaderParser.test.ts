@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { CookieHeaderParser } from "@voltis/modules/Http/Cookies/CookieHeaderParser";
-import { SetCookieSerializer } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { CookieHeaderParser } from "#voltis/modules/Http/Cookies/CookieHeaderParser";
+import { SetCookieSerializer } from "#voltis/modules/Http/Cookies/SetCookieSerializer";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
 
 /**
  * CookieHeaderParser.parse turns the inbound request `Cookie` header — a

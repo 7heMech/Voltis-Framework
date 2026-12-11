@@ -1,6 +1,6 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
-import { GlobalOptionDefinitions } from "@voltis/modules/Console/Signature/GlobalOptionDefinitions";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
+import { GlobalOptionDefinitions } from "#voltis/modules/Console/Signature/GlobalOptionDefinitions";
 
 export type CommandListEntry = {
     readonly name: string;

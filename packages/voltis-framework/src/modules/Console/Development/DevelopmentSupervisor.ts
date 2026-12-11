@@ -1,31 +1,31 @@
 import { existsSync, rmSync } from "node:fs";
 import { dirname as dirnamePath } from "node:path";
 
-import { DevelopmentPidFile } from "@voltis/modules/Console/Development/DevelopmentPidFile";
-import { DevelopmentProcessSpawner } from "@voltis/modules/Console/Development/DevelopmentProcessSpawner";
-import { SourceChangeWatcher } from "@voltis/modules/Console/Development/SourceChangeWatcher";
-import type { DevelopmentEnding } from "@voltis/modules/Console/Development/Types/DevelopmentEnding";
-import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
-import type { DevelopmentProcessStartOutcome } from "@voltis/modules/Console/Development/Types/DevelopmentProcessStartOutcome";
-import type { DevelopmentSupervisorOptions } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorOptions";
-import type { DevelopmentSupervisorTimings } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
-import type { SourceWatch } from "@voltis/modules/Console/Development/Types/SourceWatch";
-import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
-import type { SupervisedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SupervisedDevelopmentProcess";
-import { WatchedSourcePaths } from "@voltis/modules/Console/Development/WatchedSourcePaths";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { BrowserReloadMarker } from "@voltis/modules/View/Assets/BrowserReloadMarker";
-import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { DevelopmentPidFile } from "#voltis/modules/Console/Development/DevelopmentPidFile";
+import { DevelopmentProcessSpawner } from "#voltis/modules/Console/Development/DevelopmentProcessSpawner";
+import { SourceChangeWatcher } from "#voltis/modules/Console/Development/SourceChangeWatcher";
+import type { DevelopmentEnding } from "#voltis/modules/Console/Development/Types/DevelopmentEnding";
+import type { DevelopmentProcessExit } from "#voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { DevelopmentProcessStartOutcome } from "#voltis/modules/Console/Development/Types/DevelopmentProcessStartOutcome";
+import type { DevelopmentSupervisorOptions } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorOptions";
+import type { DevelopmentSupervisorTimings } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
+import type { SourceWatch } from "#voltis/modules/Console/Development/Types/SourceWatch";
+import type { SpawnedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+import type { SupervisedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SupervisedDevelopmentProcess";
+import { WatchedSourcePaths } from "#voltis/modules/Console/Development/WatchedSourcePaths";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { BrowserReloadMarker } from "#voltis/modules/View/Assets/BrowserReloadMarker";
+import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 /**
  * What `voltis dev` runs: the application's server, started again each

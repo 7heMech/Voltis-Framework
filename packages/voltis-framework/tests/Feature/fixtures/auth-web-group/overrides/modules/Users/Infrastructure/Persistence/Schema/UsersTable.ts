@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Users/Infrastructure/Persistence/Schema/UsersTable.ts`.
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The app's users table: the framework's columns and two of the app's

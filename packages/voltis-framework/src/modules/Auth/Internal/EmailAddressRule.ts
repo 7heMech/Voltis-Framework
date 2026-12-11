@@ -1,5 +1,5 @@
-import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
+import { InvalidMailAddressError } from "#voltis/modules/Mail/Errors/InvalidMailAddressError";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
 
 /**
  * Judges an email address, for every entry point of the Auth module

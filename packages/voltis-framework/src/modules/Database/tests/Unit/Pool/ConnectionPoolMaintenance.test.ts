@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import type { ConnectionFactory } from "#voltis/modules/Database/Types/ConnectionFactory";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
 
 const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     min: 0,

@@ -1,10 +1,10 @@
-import type { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
-import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import type { SessionClient } from "@voltis/modules/Session/Types/SessionClient";
-import type { SessionCookieChange, SessionFinalisation, SessionStoredState } from "@voltis/modules/Session/Types/SessionFinalisation";
-import type { SessionHeldLock } from "@voltis/modules/Session/Types/SessionHeldLock";
-import type { SessionLoading } from "@voltis/modules/Session/Types/SessionLoading";
+import type { SessionIdentity } from "#voltis/modules/Session/Internal/SessionIdentity";
+import type { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import type { SessionClient } from "#voltis/modules/Session/Types/SessionClient";
+import type { SessionCookieChange, SessionFinalisation, SessionStoredState } from "#voltis/modules/Session/Types/SessionFinalisation";
+import type { SessionHeldLock } from "#voltis/modules/Session/Types/SessionHeldLock";
+import type { SessionLoading } from "#voltis/modules/Session/Types/SessionLoading";
 
 /**
  * One request's session as the lifecycle holds it between starting it

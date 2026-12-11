@@ -1,5 +1,5 @@
-import type { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
-import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { ChunkBoundary } from "#voltis/modules/Database/Types/ChunkBoundary";
+import type { QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
 
 /** A column of the query's first source — the table a keyset walk keys on. */
 export type ColumnOfFirstSource<State extends QueryState> = {

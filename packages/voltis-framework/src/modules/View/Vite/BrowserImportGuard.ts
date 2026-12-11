@@ -8,8 +8,8 @@ import {
     sep as pathSeparator,
 } from "node:path";
 
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
-import type { ServerImportRefusal } from "@voltis/modules/View/Vite/Types/ServerImportRefusal";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import type { ServerImportRefusal } from "#voltis/modules/View/Vite/Types/ServerImportRefusal";
 
 /**
  * Refuses an import of server code by the browser's code, for the
@@ -184,7 +184,7 @@ export class BrowserImportGuard
             return { description: "the framework's server code", ruleSentences: [BrowserImportGuard.frameworkRule()] };
         }
 
-        if (importedPath.startsWith("@voltis/"))
+        if (importedPath.startsWith("#voltis/"))
         {
             return {
                 description: "the framework's own source, which only the framework imports",

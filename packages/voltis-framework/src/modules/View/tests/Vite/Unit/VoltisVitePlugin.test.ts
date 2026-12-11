@@ -6,11 +6,11 @@ import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from
 
 import type { ConfigEnv, Plugin, UserConfig, ViteDevServer } from "vite";
 
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
-import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
-import { voltis } from "@voltis/modules/View/Vite/Helpers/voltis";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
+import { voltis } from "#voltis/modules/View/Vite/Helpers/voltis";
 
 /**
  * The address the plugin gives Vite's development server is written

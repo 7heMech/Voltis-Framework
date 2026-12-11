@@ -1,28 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
-import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SessionStreamLease } from "#voltis/modules/Database/Transactions/SessionStreamLease";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "#voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { TransactionRunnerTestFactory } from "#voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { TransactionStatementContext } from "#voltis/modules/Database/Types/TransactionStatementContext";
 
 /**
  * A stream's lease INSIDE a transaction. It shares no machinery with

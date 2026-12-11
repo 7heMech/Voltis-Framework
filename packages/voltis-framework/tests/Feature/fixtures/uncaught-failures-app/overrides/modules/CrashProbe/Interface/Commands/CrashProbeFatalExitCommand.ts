@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/CrashProbe/Interface/Commands/CrashProbeFatalExitCommand.ts`.
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { Command, defineSignature } from "@voltis/modules/Console/main";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 import { HandedLaterFileTransport } from "../../Infrastructure/Logging/HandedLaterFileTransport";
 
 /**

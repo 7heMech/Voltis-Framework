@@ -1,7 +1,7 @@
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import { HeldAuthRows } from "@voltis/modules/Testing/Internal/Auth/HeldAuthRows";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import { HeldAuthRows } from "#voltis/modules/Testing/Internal/Auth/HeldAuthRows";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 
 /**
  * One of the tables an auth live app installs that a case reads, by

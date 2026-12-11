@@ -1,58 +1,58 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { Context } from "@voltis/modules/Http/Context";
-import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
-import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
-import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import { PublicFileResponder } from "@voltis/modules/Http/PublicFiles/PublicFileResponder";
-import type { ServablePublicFile } from "@voltis/modules/Http/PublicFiles/Types/ServablePublicFile";
-import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
-import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
-import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
-import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
-import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
-import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
-import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { Context } from "#voltis/modules/Http/Context";
+import { ControllerActionInvoker } from "#voltis/modules/Http/Controllers/ControllerActionInvoker";
+import { isControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { FallbackExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import type { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { PublicFileResponder } from "#voltis/modules/Http/PublicFiles/PublicFileResponder";
+import type { ServablePublicFile } from "#voltis/modules/Http/PublicFiles/Types/ServablePublicFile";
+import { GlobalExceptionResolver } from "#voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
+import { RequestAbortClassifier } from "#voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { NotAcceptableException } from "#voltis/modules/Http/Exceptions/NotAcceptableException";
+import { ConflictingForwardedHeadersException } from "#voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { UntrustedHostException } from "#voltis/modules/Http/Exceptions/UntrustedHostException";
+import type { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { MiddlewareResolver } from "#voltis/modules/Http/Middleware/MiddlewareResolver";
+import { MiddlewareRunner } from "#voltis/modules/Http/Middleware/MiddlewareRunner";
+import { MiddlewareStackBuilder } from "#voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type {
     InputTransform,
     InputTransformReference,
     InputTransformRunner,
-} from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
-import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
-import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
-import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
-import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { CacheHeaderGuard } from "@voltis/modules/Http/Headers/CacheHeaderGuard";
-import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+} from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { InputTransformResolver } from "#voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
+import { InputTransformStackBuilder } from "#voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteHandlerInvoker, RouteResolveResult } from "#voltis/modules/Http/Routing/Router";
+import type { RouteHandler, RoutePlainHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { PlainHandlerInvoker } from "#voltis/modules/Http/Routing/PlainHandlerInvoker";
+import { asResolvedMiddlewareIdentity } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
+import { RequestBodyLimitGuard } from "#voltis/modules/Http/RequestBodyLimitGuard";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { CacheHeaderGuard } from "#voltis/modules/Http/Headers/CacheHeaderGuard";
+import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -124,7 +124,7 @@ export type HttpKernelOptions = {
  * and a userland-shaped fixture side by side), use this aliasing convention
  * to disambiguate at the import site:
  *
- *   import { HttpKernel } from "@voltis/modules/Http/HttpKernel";  // runtime kernel
+ *   import { HttpKernel } from "#voltis/modules/Http/HttpKernel";  // runtime kernel
  *   import { HttpKernel as BootstrapHttpKernel } from "...";       // userland kernel
  *
  * The runtime class keeps the unaliased name; the userland fixture is

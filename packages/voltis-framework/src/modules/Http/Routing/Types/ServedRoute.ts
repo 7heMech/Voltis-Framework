@@ -1,5 +1,5 @@
-import type { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { MiddlewareIdentity } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 /**
  * One route as the server will answer it, for a check made as the

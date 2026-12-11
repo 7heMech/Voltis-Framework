@@ -2,12 +2,12 @@ import { realpath } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute as isAbsolutePath, join as joinPath, relative as relativePath, sep as pathSeparator } from "node:path";
 
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaSource } from "@voltis/modules/Database/Schema/Registry/Types/SchemaSource";
-import type { SchemaSourceDiscovery } from "@voltis/modules/Console/SchemaValidation/Types/SchemaSourceDiscovery";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { DiscoveredSchemaSourceFile } from "#voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaSource } from "#voltis/modules/Database/Schema/Registry/Types/SchemaSource";
+import type { SchemaSourceDiscovery } from "#voltis/modules/Console/SchemaValidation/Types/SchemaSourceDiscovery";
 
 /**
  * Where table declarations live, by convention: a module's

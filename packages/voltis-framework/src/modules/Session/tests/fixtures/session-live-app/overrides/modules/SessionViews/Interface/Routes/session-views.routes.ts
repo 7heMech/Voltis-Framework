@@ -1,7 +1,7 @@
 // Composed over `live-app` as `modules/SessionViews/Interface/Routes/session-views.routes.ts`.
-import { HttpStatus } from "@voltis/modules/Http/main";
-import type { Router } from "@voltis/modules/Http/main";
-import { SessionMiddleware } from "@voltis/modules/Session/main";
+import { HttpStatus } from "#voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
+import { SessionMiddleware } from "#voltis/modules/Session/main";
 import { EventFormRequest } from "../Requests/EventFormRequest";
 import { EventFormView } from "../Views/EventFormView";
 import { PlainPageView } from "../Views/PlainPageView";

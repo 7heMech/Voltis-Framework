@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { BoxDrawingCharacters } from "@voltis/modules/Console/Io/BoxDrawingCharacters";
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { TableRenderer } from "@voltis/modules/Console/Io/TableRenderer";
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
+import { BoxDrawingCharacters } from "#voltis/modules/Console/Io/BoxDrawingCharacters";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { TableRenderer } from "#voltis/modules/Console/Io/TableRenderer";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
 
 /**
  * The hand-rolled table renderer. Column widths must come from the

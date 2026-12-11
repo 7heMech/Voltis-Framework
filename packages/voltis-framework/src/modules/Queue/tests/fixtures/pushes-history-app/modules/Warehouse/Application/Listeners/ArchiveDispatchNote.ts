@@ -1,4 +1,4 @@
-import { Listener } from "@voltis/modules/Application/Listener";
+import { Listener } from "#voltis/modules/Application/Listener";
 import type { ParcelDispatchedEvent } from "../Events/ParcelDispatchedEvent";
 
 // A queued listener whose deliveries go on the 'archived' queue

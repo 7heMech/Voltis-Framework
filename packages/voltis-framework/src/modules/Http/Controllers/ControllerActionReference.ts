@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * A globally unique, namespaced symbol used as a runtime brand on controller action references.

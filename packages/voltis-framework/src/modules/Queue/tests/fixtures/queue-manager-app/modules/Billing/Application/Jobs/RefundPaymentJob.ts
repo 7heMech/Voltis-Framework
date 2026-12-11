@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 import { RefundDeclinedException } from "../Exceptions/RefundDeclinedException";
 
 // A job whose every run is declined, so a suite can see which exception

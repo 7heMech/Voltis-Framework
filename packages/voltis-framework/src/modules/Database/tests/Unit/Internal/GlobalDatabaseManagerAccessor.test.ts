@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import {
     getGlobalDatabaseManager,
     hasGlobalDatabaseManager,
     resetGlobalDatabaseManager,
     setGlobalDatabaseManager,
-} from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+} from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
 
 // A bare stub — the accessor only stores and returns the reference,
 // so no real DatabaseManager is needed here.

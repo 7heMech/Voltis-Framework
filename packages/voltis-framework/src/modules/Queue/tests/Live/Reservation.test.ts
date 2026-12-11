@@ -1,24 +1,24 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
-import { JobRowReader } from "@voltis/modules/Queue/Drivers/Database/JobRowReader";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
-import type { StartClaim } from "@voltis/modules/Queue/Types/JobSettlement";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { DatabaseQueueDriver } from "#voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
+import { JobRowReader } from "#voltis/modules/Queue/Drivers/Database/JobRowReader";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { JobReservation } from "#voltis/modules/Queue/Types/JobReservation";
+import type { StartClaim } from "#voltis/modules/Queue/Types/JobSettlement";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * How the database driver hands out jobs, on real Postgres: one statement

@@ -1,9 +1,9 @@
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import type { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Internal parsed form of a PHC-shaped password hash. Holds both the

@@ -1,4 +1,4 @@
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
 
 /**
  * An immutable, fluent URI value object. Every `with*` method returns a NEW

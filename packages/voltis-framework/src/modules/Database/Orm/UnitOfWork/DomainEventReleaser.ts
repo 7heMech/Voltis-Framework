@@ -1,14 +1,14 @@
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import type { CommitEventCapture } from "@voltis/modules/Database/Orm/Types/CommitEventCapture";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
-import type { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEventHolder";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { CommittedEventDelivery } from "@voltis/modules/Events/CommittedEventDelivery";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import type { CommitEventCapture } from "#voltis/modules/Database/Orm/Types/CommitEventCapture";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { CommitPlan } from "#voltis/modules/Database/Orm/Types/CommitPlan";
+import type { RollbackJournal } from "#voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { DomainEventHolder } from "#voltis/modules/Domain/Types/DomainEventHolder";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { CommittedEventDelivery } from "#voltis/modules/Events/CommittedEventDelivery";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * Turns what a commit hands on as events into after-commit hooks: the

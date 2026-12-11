@@ -1,4 +1,4 @@
-import { foreignId, idPrimaryKey, numeric, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, numeric, table, text } from "#voltis/modules/Database/main";
 import { invoices } from "../InvoicesTable";
 
 // A declaration in a nested subdirectory of the schema directory:

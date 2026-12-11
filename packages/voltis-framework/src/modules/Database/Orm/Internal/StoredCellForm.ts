@@ -1,6 +1,6 @@
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * A key cell of a row the table returned, in the form the unit of work

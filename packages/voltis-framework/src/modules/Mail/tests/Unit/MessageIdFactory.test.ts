@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { MessageIdFactory } from "@voltis/modules/Mail/Composition/MessageIdFactory";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
+import { MessageIdFactory } from "#voltis/modules/Mail/Composition/MessageIdFactory";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailEnvelopeDraft } from "#voltis/modules/Mail/Types/MailEnvelopeDraft";
 
 /**
  * The id every mail carries in its `Message-ID` header, made before the

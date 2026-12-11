@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * How a table repository's new row takes the row its INSERT returned:

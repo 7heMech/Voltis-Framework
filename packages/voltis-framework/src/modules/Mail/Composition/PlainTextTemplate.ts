@@ -1,4 +1,4 @@
-import { InvalidPlainTextValueError } from "@voltis/modules/Mail/Errors/InvalidPlainTextValueError";
+import { InvalidPlainTextValueError } from "#voltis/modules/Mail/Errors/InvalidPlainTextValueError";
 
 /**
  * Builds the text the `text` tag returns: a plain-text body written as a

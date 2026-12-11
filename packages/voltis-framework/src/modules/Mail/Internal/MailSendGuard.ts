@@ -1,8 +1,8 @@
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { MailInTransactionError } from "@voltis/modules/Mail/Errors/MailInTransactionError";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { MailInTransactionError } from "#voltis/modules/Mail/Errors/MailInTransactionError";
 
 /**
  * Decides whether a mail may be sent now, or queued, before any of it is

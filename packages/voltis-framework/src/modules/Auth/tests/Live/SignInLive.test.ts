@@ -1,25 +1,25 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { Application } from "@voltis/modules/System/Application";
-import { RequestGates } from "@voltis/modules/Testing/Internal/Async/RequestGates";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { BootedAuthLiveApp, RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore, AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { SignInProbeApp } from "@voltis/modules/Testing/Internal/Auth/SignInProbeApp";
-import { SignInProbeGates } from "@voltis/modules/Testing/Internal/Auth/SignInProbeGates";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import type { AnswerWithoutRequestId, SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { SignOutReason } from "#voltis/modules/Auth/Enums/SignOutReason";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { CsrfTokenNames } from "#voltis/modules/Session/Csrf/CsrfTokenNames";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { Application } from "#voltis/modules/System/Application";
+import { RequestGates } from "#voltis/modules/Testing/Internal/Async/RequestGates";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { BootedAuthLiveApp, RecordedAuthEvent } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore, AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { SignInProbeApp } from "#voltis/modules/Testing/Internal/Auth/SignInProbeApp";
+import { SignInProbeGates } from "#voltis/modules/Testing/Internal/Auth/SignInProbeGates";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { AnswerWithoutRequestId, SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * Signing up, in and out over a real socket, against Postgres. The

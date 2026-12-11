@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import { InputPrototypeKeyGuard } from "@voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
-import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
-import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
+import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
+import { UnsafeInputKeyException } from "#voltis/modules/Http/Exceptions/UnsafeInputKeyException";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
 
 /**
  * The guard every view of a request's input passes through as it is

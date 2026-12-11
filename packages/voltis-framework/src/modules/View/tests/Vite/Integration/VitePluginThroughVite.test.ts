@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { ScratchViteProject } from "@voltis/modules/Testing/Internal/View/ScratchViteProject";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { PageAssetLinks } from "@voltis/modules/View/Assets/PageAssetLinks";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { ScratchViteProject } from "#voltis/modules/Testing/Internal/View/ScratchViteProject";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { PageAssetLinks } from "#voltis/modules/View/Assets/PageAssetLinks";
 
 /**
  * The plugin through a real Vite. The import check must run ahead of
@@ -49,7 +49,7 @@ describe("the voltis() plugin through a real Vite", () =>
     {
         slowTest.each([
             ["a framework path", "voltis/http", "the framework's server code"],
-            ["the framework's own source", "@voltis/modules/Http/main", "the framework's own source, which only the framework imports"],
+            ["the framework's own source", "#voltis/modules/Http/main", "the framework's own source, which only the framework imports"],
             ["Bun", "bun", "one of Bun's own modules, which no browser has"],
             ["one of Bun's modules", "bun:sqlite", "one of Bun's own modules, which no browser has"],
             ["one of Node's modules, which Vite itself would only stub", "node:path", "one of Node's own modules, which no browser has"],

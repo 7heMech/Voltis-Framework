@@ -1,7 +1,7 @@
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { PaginationSettingsFields } from "@voltis/modules/Pagination/PaginationSettings";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import type { PaginationSettingsFields } from "#voltis/modules/Pagination/PaginationSettings";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
 
 /**
  * The settings a suite hands to a `DatabaseManager` or to a builder's

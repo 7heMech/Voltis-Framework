@@ -1,6 +1,6 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { SessionManager } from "@voltis/modules/Session/SessionManager";
+import { Job } from "#voltis/modules/Application/Job";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { SessionManager } from "#voltis/modules/Session/SessionManager";
 
 /**
  * One of the framework's own jobs: it deletes the sessions past their

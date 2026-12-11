@@ -1,5 +1,5 @@
-import type { NormalisedLogRecord, NormalisedLogValue } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
+import type { NormalisedLogRecord, NormalisedLogValue } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
 
 /**
  * Writes normalised values on one line, as the pretty formatter shows a

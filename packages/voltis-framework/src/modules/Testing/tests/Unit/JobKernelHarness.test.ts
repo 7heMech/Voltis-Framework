@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
-import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { JobKernel } from "@voltis/modules/Job/JobKernel";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Job } from "#voltis/modules/Application/Job";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { JobClassNotFoundError } from "#voltis/modules/Job/Errors/JobClassNotFoundError";
+import { JobTimedOutError } from "#voltis/modules/Job/Errors/JobTimedOutError";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { JobKernel } from "#voltis/modules/Job/JobKernel";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `JobKernelHarness` is how a suite drives `JobKernel` as a queue driver

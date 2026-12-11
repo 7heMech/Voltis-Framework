@@ -1,5 +1,5 @@
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
 
 /**
  * Disguises a session's CSRF token for a response, and undoes the

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import type { ClientPage, ClientPageElement } from "@voltis/modules/Client/Types/ClientPage";
-import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
-import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
-import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedFetch";
-import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import type { ClientPage, ClientPageElement } from "#voltis/modules/Client/Types/ClientPage";
+import { CsrfRequestNames } from "#voltis/modules/Http/Csrf/CsrfRequestNames";
+import { CsrfTokenNames } from "#voltis/modules/Session/Csrf/CsrfTokenNames";
+import { ScriptedFetch } from "#voltis/modules/Testing/Internal/Client/ScriptedFetch";
+import { CsrfTokenTags } from "#voltis/modules/View/Forms/CsrfTokenTags";
 
 /**
  * A CSRF token travels under three names: a form field, a meta tag and

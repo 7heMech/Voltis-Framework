@@ -1,4 +1,4 @@
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * What one batch statement produced — returned in statement order,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DerivedKeyCache } from "@voltis/modules/Encryption/Internal/DerivedKeyCache";
+import { DerivedKeyCache } from "#voltis/modules/Encryption/Internal/DerivedKeyCache";
 
 describe("DerivedKeyCache (bounded LRU)", () =>
 {

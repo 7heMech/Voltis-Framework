@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Code may throw any value, and the code that describes a failure is the

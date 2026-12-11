@@ -1,16 +1,16 @@
-import { ArrayExpression } from "@voltis/modules/Database/Query/Expressions/ArrayExpression";
-import { BinaryDataExpression } from "@voltis/modules/Database/Query/Expressions/BinaryDataExpression";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
-import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { ArrayExpression } from "#voltis/modules/Database/Query/Expressions/ArrayExpression";
+import { BinaryDataExpression } from "#voltis/modules/Database/Query/Expressions/BinaryDataExpression";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { EnumExpression } from "#voltis/modules/Database/Query/Expressions/EnumExpression";
+import { JsonExpression } from "#voltis/modules/Database/Query/Expressions/JsonExpression";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { TextExpression } from "#voltis/modules/Database/Query/Expressions/TextExpression";
+import { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import { VectorExpression } from "#voltis/modules/Database/Query/Expressions/VectorExpression";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /** The widest expression type — what a family-agnostic constructor returns; the caller's lens narrows it. */
 export type AnyExpression = Expression<unknown, string, boolean>;

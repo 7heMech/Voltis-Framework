@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `supervisor-entry-noisy-worker.ts`.
 import { writeSync } from "node:fs";
 
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "#voltis/modules/System/Application";
 
 // An entry whose queue workers fail before they are ready, each first
 // writing terminal control characters to its stderr, which under the

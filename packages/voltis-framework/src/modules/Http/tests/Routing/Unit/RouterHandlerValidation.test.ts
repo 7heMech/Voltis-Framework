@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 
 class ExampleController extends Controller
 {

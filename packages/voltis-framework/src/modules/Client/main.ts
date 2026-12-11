@@ -4,9 +4,10 @@
 //
 // The one part of the framework that runs in a browser. An application's
 // front end imports it, so Vite bundles this source into the page and the
-// front end's own type-check reads it. Neither resolves the framework's
-// `@voltis/*` alias, which is why every import in this module is relative,
-// and why the module imports nothing that needs the server.
+// front end's own type-check reads it. Every import in this module is
+// relative and stays inside this folder, so nothing that needs the server
+// can reach a page through it: the framework's `#voltis/*` imports lead to
+// server code, and this module uses none.
 
 // The client a page's scripts call the application with
 export { VoltisClient } from "./VoltisClient";

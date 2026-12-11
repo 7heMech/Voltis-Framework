@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { raw } from "@voltis/modules/View/Helpers/raw";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { UnrenderableValueError } from "#voltis/modules/View/Errors/UnrenderableValueError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { raw } from "#voltis/modules/View/Helpers/raw";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A template or a view placed between the tags of another is compiled

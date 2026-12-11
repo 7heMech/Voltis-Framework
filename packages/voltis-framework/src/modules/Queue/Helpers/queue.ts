@@ -1,5 +1,5 @@
-import { getGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { getGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
 
 /**
  * Returns the application's `QueueManager`. Pairs with `log()`, `hash()` and

@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Context } from "@voltis/modules/Http/Context";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { Context } from "#voltis/modules/Http/Context";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * Every response the kernel answers leaves through the cache guard, and

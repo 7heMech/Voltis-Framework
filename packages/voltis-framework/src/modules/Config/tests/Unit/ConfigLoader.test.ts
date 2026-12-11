@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { ConfigLoader } from "@voltis/modules/Config/ConfigLoader";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConfigLoader } from "#voltis/modules/Config/ConfigLoader";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 
 function fixturePath(relative: string): string
 {

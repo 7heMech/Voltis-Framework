@@ -1,9 +1,9 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { ScheduleDraft } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { ScheduleDraft } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
 
 /**
  * Every schedule entry the application declared, the framework's own

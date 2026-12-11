@@ -1,21 +1,21 @@
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
-import { ReferentialActions } from "@voltis/modules/Database/Schema/Constraints/ReferentialActions";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnReferenceFacts } from "@voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { GeneratedColumnFacts } from "@voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
-import type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
-import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
-import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
+import { ReferentialActions } from "#voltis/modules/Database/Schema/Constraints/ReferentialActions";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefault } from "#voltis/modules/Database/Schema/Types/ColumnDefault";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnReferenceFacts } from "#voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { GeneratedColumnFacts } from "#voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
+import type { GeneratedColumnOptions } from "#voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+import type { GeneratedExpression } from "#voltis/modules/Database/Schema/Types/GeneratedExpression";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
+import type { ReferencesThunk } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { WithState } from "#voltis/modules/Database/Schema/Types/WithState";
 
 /**
  * A column declaration — immutable: every modifier clones through the

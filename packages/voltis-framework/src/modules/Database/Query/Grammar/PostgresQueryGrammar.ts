@@ -1,32 +1,32 @@
-import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { ClosedVocabulary } from "@voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
-import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
-import { NodeEquality } from "@voltis/modules/Database/Query/Grammar/Internal/NodeEquality";
-import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
-import { ProjectionAliasing } from "@voltis/modules/Database/Query/Grammar/Types/ProjectionAliasing";
-import { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/ProjectionShape";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
-import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import { StatementEmission } from "@voltis/modules/Database/Query/Grammar/Internal/StatementEmission";
-import { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
-import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
-import { VectorDistanceOperator } from "@voltis/modules/Database/Query/Ast/VectorDistanceOperator";
-import { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
+import { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { ClosedVocabulary } from "#voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { FrameMode } from "#voltis/modules/Database/Query/Ast/FrameMode";
+import { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import { LockWait } from "#voltis/modules/Database/Query/Ast/LockWait";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { MergeMatch } from "#voltis/modules/Database/Query/Ast/MergeMatch";
+import { NodeEquality } from "#voltis/modules/Database/Query/Grammar/Internal/NodeEquality";
+import { NullPlacement } from "#voltis/modules/Database/Query/Ast/NullPlacement";
+import { ProjectionAliasing } from "#voltis/modules/Database/Query/Grammar/Types/ProjectionAliasing";
+import { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import { ProjectionShape } from "#voltis/modules/Database/Query/Execution/Types/ProjectionShape";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { ScopeStack } from "#voltis/modules/Database/Query/Grammar/ScopeStack";
+import { SetOperator } from "#voltis/modules/Database/Query/Ast/SetOperator";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import { StatementEmission } from "#voltis/modules/Database/Query/Grammar/Internal/StatementEmission";
+import { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
+import { UnaryOperator } from "#voltis/modules/Database/Query/Ast/UnaryOperator";
+import { VectorDistanceOperator } from "#voltis/modules/Database/Query/Ast/VectorDistanceOperator";
+import { WindowFunctionName } from "#voltis/modules/Database/Query/Ast/WindowFunctionName";
 import type {
     AggregateNode,
     AtTimeZoneNode,
@@ -55,11 +55,11 @@ import type {
     VectorDistanceNode,
     WindowFunctionNode,
     WindowSpecNode,
-} from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { AssignmentNode, MergeArmNode, OnConflictNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { CompileOptions } from "@voltis/modules/Database/Query/Grammar/Types/CompileOptions";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+} from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { AssignmentNode, MergeArmNode, OnConflictNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { CompileOptions } from "#voltis/modules/Database/Query/Grammar/Types/CompileOptions";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
 import type {
     DeleteStatementNode,
     ExplainStatementNode,
@@ -71,18 +71,18 @@ import type {
     TruncateStatementNode,
     UpdateStatementNode,
     WriteStatementNode,
-} from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { EmittedItem, EmittedProjection } from "@voltis/modules/Database/Query/Grammar/Types/EmittedProjection";
-import type { ExpressionEmitterTable, StatementEmitterTable } from "@voltis/modules/Database/Query/Grammar/Types/EmitterTables";
-import type { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import type { CteNode, JoinNode, SourceNode, SubquerySourceNode, TableSourceNode, ValuesSourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { LockNode, NamedWindowNode, OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { OutputColumn } from "@voltis/modules/Database/Query/Grammar/Types/OutputColumn";
-import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/Types/ProjectionSource";
-import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+} from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { EmittedItem, EmittedProjection } from "#voltis/modules/Database/Query/Grammar/Types/EmittedProjection";
+import type { ExpressionEmitterTable, StatementEmitterTable } from "#voltis/modules/Database/Query/Grammar/Types/EmitterTables";
+import type { FragmentSplicer } from "#voltis/modules/Database/Sql/FragmentSplicer";
+import type { CteNode, JoinNode, SourceNode, SubquerySourceNode, TableSourceNode, ValuesSourceNode, WithNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { LockNode, NamedWindowNode, OrderItemNode, ProjectionItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { OutputColumn } from "#voltis/modules/Database/Query/Grammar/Types/OutputColumn";
+import type { ProjectionSource } from "#voltis/modules/Database/Query/Execution/Types/ProjectionSource";
+import type { QueryGrammar } from "#voltis/modules/Database/Query/Grammar/QueryGrammar";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * The Postgres grammar: every statement and expression node compiled to

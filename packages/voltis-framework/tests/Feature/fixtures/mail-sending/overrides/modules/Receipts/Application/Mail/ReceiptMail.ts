@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Receipts/Application/Mail/ReceiptMail.ts`.
-import { RequestScope } from "@voltis/modules/Container/main";
-import { log } from "@voltis/modules/Logging/main";
-import { text } from "@voltis/modules/Mail/main";
+import { RequestScope } from "#voltis/modules/Container/main";
+import { log } from "#voltis/modules/Logging/main";
+import { text } from "#voltis/modules/Mail/main";
 import { MailMessage } from "../../../../shared/Application/Mail/MailMessage";
 import { ReceiptWording } from "../Services/ReceiptWording";
 import { ReceiptMailView } from "./Views/ReceiptMailView";

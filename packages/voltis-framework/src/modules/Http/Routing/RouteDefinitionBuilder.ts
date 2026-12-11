@@ -1,8 +1,8 @@
 import {
     RouteMiddlewareConfigurator,
     type RouteMiddlewareConfiguratorOptions,
-} from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
+} from "#voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
 
 /**
  * The base configurator's metadata handles plus the two route-only setter

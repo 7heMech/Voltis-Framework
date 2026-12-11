@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateRepository, idPrimaryKey, integer, table, TableRepository, text } from "@voltis/modules/Database/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { MutableRow, StaleEntityReason, TableReference } from "@voltis/modules/Database/main";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import { AggregateRepository, idPrimaryKey, integer, table, TableRepository, text } from "#voltis/modules/Database/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { MutableRow, StaleEntityReason, TableReference } from "#voltis/modules/Database/main";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /**
  * How `versionOf()` and `expectVersion()` are typed, on both tiers: the

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
 
 /**
  * Until migrations exist, an app creates the queue's tables with

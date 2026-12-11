@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /** A database queue connection's tables do not exist yet. */
 export class QueueTablesMissingError extends QueueError

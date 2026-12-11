@@ -1,8 +1,8 @@
-import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import type { OwnedChildren } from "#voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { RecordedKey } from "#voltis/modules/Database/Orm/Types/RecordedKey";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 
 /**
  * What the unit of work knows about one object it tracks: the request

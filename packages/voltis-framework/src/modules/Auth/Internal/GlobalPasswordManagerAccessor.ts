@@ -1,5 +1,5 @@
-import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { PasswordManager } from "#voltis/modules/Auth/PasswordManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
 /**
  * The slot behind the `Passwords` facade and the `passwords()` helper.

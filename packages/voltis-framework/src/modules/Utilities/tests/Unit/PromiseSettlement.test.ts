@@ -4,8 +4,8 @@ import { join as joinPath } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { InvalidSettlementTimeoutError } from "@voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { InvalidSettlementTimeoutError } from "#voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
 
 /**
  * A promise that never fulfils and never rejects — the input that forces
@@ -117,7 +117,7 @@ class TimerActivityRecorder
 describe("PromiseSettlement", () => {
     describe("public export surface (voltis/utilities)", () => {
         test("the Utilities barrel re-exports the canonical PromiseSettlement class and its timeout error", async () => {
-            const utilitiesPublicApi = await import("@voltis/modules/Utilities/main");
+            const utilitiesPublicApi = await import("#voltis/modules/Utilities/main");
 
             expect(utilitiesPublicApi.PromiseSettlement).toBe(PromiseSettlement);
             expect(utilitiesPublicApi.InvalidSettlementTimeoutError).toBe(InvalidSettlementTimeoutError);

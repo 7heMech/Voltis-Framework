@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { Publisher } from "@voltis/modules/Application/Publisher";
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { Publisher } from "#voltis/modules/Application/Publisher";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * The application layer's event bases, as the Events module recognises

@@ -1,4 +1,4 @@
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * Minimal logging config so Application.boot()'s applyLoggerConfig() passes.

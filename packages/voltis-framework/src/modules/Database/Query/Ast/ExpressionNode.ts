@@ -1,20 +1,20 @@
-import type { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import type { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
-import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
-import type { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import type { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
-import type { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import type { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import type { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
-import type { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
-import type { VectorDistanceOperator } from "@voltis/modules/Database/Query/Ast/VectorDistanceOperator";
-import type { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
+import type { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import type { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
+import type { FragmentInterpolation } from "#voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
+import type { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import type { FrameMode } from "#voltis/modules/Database/Query/Ast/FrameMode";
+import type { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode, SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import type { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
+import type { UnaryOperator } from "#voltis/modules/Database/Query/Ast/UnaryOperator";
+import type { VectorDistanceOperator } from "#voltis/modules/Database/Query/Ast/VectorDistanceOperator";
+import type { WindowFunctionName } from "#voltis/modules/Database/Query/Ast/WindowFunctionName";
 
 /**
  * The expression nodes — plain data with an as-const `kind`, no logic.

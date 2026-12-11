@@ -1,7 +1,7 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { LoggedRequestAddress } from "#voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * Emit the log entry described by an `ExceptionReport`. Shared between

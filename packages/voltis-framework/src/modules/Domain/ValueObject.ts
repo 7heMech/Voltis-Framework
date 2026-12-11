@@ -1,4 +1,4 @@
-import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
+import { StructuralEquality } from "#voltis/modules/Domain/Internal/StructuralEquality";
 
 /**
  * The base for value objects: immutable domain values with no identity,

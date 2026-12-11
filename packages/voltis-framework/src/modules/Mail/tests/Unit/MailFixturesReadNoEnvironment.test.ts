@@ -131,7 +131,7 @@ describe("No fixture's mail config reads the environment", () =>
         temporaryRootPaths.push(packageRootPath);
         writeFixtureFile(
             joinPath(packageRootPath, "src/modules/Billing/tests/fixtures/billing-app/config/mail.ts"),
-            "export { mailConfig } from \"@voltis/modules/Testing/Internal/Mail/MailFixtureDefaults\";\n"
+            "export { mailConfig } from \"#voltis/modules/Testing/Internal/Mail/MailFixtureDefaults\";\n"
         );
         writeFixtureFile(
             joinPath(packageRootPath, "src/modules/Billing/tests/fixtures/typed-env-app/config/mail.ts"),

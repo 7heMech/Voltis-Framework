@@ -1,6 +1,6 @@
-import { InvalidErrorViewMappingError } from "@voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
-import type { ErrorViewClass } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
-import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
+import { InvalidErrorViewMappingError } from "#voltis/modules/Http/ExceptionHandling/Errors/InvalidErrorViewMappingError";
+import type { ErrorViewClass } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
+import type { ErrorViewDefinitions } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
 
 /**
  * The error views an application mapped to statuses, checked when they

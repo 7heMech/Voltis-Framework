@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Pbkdf2HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Pbkdf2HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 describe("Pbkdf2Digest", () => {
     describe("as-const shape", () => {

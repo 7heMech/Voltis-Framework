@@ -1,6 +1,6 @@
-import { ExcludedReference } from "@voltis/modules/Database/Query/Expressions/ExcludedReference";
-import type { CiphertextMark, CiphertextRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import { ExcludedReference } from "#voltis/modules/Database/Query/Expressions/ExcludedReference";
+import type { CiphertextMark, CiphertextRefusedMembers } from "#voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 
 /**
  * `excluded.column` inside an `on conflict … do update` arm — the row

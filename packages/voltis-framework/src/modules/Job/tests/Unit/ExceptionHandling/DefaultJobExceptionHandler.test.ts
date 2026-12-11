@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import { DefaultJobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 /**
  * The job channel's floor, which runs last and always decides: it

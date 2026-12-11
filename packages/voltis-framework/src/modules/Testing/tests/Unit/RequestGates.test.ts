@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestGates } from "@voltis/modules/Testing/Internal/Async/RequestGates";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RequestGates } from "#voltis/modules/Testing/Internal/Async/RequestGates";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The gates a live fixture's route waits at so a case can run a race in

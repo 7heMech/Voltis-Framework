@@ -1,22 +1,22 @@
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
-import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
-import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
-import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { InsertOf } from "@voltis/modules/Database/Schema/Types/InsertOf";
-import type { RowOf } from "@voltis/modules/Database/Schema/Types/RowOf";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { TableFamilies } from "@voltis/modules/Database/Schema/Types/TableFamilies";
-import type { TableSourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { UpdateOf } from "@voltis/modules/Database/Schema/Types/UpdateOf";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import { ColumnReferenceFactory } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
+import { ColumnSet } from "#voltis/modules/Database/Schema/ColumnSet";
+import { EncryptedColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
+import { VectorColumnDefinition } from "#voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { InsertOf } from "#voltis/modules/Database/Schema/Types/InsertOf";
+import type { RowOf } from "#voltis/modules/Database/Schema/Types/RowOf";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { TableFamilies } from "#voltis/modules/Database/Schema/Types/TableFamilies";
+import type { TableSourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { UpdateOf } from "#voltis/modules/Database/Schema/Types/UpdateOf";
 
 /**
  * What `table()` returns at runtime: one column object per declared

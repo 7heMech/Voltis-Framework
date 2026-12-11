@@ -3,14 +3,14 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     createTempLogDirectory,
     createWrittenTestLogRecord,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("FileTransport (real disk writes)", () => {
     let temporaryDirectory: string;

@@ -1,5 +1,5 @@
-import type { SearchPathPlacement } from "@voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { SearchPathPlacement } from "#voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
 /** Where an unusable relation sits: its schema, its placement, the schema an install creates in, and a schema the search path names first that the connection cannot use. */
 export type TestPlacementOptions = {

@@ -1,5 +1,5 @@
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /**
  * Takes 300 ms to decide, then fails its job, so a stop can arrive while

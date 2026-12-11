@@ -1,14 +1,14 @@
-import type { ArrayExpression } from "@voltis/modules/Database/Query/Expressions/ArrayExpression";
-import type { BinaryDataExpression } from "@voltis/modules/Database/Query/Expressions/BinaryDataExpression";
-import type { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import type { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import type { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import type { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import type { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
-import type { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
+import type { ArrayExpression } from "#voltis/modules/Database/Query/Expressions/ArrayExpression";
+import type { BinaryDataExpression } from "#voltis/modules/Database/Query/Expressions/BinaryDataExpression";
+import type { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { EnumExpression } from "#voltis/modules/Database/Query/Expressions/EnumExpression";
+import type { JsonExpression } from "#voltis/modules/Database/Query/Expressions/JsonExpression";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import type { TextExpression } from "#voltis/modules/Database/Query/Expressions/TextExpression";
+import type { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import type { VectorExpression } from "#voltis/modules/Database/Query/Expressions/VectorExpression";
 
 /**
  * The lens for a DERIVED value — `coalesce`, `nullif`, `greatest`,

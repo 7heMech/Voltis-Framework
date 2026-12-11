@@ -1,7 +1,7 @@
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { DomainEventProtocol } from "#voltis/modules/Domain/Internal/DomainEventProtocol";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * The entity at the root of an aggregate: the one object outside code

@@ -1,4 +1,4 @@
-import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
+import { TrustedProxyError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
 
 /**
  * Thrown by {@link IpRange.parse} — and therefore by

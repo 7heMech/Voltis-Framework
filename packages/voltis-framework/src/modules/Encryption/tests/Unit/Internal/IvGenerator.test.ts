@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { IvCounterSaturatedError } from "@voltis/modules/Encryption/Errors/IvCounterSaturatedError";
-import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
+import { IvCounterSaturatedError } from "#voltis/modules/Encryption/Errors/IvCounterSaturatedError";
+import { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
 
 describe("IvGenerator", () =>
 {

@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
-import { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
-import { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { SessionTableInstaller } from "#voltis/modules/Session/Drivers/Database/SessionTableInstaller";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionInTransactionError } from "#voltis/modules/Session/Errors/SessionInTransactionError";
+import { SessionDriverSource } from "#voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionRevocationReporter } from "#voltis/modules/Session/Internal/SessionRevocationReporter";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import { SessionSettings } from "#voltis/modules/Session/SessionSettings";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // No session write runs inside a database transaction, on real Postgres
 // and the module's own driver source. A write that joined a transaction

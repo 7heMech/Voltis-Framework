@@ -1,6 +1,6 @@
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 
 /**
  * Recognises the errors a module-scope read of runtime state throws

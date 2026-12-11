@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Which owners' parts a selection covers: owners given by their key

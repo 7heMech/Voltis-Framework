@@ -1,6 +1,6 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * What one request's save changes on a stored session. Only what is named

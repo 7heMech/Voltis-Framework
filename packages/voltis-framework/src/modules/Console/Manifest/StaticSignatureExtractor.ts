@@ -1,17 +1,17 @@
 import ts from "typescript";
 
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { CommandSignature, defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import type { CommandManifestCommand } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { CommandSignature, defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 import type {
     ArgumentDeclarationOptions,
     ArrayArgumentDeclarationOptions,
     FlagDeclarationOptions,
     OptionDeclarationOptions,
-} from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import type { ExtractedClassDefinition } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
-import type { ParsedSourceFile } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+} from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import type { ExtractedClassDefinition } from "#voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import type { ParsedSourceFile } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 type ExtractedBuilderCall = {
     readonly methodName: string;

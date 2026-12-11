@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { InputTransformStackBuilder } from "#voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import type {
     InputTransform,
     InputTransformReference,
-} from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+} from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // ---------------------------------------------------------------------------
 // Dummy transforms — the builder filters by class-reference identity only and

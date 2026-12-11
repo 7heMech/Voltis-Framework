@@ -1,6 +1,6 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ExceptionHandlerIndexEntry } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import type { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ExceptionHandlerIndexEntry } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import type { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
 
 /**
  * Constructor reference for a userland `JobExceptionHandler` subclass,

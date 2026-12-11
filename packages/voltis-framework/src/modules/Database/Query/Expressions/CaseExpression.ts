@@ -1,14 +1,14 @@
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
-import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import type { BranchFamily, BranchRefs, BranchType, CaseFamily } from "@voltis/modules/Database/Query/Expressions/Types/CaseBranch";
-import type { CaseNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { BindNodes } from "#voltis/modules/Database/Query/Expressions/Internal/BindNodes";
+import { FamilyExpressionFactory } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { LensCast } from "#voltis/modules/Database/Query/Expressions/Internal/LensCast";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { BranchFamily, BranchRefs, BranchType, CaseFamily } from "#voltis/modules/Database/Query/Expressions/Types/CaseBranch";
+import type { CaseNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { OperatorsForFamily } from "#voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /**
  * `caseWhen(condition, value).when(...).else(value)`, typed by its

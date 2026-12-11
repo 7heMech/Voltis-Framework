@@ -1,4 +1,4 @@
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * The hash a sign-in checks a password against when there is no real

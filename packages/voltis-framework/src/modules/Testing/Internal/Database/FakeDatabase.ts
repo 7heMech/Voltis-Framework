@@ -1,27 +1,27 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { DatabaseManagerTestWiring } from "#voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
+import { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     resetGlobalDatabaseManager,
     setGlobalDatabaseManager,
-} from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+} from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import {
     resetGlobalUnitOfWorkEngine,
     setGlobalUnitOfWorkEngine,
-} from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { FakeDriverConnection, FakeDriverConnectionOptions, ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+} from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { FakeDriverConnection, FakeDriverConnectionOptions, ScriptableQueryResult } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 export type FakeDatabaseOptions = {
     /** Gives `primary` a replica, so a test can see which side a statement takes. */

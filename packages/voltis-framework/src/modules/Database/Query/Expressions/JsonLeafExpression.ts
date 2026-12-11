@@ -1,11 +1,11 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import type { BindNode, ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BindNodes } from "#voltis/modules/Database/Query/Expressions/Internal/BindNodes";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { BindNode, ExpressionNode, SqlTypeNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { OrderedOperators } from "#voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
 
 /**
  * A leaf of a JSON document (`meta -> 'age'`), compared AS jsonb with

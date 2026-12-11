@@ -1,7 +1,7 @@
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import type { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import type { KeyExpansionError } from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 
 /**
  * Thrown when an inbound request's bracket-notation input cannot be expanded because it breaches a

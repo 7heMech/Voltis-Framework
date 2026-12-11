@@ -1,31 +1,31 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
-import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
-import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { ImmutableColumnChangedError } from "#voltis/modules/Database/Errors/ImmutableColumnChangedError";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { StaleEntityError } from "#voltis/modules/Database/Errors/StaleEntityError";
+import { ownsMany } from "#voltis/modules/Database/Orm/Helpers/ownsMany";
+import { parts } from "#voltis/modules/Database/Orm/Helpers/parts";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * How a repository declaring a `versionColumn` keeps a concurrent edit

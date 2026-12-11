@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { RestartPolicy } from "@voltis/modules/Queue/Supervisor/RestartPolicy";
-import type { RestartDecision } from "@voltis/modules/Queue/Supervisor/RestartPolicy";
-import type { WorkerProcessExit } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { RestartPolicy } from "#voltis/modules/Queue/Supervisor/RestartPolicy";
+import type { RestartDecision } from "#voltis/modules/Queue/Supervisor/RestartPolicy";
+import type { WorkerProcessExit } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
 
 /**
  * `RestartPolicy` decides what the supervisor does about one slot's worker

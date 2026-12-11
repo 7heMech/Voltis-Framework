@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Journal/JournalModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerJournalRoutes } from "./Interface/Routes/journal.routes";
 
 // The module the unit-of-work feature suites compose into minimal-app:

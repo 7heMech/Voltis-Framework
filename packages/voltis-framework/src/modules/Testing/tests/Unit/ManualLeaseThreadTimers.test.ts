@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ManualLeaseThreadTimers } from "@voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ManualLeaseThreadTimers } from "#voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
 
 /**
  * The clock the lease-thread suites run a thread on: nothing fires until

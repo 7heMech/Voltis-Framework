@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
-import { HtmlPlacementReader } from "@voltis/modules/Testing/Internal/View/HtmlPlacementReader";
-import type { MarkerPlacement } from "@voltis/modules/Testing/Internal/View/Types/MarkerPlacement";
-import { ViewRenderHarness } from "@voltis/modules/Testing/Internal/View/ViewRenderHarness";
-import { AttributeSet } from "@voltis/modules/View/AttributeSet";
-import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
-import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import { SeededRandom } from "#voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
+import { HtmlPlacementReader } from "#voltis/modules/Testing/Internal/View/HtmlPlacementReader";
+import type { MarkerPlacement } from "#voltis/modules/Testing/Internal/View/Types/MarkerPlacement";
+import { ViewRenderHarness } from "#voltis/modules/Testing/Internal/View/ViewRenderHarness";
+import { AttributeSet } from "#voltis/modules/View/AttributeSet";
+import { SlotPosition } from "#voltis/modules/View/Enums/SlotPosition";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import { StyleDeclarations } from "#voltis/modules/View/StyleDeclarations";
+import type { TemplateOperation } from "#voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * The compiler's promise, checked against a real HTML parser: a value it

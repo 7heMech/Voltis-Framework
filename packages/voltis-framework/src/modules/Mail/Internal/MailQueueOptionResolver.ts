@@ -1,11 +1,11 @@
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
-import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import type { ResolvedMailQueueOptions } from "@voltis/modules/Mail/Types/ResolvedMailQueueOptions";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
-import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { InvalidMailQueueOptionError } from "#voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
+import type { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import type { ResolvedMailQueueOptions } from "#voltis/modules/Mail/Types/ResolvedMailQueueOptions";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
+import type { QueueValueRule } from "#voltis/modules/Queue/Types/QueueValueRule";
 
 /** Where an option's value came from: the `queue()` call, or the mail class. */
 type OptionOrigin = "call" | "class";

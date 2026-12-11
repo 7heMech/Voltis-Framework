@@ -2,20 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { DomainEventAlreadyReleasedError } from "@voltis/modules/Events/Errors/DomainEventAlreadyReleasedError";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventDeliveryFailedError } from "@voltis/modules/Events/Errors/EventDeliveryFailedError";
-import { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/EventDispatchDepthExceededError";
-import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";
-import { EventDispatcherNotReadyError } from "@voltis/modules/Events/Errors/EventDispatcherNotReadyError";
-import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
-import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
-import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
-import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
-import { QueuedDomainEventError } from "@voltis/modules/Events/Errors/QueuedDomainEventError";
+import { DomainEventAlreadyReleasedError } from "#voltis/modules/Events/Errors/DomainEventAlreadyReleasedError";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventDeliveryFailedError } from "#voltis/modules/Events/Errors/EventDeliveryFailedError";
+import { EventDispatchDepthExceededError } from "#voltis/modules/Events/Errors/EventDispatchDepthExceededError";
+import { EventDispatcherClosedError } from "#voltis/modules/Events/Errors/EventDispatcherClosedError";
+import { EventDispatcherNotReadyError } from "#voltis/modules/Events/Errors/EventDispatcherNotReadyError";
+import { EventDispatcherWiringError } from "#voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { EventPayloadError } from "#voltis/modules/Events/Errors/EventPayloadError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
+import { FrameworkEventDispatchError } from "#voltis/modules/Events/Errors/FrameworkEventDispatchError";
+import { InvalidEventError } from "#voltis/modules/Events/Errors/InvalidEventError";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistryClosedError } from "#voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { QueuedDomainEventError } from "#voltis/modules/Events/Errors/QueuedDomainEventError";
 
 /**
  * The Events module's errors, as one family: each concrete class

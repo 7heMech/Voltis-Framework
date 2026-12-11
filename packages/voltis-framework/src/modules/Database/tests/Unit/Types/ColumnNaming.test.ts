@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import { ColumnNaming } from "#voltis/modules/Database/Types/ColumnNaming";
 
 /**
  * How a table declaration maps property names to column names. The

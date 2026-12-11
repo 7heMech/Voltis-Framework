@@ -1,10 +1,10 @@
-import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import type { MailAttachmentOptions } from "@voltis/modules/Mail/Types/MailAttachmentOptions";
-import type { MailAttachmentSource } from "@voltis/modules/Mail/Types/MailAttachmentSource";
-import type { MailBytesAttachmentOptions } from "@voltis/modules/Mail/Types/MailBytesAttachmentOptions";
+import { MailAttachmentRules } from "#voltis/modules/Mail/Composition/MailAttachmentRules";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import type { MailAttachmentOptions } from "#voltis/modules/Mail/Types/MailAttachmentOptions";
+import type { MailAttachmentSource } from "#voltis/modules/Mail/Types/MailAttachmentSource";
+import type { MailBytesAttachmentOptions } from "#voltis/modules/Mail/Types/MailBytesAttachmentOptions";
 
 /**
  * A file an email carries, which a mail class returns from

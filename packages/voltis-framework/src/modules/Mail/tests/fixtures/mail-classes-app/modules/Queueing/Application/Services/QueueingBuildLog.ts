@@ -1,4 +1,4 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
 
 /** One build of a queued mail class: which class, and the kind of scope it was built in. */
 export type QueueingBuild = {

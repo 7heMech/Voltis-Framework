@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 
 // The one scanned job in the tree. A test declares a class of the same name
 // outside the tree, which the container never scans.

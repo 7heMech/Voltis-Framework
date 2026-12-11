@@ -1,6 +1,6 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { text } from "@voltis/modules/Mail/Helpers/text";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { text } from "#voltis/modules/Mail/Helpers/text";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 import { RenderingLinksMailView } from "./Views/RenderingLinksMailView";
 
 export type RenderingLinksMailProps = {

@@ -21,7 +21,7 @@
  *
  * ```ts
  * import { test } from "bun:test";
- * import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+ * import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
  *
  * const slowTest = test.skipIf(slowTestsEnabled() === false);
  *

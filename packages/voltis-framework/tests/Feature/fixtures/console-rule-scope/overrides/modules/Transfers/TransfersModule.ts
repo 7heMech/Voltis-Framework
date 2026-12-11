@@ -1,7 +1,7 @@
 // Composed over `console-app` as `modules/Transfers/TransfersModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { RuleRegistry } from "@voltis/modules/Validation/main";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { RuleRegistry } from "#voltis/modules/Validation/main";
 import { TransferBudget } from "./Application/Services/TransferBudget";
 import { DailyLimitRule } from "./Infrastructure/Validation/Rules/DailyLimitRule";
 

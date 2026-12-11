@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Application } from "@voltis/modules/System/Application";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import type { Application } from "#voltis/modules/System/Application";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
 
 /**
  * Minimal subclass used to exercise the abstract contract. The base

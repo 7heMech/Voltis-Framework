@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { SessionSameSite } from "@voltis/modules/Session/Enums/SessionSameSite";
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { SessionSameSite } from "#voltis/modules/Session/Enums/SessionSameSite";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
 
 /** The `session.cookie` block: the cookie that carries a session's ID. */
 export type SessionCookieConfig = {

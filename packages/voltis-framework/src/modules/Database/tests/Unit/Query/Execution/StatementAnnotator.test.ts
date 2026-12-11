@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import packageDefinition from "../../../../../../../package.json" with { type: "json" };
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { TestJobContexts } from "@voltis/modules/Testing/Internal/Job/TestJobContexts";
-import { testRequestFrame } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { Context } from "@voltis/modules/Http/Context";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { TestJobContexts } from "#voltis/modules/Testing/Internal/Job/TestJobContexts";
+import { testRequestFrame } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { Context } from "#voltis/modules/Http/Context";
 
 /**
  * The sqlcommenter comment every statement carries to the driver, so

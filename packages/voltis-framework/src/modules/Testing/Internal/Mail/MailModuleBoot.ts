@@ -1,11 +1,11 @@
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
-import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { MailFrameworkModule } from "#voltis/modules/Mail/MailFrameworkModule";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { QueueFrameworkModule } from "#voltis/modules/Queue/QueueFrameworkModule";
+import { InMemoryMailDriver } from "#voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
 
 /** One tree of the config, as a case writes it. */
 type ConfigTree = Readonly<Record<string, unknown>>;

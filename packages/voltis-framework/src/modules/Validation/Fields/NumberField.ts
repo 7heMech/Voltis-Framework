@@ -1,12 +1,12 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { ColumnValueRule, ExistsRule, UniqueRule } from "@voltis/modules/Validation/Rules/DatabaseRules";
-import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
-import type { AcceptsFieldOutput } from "@voltis/modules/Validation/Types/AcceptsFieldOutput";
-import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
-import type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
-import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import type { NumberCheckColumn } from "@voltis/modules/Validation/Types/NumberCheckColumn";
-import type { UniqueRuleOptions } from "@voltis/modules/Validation/Types/UniqueRuleOptions";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { ColumnValueRule, ExistsRule, UniqueRule } from "#voltis/modules/Validation/Rules/DatabaseRules";
+import { DatabaseRowProbe } from "#voltis/modules/Validation/Internal/DatabaseRowProbe";
+import type { AcceptsFieldOutput } from "#voltis/modules/Validation/Types/AcceptsFieldOutput";
+import type { DatabaseCheckTarget } from "#voltis/modules/Validation/Types/DatabaseCheckTarget";
+import type { ExistsRuleOptions } from "#voltis/modules/Validation/Types/ExistsRuleOptions";
+import type { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import type { NumberCheckColumn } from "#voltis/modules/Validation/Types/NumberCheckColumn";
+import type { UniqueRuleOptions } from "#voltis/modules/Validation/Types/UniqueRuleOptions";
 import {
     BetweenValueRule,
     FiniteRule,
@@ -20,7 +20,7 @@ import {
     MultipleOfRule,
     NegativeRule,
     PositiveRule,
-} from "@voltis/modules/Validation/Rules/NumberRules";
+} from "#voltis/modules/Validation/Rules/NumberRules";
 
 type NumberOrRef = number | FieldReference<number>;
 

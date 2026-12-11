@@ -1,5 +1,5 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /** The tables a lock narrows to (`for update of "users"`); every table must be one of the query's sources. */
 type LockTargets = {

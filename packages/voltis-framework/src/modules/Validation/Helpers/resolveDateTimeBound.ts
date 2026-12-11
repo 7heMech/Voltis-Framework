@@ -1,7 +1,7 @@
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import { resolveRefOrValue } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
-import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
-import type { DateTimeParser } from "@voltis/modules/Validation/Types/DateTimeParser";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import { resolveRefOrValue } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
+import type { DateTimeComparand } from "#voltis/modules/Validation/Types/DateTimeComparand";
+import type { DateTimeParser } from "#voltis/modules/Validation/Types/DateTimeParser";
 
 /**
  * Resolve a datetime comparand against the runtime validation context.

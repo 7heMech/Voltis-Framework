@@ -1,6 +1,6 @@
-import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import type { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
 
 /**
  * What the kernel gives the default handler to render error responses

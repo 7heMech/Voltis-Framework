@@ -1,8 +1,8 @@
-import type { Job } from "@voltis/modules/Application/Job";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import type { Job } from "#voltis/modules/Application/Job";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { JobExceptionHandlerConstructor } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
 
 /**
  * The constructor-with-statics shape of a job class as the runtime

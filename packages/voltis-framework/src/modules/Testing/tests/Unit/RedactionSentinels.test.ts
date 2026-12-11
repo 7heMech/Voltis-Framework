@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The redaction checker the suites prove absences with: what it plants,

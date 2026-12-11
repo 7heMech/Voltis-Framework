@@ -1,9 +1,9 @@
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/InvalidSignatureException";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { InvalidSignatureException } from "#voltis/modules/Http/Exceptions/InvalidSignatureException";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
 
 /**
  * Route guard for signed URLs: rejects any request whose signature is missing,

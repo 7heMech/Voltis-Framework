@@ -1,4 +1,4 @@
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 // Intentionally misnamed — the loader expects the export to be called `envSchema`.
 export const mySchema = defineEnvSchema({

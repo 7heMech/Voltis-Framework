@@ -1,4 +1,4 @@
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
 
 /**
  * One step in a multi-step task sequence rendered by `io.tasks()`.

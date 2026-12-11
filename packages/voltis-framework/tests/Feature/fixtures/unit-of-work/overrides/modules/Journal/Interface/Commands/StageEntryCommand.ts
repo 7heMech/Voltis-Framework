@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Journal/Interface/Commands/StageEntryCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
 import { JournalEntryRepository } from "../../Infrastructure/Persistence/JournalEntryRepository";
 import { ScopeEndWitness } from "../../Infrastructure/Services/ScopeEndWitness";
 

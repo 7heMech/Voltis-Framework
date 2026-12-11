@@ -1,10 +1,10 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 import {
     controllerActionReferenceBrand,
     type ControllerActionReference,
-} from "@voltis/modules/Http/Controllers/ControllerActionReference";
+} from "#voltis/modules/Http/Controllers/ControllerActionReference";
 
 const disallowedPropertyKeys: ReadonlySet<PropertyKey> = new Set([
     "constructor",

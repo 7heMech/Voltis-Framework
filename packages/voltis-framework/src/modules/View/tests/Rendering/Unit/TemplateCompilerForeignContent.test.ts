@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
+import { TemplateCompilation } from "#voltis/modules/Testing/Internal/View/TemplateCompilation";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import type { TemplateOperation } from "#voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
 
 /**
  * Inside `<svg>` and `<math>` a browser reads every tag as markup: a

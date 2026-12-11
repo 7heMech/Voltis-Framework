@@ -1,9 +1,9 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { ListenerClosure } from "@voltis/modules/Events/Types/ListenerClosure";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { ListenerClosure } from "#voltis/modules/Events/Types/ListenerClosure";
 
 /** One delivery an {@link EventRecorder} listener heard. */
 export type RecordedEventDelivery = {

@@ -1,5 +1,5 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import type { FrameworkJobRegistrationReason } from "@voltis/modules/Job/Types/FrameworkJobRegistrationReason";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import type { FrameworkJobRegistrationReason } from "#voltis/modules/Job/Types/FrameworkJobRegistrationReason";
 
 /**
  * Thrown at boot when a framework module registers one of the framework's

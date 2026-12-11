@@ -1,5 +1,5 @@
-import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
-import type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
+import type { KeyFinderOperation } from "#voltis/modules/Database/Orm/Types/KeyFinderOperation";
+import type { UpsertOperation } from "#voltis/modules/Database/Types/UpsertOperation";
 
 /**
  * A repository read that tracks what it loads, named as the caller

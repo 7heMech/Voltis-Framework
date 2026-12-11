@@ -1,6 +1,6 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { PrimaryKeyNames } from "@voltis/modules/Database/Orm/Types/PrimaryKeyNames";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { PrimaryKeyNames } from "#voltis/modules/Database/Orm/Types/PrimaryKeyNames";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /** Whether a union has more than one member. */
 type IsUnion<Members, Whole = Members> = Members extends unknown ? ([Whole] extends [Members] ? false : true) : never;

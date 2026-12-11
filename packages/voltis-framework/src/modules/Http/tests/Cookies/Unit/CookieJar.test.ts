@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieJar } from "@voltis/modules/Http/Cookies/CookieJar";
-import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieJar } from "#voltis/modules/Http/Cookies/CookieJar";
+import { CookieProtection } from "#voltis/modules/Http/Cookies/Enums/CookieProtection";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
 
 /**
  * Unit tests for {@link CookieJar} — the per-request outbound cookie queue.

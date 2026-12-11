@@ -1,11 +1,11 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionFindOutcome } from "@voltis/modules/Session/Types/SessionFindOutcome";
-import type { SessionLockOutcome, SessionLockRelease } from "@voltis/modules/Session/Types/SessionLockOutcome";
-import type { SessionOwner } from "@voltis/modules/Session/Types/SessionOwner";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { SessionWriteOutcome } from "@voltis/modules/Session/Types/SessionWriteOutcome";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionFindOutcome } from "#voltis/modules/Session/Types/SessionFindOutcome";
+import type { SessionLockOutcome, SessionLockRelease } from "#voltis/modules/Session/Types/SessionLockOutcome";
+import type { SessionOwner } from "#voltis/modules/Session/Types/SessionOwner";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionSave } from "#voltis/modules/Session/Types/SessionSave";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { SessionWriteOutcome } from "#voltis/modules/Session/Types/SessionWriteOutcome";
 
 /**
  * Where sessions are stored. It has no SQL in it, so another store can

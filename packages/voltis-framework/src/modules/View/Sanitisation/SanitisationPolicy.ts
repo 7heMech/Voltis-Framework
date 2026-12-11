@@ -1,7 +1,7 @@
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
-import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
-import type { SanitisationPolicyParts } from "@voltis/modules/View/Types/SanitisationPolicyParts";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { InvalidSanitisationPolicyError } from "#voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { UnsafeAttributeNames } from "#voltis/modules/View/Escaping/UnsafeAttributeNames";
+import type { SanitisationPolicyParts } from "#voltis/modules/View/Types/SanitisationPolicyParts";
 
 /**
  * What the sanitiser keeps when it cleans HTML a visitor wrote: which

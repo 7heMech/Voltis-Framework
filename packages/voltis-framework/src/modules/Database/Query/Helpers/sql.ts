@@ -1,6 +1,6 @@
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { SqlFragmentExpression } from "@voltis/modules/Database/Query/Expressions/SqlFragmentExpression";
-import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { SqlFragmentExpression } from "#voltis/modules/Database/Query/Expressions/SqlFragmentExpression";
+import type { FragmentInterpolation } from "#voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
 
 /**
  * The free `sql` tag — a typed fragment expression that composes into

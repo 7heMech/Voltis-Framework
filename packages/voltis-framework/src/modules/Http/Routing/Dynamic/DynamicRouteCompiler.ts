@@ -1,20 +1,20 @@
-import { RegexRouteMatcher, type RegexRouteMatcherInput } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
+import { RegexRouteMatcher, type RegexRouteMatcherInput } from "#voltis/modules/Http/Routing/RegexRouteMatcher";
 import {
     RoutePatternSegmentKind,
     type RoutePatternSegment,
     type RoutePatternVariant,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
-import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import { DynamicRouteMatcher } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import {
     MutableDynamicRouteNode,
     type DynamicRouteNode,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
 import {
     assignRouteToBucket,
     createMutableCompiledRouteBucket,
     finaliseCompiledRouteBucket,
-} from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+} from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
 
 export type DynamicRouteCompileEntry = {
     readonly record: CompiledRouteRecord;

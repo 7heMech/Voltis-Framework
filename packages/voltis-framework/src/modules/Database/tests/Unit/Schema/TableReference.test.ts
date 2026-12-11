@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { teams, tenantUsers, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { EncryptedPlaintextKind } from "#voltis/modules/Database/Types/ColumnEncryption";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { teams, tenantUsers, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * What `table()` hands userland: one column object per declared

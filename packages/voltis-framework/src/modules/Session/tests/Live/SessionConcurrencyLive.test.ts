@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionSave } from "#voltis/modules/Session/Types/SessionSave";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveSessionStore } from "#voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
 // Requests of one session racing each other on real Postgres, through
 // the database driver: what the in-memory driver can only imitate. Two

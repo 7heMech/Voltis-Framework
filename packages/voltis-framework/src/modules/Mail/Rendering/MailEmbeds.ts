@@ -1,9 +1,9 @@
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import type { EmbeddedFile } from "@voltis/modules/Mail/Types/EmbeddedFile";
-import type { MailEmbedOptions } from "@voltis/modules/Mail/Types/MailEmbedOptions";
-import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import type { EmbeddedFile } from "#voltis/modules/Mail/Types/EmbeddedFile";
+import type { MailEmbedOptions } from "#voltis/modules/Mail/Types/MailEmbedOptions";
+import { EmbeddedContent } from "#voltis/modules/View/EmbeddedContent";
 
 /**
  * The files the mail views of one email embed, gathered while its HTML

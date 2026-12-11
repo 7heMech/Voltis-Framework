@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SameOriginPath } from "@voltis/modules/Http/Url/SameOriginPath";
+import { SameOriginPath } from "#voltis/modules/Http/Url/SameOriginPath";
 
 /**
  * Unit tests for {@link SameOriginPath} — the security guard that coerces any

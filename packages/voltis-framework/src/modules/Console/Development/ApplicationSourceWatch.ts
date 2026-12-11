@@ -2,8 +2,8 @@ import { statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import type { SourceWatchOptions } from "@voltis/modules/Console/Development/Types/SourceWatchOptions";
-import { WatchedSourcePaths } from "@voltis/modules/Console/Development/WatchedSourcePaths";
+import type { SourceWatchOptions } from "#voltis/modules/Console/Development/Types/SourceWatchOptions";
+import { WatchedSourcePaths } from "#voltis/modules/Console/Development/WatchedSourcePaths";
 
 /**
  * One running watch on an application's source: a watcher on the

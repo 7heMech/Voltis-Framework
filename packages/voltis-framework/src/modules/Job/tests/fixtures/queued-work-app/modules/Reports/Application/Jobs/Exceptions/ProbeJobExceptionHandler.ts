@@ -1,7 +1,7 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 import type { HandlerSteps } from "../../Services/FixtureBehaviour";
 
 // A job exception handler that behaves as the running case set in

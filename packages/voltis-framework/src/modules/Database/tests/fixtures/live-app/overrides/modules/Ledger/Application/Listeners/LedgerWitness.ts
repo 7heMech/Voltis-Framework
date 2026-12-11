@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/Ledger/Application/Listeners/LedgerWitness.ts`.
-import { RequestScope } from "@voltis/modules/Container/main";
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/main";
+import { RequestScope } from "#voltis/modules/Container/main";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/main";
 
 import { Subscriber } from "../../../../shared/Application/Listeners/Subscriber";
 import { AccountOpened } from "../../Domain/Events/AccountOpened";

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { UnremovableJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { UnremovableJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 
 /**
  * A naive recursive merge of the shape countless userland helpers and

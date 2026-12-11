@@ -1,10 +1,10 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { BelongsToCardinality } from "@voltis/modules/Database/Orm/Types/BelongsToCardinality";
-import type { DeclaredRelationKeys } from "@voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
-import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
-import type { RelationColumn } from "@voltis/modules/Database/Orm/Types/RelationColumn";
-import type { RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { BelongsToCardinality } from "#voltis/modules/Database/Orm/Types/BelongsToCardinality";
+import type { DeclaredRelationKeys } from "#voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
+import type { RelationCardinality } from "#voltis/modules/Database/Orm/Types/RelationCardinality";
+import type { RelationColumn } from "#voltis/modules/Database/Orm/Types/RelationColumn";
+import type { RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * One relation as `belongsTo()`, `hasOne()`, `hasMany()` or

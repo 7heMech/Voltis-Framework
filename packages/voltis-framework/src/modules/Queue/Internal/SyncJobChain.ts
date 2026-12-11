@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { SyncJobChainLink } from "@voltis/modules/Queue/Types/SyncJobChainLink";
+import type { SyncJobChainLink } from "#voltis/modules/Queue/Types/SyncJobChainLink";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE

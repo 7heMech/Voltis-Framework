@@ -1,18 +1,18 @@
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseConnectionConfig, DatabaseOrmConfig, DatabaseTransactionsConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseConnectionConfig, DatabaseOrmConfig, DatabaseTransactionsConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 export type FakeOrmDatabaseOptions = {
     /** Gives the `primary` connection a replica, so a test can see which side a read takes. */

@@ -1,4 +1,4 @@
-import type { SchemaSource } from "@voltis/modules/Database/Schema/Registry/Types/SchemaSource";
+import type { SchemaSource } from "#voltis/modules/Database/Schema/Registry/Types/SchemaSource";
 
 /**
  * Where an enum declaration was reached: exported directly from a file

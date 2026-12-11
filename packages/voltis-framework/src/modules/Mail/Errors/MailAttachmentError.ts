@@ -1,5 +1,5 @@
-import type { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import type { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when a file a mail carries cannot be used: an attachment, or an

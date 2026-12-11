@@ -1,4 +1,4 @@
-import { PlainTextTemplate } from "@voltis/modules/Mail/Composition/PlainTextTemplate";
+import { PlainTextTemplate } from "#voltis/modules/Mail/Composition/PlainTextTemplate";
 
 /**
  * Writes the plain-text body of a mail as a template, as `html` writes an

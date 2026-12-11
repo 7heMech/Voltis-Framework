@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import { AuthModuleBoot, AuthModuleQueue } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { PruneAuthTokensJob } from "#voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import { AuthModuleBoot, AuthModuleQueue } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Runs the real Auth module beside its neighbours, in a kernel's order,

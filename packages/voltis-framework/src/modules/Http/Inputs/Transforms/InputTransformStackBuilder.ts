@@ -1,5 +1,5 @@
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 
 // Resolves the effective ordered list of input transforms for a request: the global
 // registry order minus any per-route exclusions (`.withoutInputTransform(...)`).

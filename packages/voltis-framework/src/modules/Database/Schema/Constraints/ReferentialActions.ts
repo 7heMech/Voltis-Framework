@@ -1,8 +1,8 @@
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
-import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
-import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
+import { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
+import type { ReferentialActionFacts } from "#voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
  * The one place a `references()` call's options are read — the

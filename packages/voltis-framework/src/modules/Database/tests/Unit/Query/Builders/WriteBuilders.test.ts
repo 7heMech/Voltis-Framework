@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { RecordingQueryTarget, driverResult, positionalRow } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
-import { archive, articles, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
-import type { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
+import { RecordingQueryTarget, driverResult, positionalRow } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { UnrestrictedWriteError } from "#voltis/modules/Database/Errors/UnrestrictedWriteError";
+import { archive, articles, posts, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { mergeAction } from "#voltis/modules/Database/Query/Helpers/mergeAction";
+import type { MergeQueryBuilder } from "#voltis/modules/Database/Query/Builders/MergeQueryBuilder";
 
 /**
  * The update, delete, merge, truncate and returning builders. The

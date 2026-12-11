@@ -1,4 +1,4 @@
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
 
 /**
  * Thrown eagerly by `HashingFrameworkModule.register` (via

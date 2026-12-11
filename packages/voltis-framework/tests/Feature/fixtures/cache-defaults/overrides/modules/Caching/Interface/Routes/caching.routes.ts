@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Caching/Interface/Routes/caching.routes.ts`.
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import type { Router } from "@voltis/modules/Http/main";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import type { Router } from "#voltis/modules/Http/main";
 
 /** Routes whose cache headers the cache-defaults feature suite reads over a socket. */
 export function registerCachingRoutes(router: Router): void

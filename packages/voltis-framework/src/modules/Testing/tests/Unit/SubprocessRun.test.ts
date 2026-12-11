@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import type { SubprocessRunRecord } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import type { SubprocessRunRecord } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
 
 /**
  * A finished run of a fixture's process, as every process suite asserts

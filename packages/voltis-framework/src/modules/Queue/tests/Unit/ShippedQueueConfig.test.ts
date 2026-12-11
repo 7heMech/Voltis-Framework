@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * Drift guard over the REAL shipped artefacts, not a fixture: the

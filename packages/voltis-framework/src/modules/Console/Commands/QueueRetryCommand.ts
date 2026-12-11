@@ -1,12 +1,12 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { QueueHistoryCommand } from "@voltis/modules/Console/QueueControl/QueueHistoryCommand";
-import { DidYouMean } from "@voltis/modules/Console/Rendering/DidYouMean";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
-import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
-import type { FailedJobNameCount } from "@voltis/modules/Queue/Types/FailedJobRow";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { QueueHistoryCommand } from "#voltis/modules/Console/QueueControl/QueueHistoryCommand";
+import { DidYouMean } from "#voltis/modules/Console/Rendering/DidYouMean";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { DatabaseJobHistory } from "#voltis/modules/Queue/History/DatabaseJobHistory";
+import { QualifiedJobName } from "#voltis/modules/Queue/History/QualifiedJobName";
+import type { FailedJobNameCount } from "#voltis/modules/Queue/Types/FailedJobRow";
 
 /**
  * Implements `voltis queue:retry`: puts failed jobs back to wait for a

@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv } from "node:crypto";
-import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import type { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "#voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import type { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * The two GCM algorithm values this driver supports. Narrowed

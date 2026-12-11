@@ -1,7 +1,7 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
 
 /**
  * Implements `voltis mail:prune`: deletes the rows of the mail history

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 
 /**
  * Core engine tests for {@link BracketKeyExpander}: key parsing, malformed-key handling, basic

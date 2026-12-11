@@ -1,5 +1,5 @@
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import type { BigintColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
 
 /**
  * The conventional surrogate key — `bigint().asNumber().identity().primaryKey()`:

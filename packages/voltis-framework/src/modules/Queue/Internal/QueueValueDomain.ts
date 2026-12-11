@@ -1,8 +1,8 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueValueRule } from "#voltis/modules/Queue/Types/QueueValueRule";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * The domains the queue's settings and options share, so a value means the

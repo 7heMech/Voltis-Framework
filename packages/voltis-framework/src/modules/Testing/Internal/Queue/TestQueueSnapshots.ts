@@ -1,9 +1,9 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
-import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
 
 /**
  * Queue supervisor status snapshots for the suites that read or write

@@ -1,4 +1,4 @@
-import type { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+import type { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
 
 /**
  * Where one request's session is in being finalised:

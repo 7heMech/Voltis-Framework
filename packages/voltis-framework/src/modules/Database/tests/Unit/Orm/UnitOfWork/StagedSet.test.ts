@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { SeededModelCheck } from "@voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
-import type { StagedOperation } from "@voltis/modules/Database/Orm/Types/StagedOperation";
-import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { StagedSet } from "#voltis/modules/Database/Orm/UnitOfWork/StagedSet";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { SeededModelCheck } from "#voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { StagedEntry } from "#voltis/modules/Database/Orm/Types/StagedEntry";
+import type { StagedOperation } from "#voltis/modules/Database/Orm/Types/StagedOperation";
+import type { StagingPersistence } from "#voltis/modules/Database/Orm/Types/StagingPersistence";
 
 /**
  * What a commit takes out of the staged set once it is done with its

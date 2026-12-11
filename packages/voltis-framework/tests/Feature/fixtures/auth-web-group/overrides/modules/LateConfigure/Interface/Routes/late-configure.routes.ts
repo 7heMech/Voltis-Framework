@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/LateConfigure/Interface/Routes/late-configure.routes.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 import { ConfigureAttempt } from "../../Application/Services/ConfigureAttempt";
 import { TimerConfigureCall } from "../../Application/Services/TimerConfigureCall";
 

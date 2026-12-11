@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 
-import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
-import { runMailDriverContract } from "@voltis/modules/Testing/Internal/Mail/MailDriverContract";
+import { InMemoryMailDriver } from "#voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
+import { runMailDriverContract } from "#voltis/modules/Testing/Internal/Mail/MailDriverContract";
 
 /**
  * The in-memory driver held to the mail driver contract: the cases every

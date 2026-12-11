@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { UpsertOperation } from "#voltis/modules/Database/Types/UpsertOperation";
 
 /**
  * An upsert settled on no row, twice: each time, its statement left the

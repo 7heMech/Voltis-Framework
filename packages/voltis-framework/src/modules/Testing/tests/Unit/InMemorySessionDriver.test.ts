@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import { InMemorySessionDriver } from "@voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import { InMemorySessionDriver } from "#voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
 
 /**
  * What the in-memory session driver offers beyond the driver contract,

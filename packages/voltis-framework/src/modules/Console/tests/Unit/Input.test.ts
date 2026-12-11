@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Input } from "@voltis/modules/Console/Input/Input";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * The typed read surface over a command's parsed argv. `Input` never

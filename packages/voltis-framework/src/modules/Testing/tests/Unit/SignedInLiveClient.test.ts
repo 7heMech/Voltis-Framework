@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import type { LiveWhoAmI } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { LiveServerAddress } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { LiveWhoAmI } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { LiveServerAddress } from "#voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 
 /**
  * The client the Auth module's live suites sign users in and race

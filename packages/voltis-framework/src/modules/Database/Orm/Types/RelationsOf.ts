@@ -1,8 +1,8 @@
-import type { RelationSet } from "@voltis/modules/Database/Orm/Relations/RelationSet";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { RelationHandleType } from "@voltis/modules/Database/Orm/Types/RelationHandleType";
-import type { LoadStepOf } from "@voltis/modules/Database/Orm/Types/RelationParts";
+import type { RelationSet } from "#voltis/modules/Database/Orm/Relations/RelationSet";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { RelationHandleType } from "#voltis/modules/Database/Orm/Types/RelationHandleType";
+import type { LoadStepOf } from "#voltis/modules/Database/Orm/Types/RelationParts";
 
 /**
  * What `relations()` returns: the set, with a handle for each relation

@@ -1,4 +1,4 @@
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 /**
  * The field names whose values a log hides, as `logging.masking.fields`

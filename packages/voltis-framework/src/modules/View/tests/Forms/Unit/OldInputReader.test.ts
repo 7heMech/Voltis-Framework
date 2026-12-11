@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { OldInputReader } from "@voltis/modules/View/Forms/OldInputReader";
+import { OldInputReader } from "#voltis/modules/View/Forms/OldInputReader";
 
 /**
  * `old(field)` puts back what a field held after a form failed

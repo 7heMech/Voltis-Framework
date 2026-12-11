@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
-import { SchemaGuidedCoercer } from "@voltis/modules/Http/Inputs/SchemaGuidedCoercer";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
+import { SchemaGuidedCoercer } from "#voltis/modules/Http/Inputs/SchemaGuidedCoercer";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 // ---------------------------------------------------------------------------
 // Scope: the schema-guided walk in ISOLATION — which leaves coerce, which pass

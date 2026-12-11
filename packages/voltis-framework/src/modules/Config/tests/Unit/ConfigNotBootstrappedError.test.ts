@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
-import { ConfigNotBootstrappedError as ConfigNotBootstrappedErrorFromBarrel } from "@voltis/modules/Config/main";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
+import { ConfigNotBootstrappedError as ConfigNotBootstrappedErrorFromBarrel } from "#voltis/modules/Config/main";
 
 const CONFIG_HELPER_MESSAGE =
     "config() was called before the Config module finished bootstrapping. " +

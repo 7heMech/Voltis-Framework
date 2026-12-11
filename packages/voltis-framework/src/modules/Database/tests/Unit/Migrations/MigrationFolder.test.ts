@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { MigrationFolder } from "@voltis/modules/Database/Migrations/MigrationFolder";
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
-import type { MigrationListing } from "@voltis/modules/Database/Migrations/Types/MigrationListing";
+import { MigrationFolder } from "#voltis/modules/Database/Migrations/MigrationFolder";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
+import type { MigrationListing } from "#voltis/modules/Database/Migrations/Types/MigrationListing";
 
 /**
  * How `db:migrate`, the basic migration support the MVP ships, reads an

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatMessage, humaniseAttribute } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage, matchesWildcardPattern } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
-import { describeComparand, resolveRefOrValue, walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
-import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+import { formatMessage, humaniseAttribute } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage, matchesWildcardPattern } from "#voltis/modules/Validation/Helpers/wildcardMatcher";
+import { describeComparand, resolveRefOrValue, walkPath } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import { ValidationRun } from "#voltis/modules/Validation/ValidationRun";
 
 /**
  * Unit coverage for the small validation helpers (`messageFormatter`,

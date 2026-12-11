@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
+import { ExceptionFormatter } from "#voltis/modules/Logging/Formatters/ExceptionFormatter";
 
 /**
  * How an error becomes the structured object the JSON formatter writes and

@@ -1,4 +1,4 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 export const appConfig = {
     name: env<string>("APP_NAME", "BootstrapFixture"),

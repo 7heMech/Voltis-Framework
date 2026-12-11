@@ -1,19 +1,19 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
-import { MailHistoryTableMissingError } from "@voltis/modules/Mail/Errors/MailHistoryTableMissingError";
-import { MailHistoryTable } from "@voltis/modules/Mail/History/MailHistoryTable";
-import { MailHistoryTableInstaller } from "@voltis/modules/Mail/History/MailHistoryTableInstaller";
-import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { DeclaredMailHistoryTable } from "@voltis/modules/Mail/Types/DeclaredMailHistoryTable";
-import type { MailHistoryEntry } from "@voltis/modules/Mail/Types/MailHistoryEntry";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import { MailConfigInvalidError } from "#voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailHistoryTableMissingError } from "#voltis/modules/Mail/Errors/MailHistoryTableMissingError";
+import { MailHistoryTable } from "#voltis/modules/Mail/History/MailHistoryTable";
+import { MailHistoryTableInstaller } from "#voltis/modules/Mail/History/MailHistoryTableInstaller";
+import type { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { DeclaredMailHistoryTable } from "#voltis/modules/Mail/Types/DeclaredMailHistoryTable";
+import type { MailHistoryEntry } from "#voltis/modules/Mail/Types/MailHistoryEntry";
 
 /**
  * The record of what became of each mail, kept in the database: one row

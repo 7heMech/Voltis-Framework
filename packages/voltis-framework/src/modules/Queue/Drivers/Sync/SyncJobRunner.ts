@@ -1,12 +1,12 @@
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { JobKernel } from "@voltis/modules/Job/JobKernel";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
-import { SyncJobDepthExceededError } from "@voltis/modules/Queue/Errors/SyncJobDepthExceededError";
-import { SyncJobChain } from "@voltis/modules/Queue/Internal/SyncJobChain";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { SyncJobChainLink } from "@voltis/modules/Queue/Types/SyncJobChainLink";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { JobKernel } from "#voltis/modules/Job/JobKernel";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobAttemptRequest } from "#voltis/modules/Job/Types/JobAttemptRequest";
+import { SyncJobDepthExceededError } from "#voltis/modules/Queue/Errors/SyncJobDepthExceededError";
+import { SyncJobChain } from "#voltis/modules/Queue/Internal/SyncJobChain";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { SyncJobChainLink } from "#voltis/modules/Queue/Types/SyncJobChainLink";
 
 /**
  * Runs a sync connection's job through the job runtime, and answers as a call

@@ -1,5 +1,5 @@
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 type CallSiteInfo = {
     readonly file: string;

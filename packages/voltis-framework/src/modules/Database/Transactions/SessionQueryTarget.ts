@@ -1,12 +1,12 @@
-import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
-import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
-import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { SessionStreamLease } from "#voltis/modules/Database/Transactions/SessionStreamLease";
+import type { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { QueryTarget } from "#voltis/modules/Database/Query/Execution/QueryTarget";
+import type { ResolvedStreamOptions } from "#voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * The transaction handle's `QueryTarget`: every builder statement runs

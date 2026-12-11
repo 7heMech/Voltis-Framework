@@ -1,8 +1,8 @@
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { AssignmentNode, MergeArmNode, OnConflictNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { DistinctNode, LockNode, NamedWindowNode, OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { JoinNode, SourceNode, TableSourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { AssignmentNode, MergeArmNode, OnConflictNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { DistinctNode, LockNode, NamedWindowNode, OrderItemNode, ProjectionItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { JoinNode, SourceNode, TableSourceNode, WithNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { SetOperator } from "#voltis/modules/Database/Query/Ast/SetOperator";
 
 /**
  * The statement nodes — plain data the grammar compiles to a

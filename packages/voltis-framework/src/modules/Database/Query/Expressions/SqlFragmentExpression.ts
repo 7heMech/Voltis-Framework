@@ -1,9 +1,9 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
-import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { FragmentInterpolation } from "#voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
+import type { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
 
 /**
  * The one escape hatch: a typed `sql` fragment whose

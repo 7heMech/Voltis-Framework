@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
-import type { ScheduleTimer } from "@voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import type { LabelledReference } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
-import { TestScheduleEntries } from "@voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { ScheduleRunner } from "#voltis/modules/Queue/Scheduling/ScheduleRunner";
+import type { ScheduleTimer } from "#voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import type { LabelledReference } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { InMemoryQueueDriver } from "#voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
+import { TestScheduleEntries } from "#voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
 
 /**
  * A worker's `ScheduleRunner` arms its timers with the framework's own

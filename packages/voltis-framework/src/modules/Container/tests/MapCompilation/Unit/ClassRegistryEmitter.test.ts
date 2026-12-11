@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { ClassRegistryEmitter } from "#voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 import {
     createTestClassMetadata,
     createTestDependencyMap,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("ClassRegistryEmitter", () => {
     describe("buildRegistryFileText", () => {

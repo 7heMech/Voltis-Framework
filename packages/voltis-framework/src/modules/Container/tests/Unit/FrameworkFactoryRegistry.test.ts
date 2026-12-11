@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { FrameworkFactoryRegistry } from "#voltis/modules/Container/FrameworkFactoryRegistry";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 const stubFactory = (): object => ({});
 

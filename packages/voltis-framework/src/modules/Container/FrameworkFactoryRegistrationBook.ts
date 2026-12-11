@@ -1,8 +1,8 @@
-import type { FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
-import { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
-import type { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { FrameworkFactoryEntry } from "#voltis/modules/Container/FrameworkFactoryRegistry";
+import { FrameworkFactoryRegistry } from "#voltis/modules/Container/FrameworkFactoryRegistry";
+import type { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
 
 /**
  * The single authoritative source of truth for all framework factory service registrations.

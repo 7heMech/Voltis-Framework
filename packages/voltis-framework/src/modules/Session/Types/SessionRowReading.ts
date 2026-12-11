@@ -1,4 +1,4 @@
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
 
 /**
  * What the row reader made of a stored row: the record, or the name of

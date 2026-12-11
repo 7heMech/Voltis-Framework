@@ -1,5 +1,5 @@
-import { EmailVerificationMail } from "@voltis/modules/Auth/Mail/EmailVerificationMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailVerificationMail } from "#voltis/modules/Auth/Mail/EmailVerificationMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for this auth email that writes, beside each value the

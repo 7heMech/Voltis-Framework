@@ -1,5 +1,5 @@
-import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
+import type { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * Type definitions for `config/hashing.ts` in userland. The whole tree

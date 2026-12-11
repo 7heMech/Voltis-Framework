@@ -1,4 +1,4 @@
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 import { Job } from "../../../../shared/Application/Jobs/Job";
 import { AttemptLedger } from "../Services/AttemptLedger";
 import { FixtureBehaviour } from "../Services/FixtureBehaviour";

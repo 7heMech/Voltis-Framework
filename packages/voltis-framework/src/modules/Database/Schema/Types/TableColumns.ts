@@ -1,5 +1,5 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnReference } from "@voltis/modules/Database/Query/Expressions/Types/ColumnReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnReference } from "#voltis/modules/Database/Query/Expressions/Types/ColumnReference";
 
 /**
  * One typed column reference per declared property — the lens over the

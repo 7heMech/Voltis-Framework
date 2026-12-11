@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { FragmentSplicer } from "#voltis/modules/Database/Sql/FragmentSplicer";
+import { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
 /**
  * The ONE walk from a fragment tree to SQL text — shared by the tagged

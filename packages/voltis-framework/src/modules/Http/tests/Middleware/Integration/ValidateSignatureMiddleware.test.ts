@@ -1,18 +1,18 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test, beforeEach } from "bun:test";
-import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
-import { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/InvalidSignatureException";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ValidateSignatureMiddleware } from "#voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
+import { InvalidSignatureException } from "#voltis/modules/Http/Exceptions/InvalidSignatureException";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for {@link ValidateSignatureMiddleware} — the route guard

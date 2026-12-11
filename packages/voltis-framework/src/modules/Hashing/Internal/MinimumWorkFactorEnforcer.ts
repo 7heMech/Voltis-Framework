@@ -1,7 +1,7 @@
-import { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import type { BcryptConfig, Pbkdf2Config, ScryptConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
-import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
+import { HashingConfigBelowMinimumError } from "#voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import type { BcryptConfig, Pbkdf2Config, ScryptConfig } from "#voltis/modules/Hashing/Config/HashingConfig";
+import type { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * Enforces minimum work-factor parameters for the three drivers that

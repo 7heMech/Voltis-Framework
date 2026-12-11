@@ -1,11 +1,11 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
-import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
-import type { FlatFamiliesOf, FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
-import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import type { SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { NamedQuery } from "#voltis/modules/Database/Query/Builders/NamedQuery";
+import { SetOperator } from "#voltis/modules/Database/Query/Ast/SetOperator";
+import type { FlatFamiliesOf, FlatRowOf } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { NamedQueryTable } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
+import type { QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * A recursive CTE, declared at the query rather than the verb:

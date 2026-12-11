@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { UserSignedOutEvent } from "#voltis/modules/Auth/Events/UserSignedOutEvent";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 
 /**
  * Signing a user out with `context.auth.invalidateSession()`, through the

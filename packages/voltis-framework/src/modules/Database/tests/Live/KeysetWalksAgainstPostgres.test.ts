@@ -1,26 +1,26 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { date } from "@voltis/modules/Database/Schema/Helpers/date";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { time } from "@voltis/modules/Database/Schema/Helpers/time";
-import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { ChunkBoundary } from "#voltis/modules/Database/Types/ChunkBoundary";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { CursorDirectionError } from "#voltis/modules/Database/Errors/CursorDirectionError";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { date } from "#voltis/modules/Database/Schema/Helpers/date";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { time } from "#voltis/modules/Database/Schema/Helpers/time";
+import { timestamp } from "#voltis/modules/Database/Schema/Helpers/timestamp";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The keyset walks proven against a real PostgreSQL server at the one

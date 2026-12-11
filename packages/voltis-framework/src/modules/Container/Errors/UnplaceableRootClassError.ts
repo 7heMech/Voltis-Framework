@@ -1,4 +1,4 @@
-import type { UnplaceableRootClassReason } from "@voltis/modules/Container/Types/UnplaceableRootClassReason";
+import type { UnplaceableRootClassReason } from "#voltis/modules/Container/Types/UnplaceableRootClassReason";
 
 /**
  * Thrown at boot when a class the container resolves at runtime,

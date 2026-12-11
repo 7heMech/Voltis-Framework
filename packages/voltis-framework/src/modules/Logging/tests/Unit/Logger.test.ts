@@ -1,22 +1,22 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
 import {
     CannotWriteImmediatelyTransport,
     CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function buildLogger(options?: Partial<{
     minimumLevel: LogLevel;

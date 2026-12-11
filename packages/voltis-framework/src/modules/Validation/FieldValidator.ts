@@ -1,19 +1,19 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { type RuleEntry, RuleRunner, resolveAttributeName } from "@voltis/modules/Validation/RuleRunner";
-import type { WhenEntry, WhenSpec } from "@voltis/modules/Validation/Conditional/FieldCondition";
-import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
-import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { type RuleEntry, RuleRunner, resolveAttributeName } from "#voltis/modules/Validation/RuleRunner";
+import type { WhenEntry, WhenSpec } from "#voltis/modules/Validation/Conditional/FieldCondition";
+import type { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { walkPath } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { formatMessage } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "#voltis/modules/Validation/Helpers/wildcardMatcher";
 import {
     type DeepEqualOptions,
     DeepEqualToRule,
     EqualToRule,
     NotDeepEqualToRule,
     NotEqualToRule,
-} from "@voltis/modules/Validation/Rules/ComparisonRules";
+} from "#voltis/modules/Validation/Rules/ComparisonRules";
 
 /**
  * The outcome of validating a single field. `SchemaValidator` reads this to

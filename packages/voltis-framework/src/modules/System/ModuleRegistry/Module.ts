@@ -1,9 +1,9 @@
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
-import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { MiddlewareRegistrationContext } from "#voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
+import type { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import { ServiceProvider } from "#voltis/modules/System/ModuleRegistry/ServiceProvider";
 
 type ServiceProviderDefinition = ServiceProvider | (new () => ServiceProvider);
 

@@ -1,10 +1,10 @@
-import { ArrayColumnDefinition } from "@voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
-import { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+import { ArrayColumnDefinition } from "#voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
+import { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
 
 /**
  * Every family but the array family itself: `.array()` lifts the

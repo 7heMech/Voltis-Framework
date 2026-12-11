@@ -1,4 +1,4 @@
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
 
 /**
  * A mail class for the password reset email whose body cannot be

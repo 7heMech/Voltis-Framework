@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 
 /**
  * `commit()` had writes to make inside a read-only transaction open on

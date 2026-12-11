@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import type { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AbortSignalWaiter } from "@voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
-import { OpenedEventStream } from "@voltis/modules/Testing/Internal/Session/OpenedEventStream";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import type { EventStreamWriter } from "#voltis/modules/Http/Streaming/EventStreamWriter";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AbortSignalWaiter } from "#voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
+import { OpenedEventStream } from "#voltis/modules/Testing/Internal/Session/OpenedEventStream";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * The reader suites hold an event stream open with, as a browser's

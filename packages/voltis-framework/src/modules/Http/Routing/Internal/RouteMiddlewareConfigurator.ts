@@ -1,21 +1,21 @@
 import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
-import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
-import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
-import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
-import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Helpers/isRouteMiddlewareKey";
-import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { CorsConfigurationNormaliser } from "#voltis/modules/Http/Cors/CorsConfigurationNormaliser";
+import { RouteCorsMode } from "#voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import type { RouteCorsDefinition } from "#voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import type { RouteBodyLimit } from "#voltis/modules/Http/Routing/Types/RouteBodyLimit";
+import type { RouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { isRouteMiddlewareKey } from "#voltis/modules/Http/Routing/Helpers/isRouteMiddlewareKey";
+import type { RouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { MiddlewareRouteReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
 
 // A guard callback injected by the router to block mutations after route compilation.
 export type RouteMutationGuard = () => void;

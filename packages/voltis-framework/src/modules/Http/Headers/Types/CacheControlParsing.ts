@@ -1,4 +1,4 @@
-import type { CacheControlDirectives } from "@voltis/modules/Http/Headers/CacheControlDirectives";
+import type { CacheControlDirectives } from "#voltis/modules/Http/Headers/CacheControlDirectives";
 
 /**
  * What became of reading a `Cache-Control` value:

@@ -1,6 +1,6 @@
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * A table repository row's write shape: the cell of every declared

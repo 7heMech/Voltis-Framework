@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
-import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ModuleDiscoverer } from "#voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import { ModuleLoader } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "#voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 const systemFixtureAppBasePath = fileURLToPath(
     new URL("../../fixtures/app", import.meta.url)

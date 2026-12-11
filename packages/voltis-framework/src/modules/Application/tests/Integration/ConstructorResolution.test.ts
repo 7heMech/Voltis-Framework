@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { Handler } from "@voltis/modules/Application/Handler";
-import { Service } from "@voltis/modules/Application/Service";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { Handler } from "#voltis/modules/Application/Handler";
+import { Service } from "#voltis/modules/Application/Service";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { SaveNoteAction } from "../fixtures/bases-with-constructors/modules/Notes/Application/Actions/SaveNote/SaveNoteAction";
 import { SaveNoteHandler } from "../fixtures/bases-with-constructors/modules/Notes/Application/Actions/SaveNote/SaveNoteHandler";
 import { NoteImporter } from "../fixtures/bases-with-constructors/modules/Notes/Application/Services/NoteImporter";

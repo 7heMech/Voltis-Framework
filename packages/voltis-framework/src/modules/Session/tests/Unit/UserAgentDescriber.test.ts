@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
-import { SessionDeviceType } from "@voltis/modules/Session/Enums/SessionDeviceType";
-import type { UserAgentReading } from "@voltis/modules/Session/Types/UserAgentReading";
+import { UserAgentDescriber } from "#voltis/modules/Session/Devices/UserAgentDescriber";
+import { SessionDeviceType } from "#voltis/modules/Session/Enums/SessionDeviceType";
+import type { UserAgentReading } from "#voltis/modules/Session/Types/UserAgentReading";
 
 /**
  * `UserAgentDescriber` reads a session's device out of its user agent,

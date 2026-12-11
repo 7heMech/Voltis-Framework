@@ -1,5 +1,5 @@
-import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import { HtmlEscaper } from "#voltis/modules/View/Escaping/HtmlEscaper";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * Writes the two tags a page carries the session's CSRF token in: a

@@ -1,16 +1,16 @@
-import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
-import { TagContent } from "@voltis/modules/View/Enums/TagContent";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplateScannerState } from "@voltis/modules/View/Enums/TemplateScannerState";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { UnhandledTemplateStateError } from "@voltis/modules/View/Errors/UnhandledTemplateStateError";
-import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
-import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { OpenElementTracker } from "@voltis/modules/View/Rendering/OpenElementTracker";
-import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "@voltis/modules/View/Types/CompiledTemplate";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
-import type { TagAttributeRecord } from "@voltis/modules/View/Types/TagAttributeRecord";
+import { SlotPosition } from "#voltis/modules/View/Enums/SlotPosition";
+import { TagContent } from "#voltis/modules/View/Enums/TagContent";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplateScannerState } from "#voltis/modules/View/Enums/TemplateScannerState";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { UnhandledTemplateStateError } from "#voltis/modules/View/Errors/UnhandledTemplateStateError";
+import { UnsafeAttributeNames } from "#voltis/modules/View/Escaping/UnsafeAttributeNames";
+import { UrlSchemeGuard } from "#voltis/modules/View/Escaping/UrlSchemeGuard";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { OpenElementTracker } from "#voltis/modules/View/Rendering/OpenElementTracker";
+import type { CompiledTemplate, TemplateOperation, UrlValuePart } from "#voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
+import type { TagAttributeRecord } from "#voltis/modules/View/Types/TagAttributeRecord";
 
 /**
  * Turns the text of one template into the steps that render it.

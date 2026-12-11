@@ -1,5 +1,5 @@
-import type { CacheControlParsing } from "@voltis/modules/Http/Headers/Types/CacheControlParsing";
-import type { CacheDirective } from "@voltis/modules/Http/Headers/Types/CacheDirective";
+import type { CacheControlParsing } from "#voltis/modules/Http/Headers/Types/CacheControlParsing";
+import type { CacheDirective } from "#voltis/modules/Http/Headers/Types/CacheDirective";
 
 /**
  * The directives of a `Cache-Control` header value, read back from the

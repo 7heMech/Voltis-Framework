@@ -5,8 +5,8 @@
  * browser's code may import has a file here, and every other path
  * reaches `voltis-server-code-cannot-be-imported-by-browser-code.d.ts`.
  *
- * The files in this folder import relatively: the application's
- * type-check reads them, and it does not know the framework's
- * `@voltis` alias.
+ * The files in this folder import relatively. A relative path names
+ * the one file it leads to, so what each `voltis/*` path gives the
+ * browser's code is plain to read here.
  */
 export * from "../../../Client/main";

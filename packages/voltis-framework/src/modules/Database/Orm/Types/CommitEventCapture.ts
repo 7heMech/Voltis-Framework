@@ -1,7 +1,7 @@
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEventHolder";
-import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { DomainEventHolder } from "#voltis/modules/Domain/Types/DomainEventHolder";
+import type { EntityIdentityCarrier } from "#voltis/modules/Domain/Types/EntityIdentityCarrier";
 
 /**
  * What one commit hands on as events, captured when it is planned: each

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/CrashProbe/Interface/Commands/CrashProbeListenersCommand.ts`.
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 
 /**
  * A one-shot command that prints how many listeners the process holds for

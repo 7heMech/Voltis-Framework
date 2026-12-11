@@ -1,13 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import { DependencyResolver } from "#voltis/modules/Container/DependencyResolver";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("InvocationParameterResolver", () => {
     describe("resolveMethodParameters", () => {

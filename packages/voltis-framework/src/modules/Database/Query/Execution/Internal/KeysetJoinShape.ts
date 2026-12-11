@@ -1,13 +1,13 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { ColumnNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { JoinNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { ColumnNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { JoinNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /** One `a = b` a join's `on` condition asserts, in either orientation. */
 type Equality = {

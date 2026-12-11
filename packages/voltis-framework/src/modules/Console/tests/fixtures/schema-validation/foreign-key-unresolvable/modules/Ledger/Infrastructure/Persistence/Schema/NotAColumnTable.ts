@@ -1,4 +1,4 @@
-import { foreignId, idPrimaryKey, table } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table } from "#voltis/modules/Database/main";
 
 // The thunk returns a string where a column reference belongs; the
 // cast forces past the type that would otherwise refuse it, so the

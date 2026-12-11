@@ -1,5 +1,5 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import type { ScheduleDefinitionReason } from "@voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import type { ScheduleDefinitionReason } from "#voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
 
 /**
  * Thrown at boot when a schedule entry is declared wrongly: `reason` says

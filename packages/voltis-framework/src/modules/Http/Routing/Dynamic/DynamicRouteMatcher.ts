@@ -1,5 +1,5 @@
-import type { DynamicRouteNode } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
-import type { CompiledRouteMatch, RouteCaptureSpan } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import type { DynamicRouteNode } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
+import type { CompiledRouteMatch, RouteCaptureSpan } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 
 export class DynamicRouteMatcher
 {

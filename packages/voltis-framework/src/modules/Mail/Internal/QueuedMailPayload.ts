@@ -1,12 +1,12 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import { MailHeaderRules } from "@voltis/modules/Mail/Composition/MailHeaderRules";
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { QueuedMailPayloadError } from "@voltis/modules/Mail/Errors/QueuedMailPayloadError";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { QueuedMailContent, QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
-import type { QueuedMailReportFacts } from "@voltis/modules/Mail/Types/QueuedMailReportFacts";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import { MailHeaderRules } from "#voltis/modules/Mail/Composition/MailHeaderRules";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { QueuedMailPayloadError } from "#voltis/modules/Mail/Errors/QueuedMailPayloadError";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { QueuedMailContent, QueuedMailData } from "#voltis/modules/Mail/Types/QueuedMailData";
+import type { QueuedMailReportFacts } from "#voltis/modules/Mail/Types/QueuedMailReportFacts";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Reads a queued mail back from the queue's row. The row is outside the

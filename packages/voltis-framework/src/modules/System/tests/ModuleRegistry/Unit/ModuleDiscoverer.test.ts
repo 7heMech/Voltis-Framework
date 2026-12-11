@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
-import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import { ModuleDiscoverer } from "#voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import {
     userlandModuleFileGlob,
     userlandModuleFilePattern,
     userlandSharedModuleFileGlob,
-} from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
-import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
-import { createTestClassMetadata, createTestDependencyMap } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import { ClassRegistryEmitter } from "#voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
+import { compareByCodeUnits } from "#voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
+import { createTestClassMetadata, createTestDependencyMap } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 async function writeFixtureFile(absolutePath: string, contents: string = ""): Promise<void>
 {

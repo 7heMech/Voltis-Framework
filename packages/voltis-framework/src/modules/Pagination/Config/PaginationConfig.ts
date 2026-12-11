@@ -1,4 +1,4 @@
-import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import type { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
 
 /**
  * Type definitions for `config/pagination.ts` in userland: the

@@ -5,24 +5,24 @@ import { hostname, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
-import { PruneFinishedJobsJob } from "@voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
-import type { Application } from "@voltis/modules/System/Application";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/RunningProcesses";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { JobRowTable, WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import { PruneFinishedJobsJob } from "#voltis/modules/Queue/FrameworkJobs/PruneFinishedJobsJob";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueWorker } from "#voltis/modules/Queue/Worker/QueueWorker";
+import type { Application } from "#voltis/modules/System/Application";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { RunningProcesses } from "#voltis/modules/Testing/Internal/Process/RunningProcesses";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable, WorkerLogLine } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * `queue:work` as an operator runs it: a real process of the queue's live

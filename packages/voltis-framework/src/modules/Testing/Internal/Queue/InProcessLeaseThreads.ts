@@ -1,8 +1,8 @@
-import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import type { LeaseThreadStarter } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { ManualLeaseThreadTimers } from "@voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
-import { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
+import type { DatabaseLeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { LeaseThreadStarter } from "#voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { ManualLeaseThreadTimers } from "#voltis/modules/Testing/Internal/Queue/ManualLeaseThreadTimers";
+import { ScriptedLeaseRenewer } from "#voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
 
 export type InProcessLeaseThreadsOptions = {
     /** The renewer every thread renews through; a fresh `ScriptedLeaseRenewer` when absent. */

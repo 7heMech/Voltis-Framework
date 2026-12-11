@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import type { DiscoveredModuleFile } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import { ModuleLoader } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import type { DiscoveredModuleFile } from "#voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 const moduleBaseClassAbsolutePath = fileURLToPath(
     new URL("../../../ModuleRegistry/Module.ts", import.meta.url)

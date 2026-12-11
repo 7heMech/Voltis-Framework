@@ -1,6 +1,6 @@
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { TimestampColumns } from "#voltis/modules/Database/Schema/Types/TimestampColumns";
 
 /**
  * The conventional audit pair, spread into a column map —

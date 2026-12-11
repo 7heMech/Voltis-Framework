@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
 describe("SqlFragment", () => {
     describe("the template arity invariant — one more string part than interpolations", () => {

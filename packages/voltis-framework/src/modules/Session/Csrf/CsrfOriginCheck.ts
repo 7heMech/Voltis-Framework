@@ -1,6 +1,6 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
-import type { RequestOriginReading } from "@voltis/modules/Session/Types/RequestOriginReading";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { RequestOrigin } from "#voltis/modules/Session/Enums/RequestOrigin";
+import type { RequestOriginReading } from "#voltis/modules/Session/Types/RequestOriginReading";
 
 /**
  * Judges where a request came from, for the CSRF check, from the two

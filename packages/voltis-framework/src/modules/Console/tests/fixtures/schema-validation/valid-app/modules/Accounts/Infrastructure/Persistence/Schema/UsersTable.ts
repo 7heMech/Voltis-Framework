@@ -1,4 +1,4 @@
-import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 import { planType } from "../../../../../shared/Infrastructure/Persistence/Schema/PlanType";
 import { teams } from "../../../../../shared/Infrastructure/Persistence/Schema/TeamsTable";
 

@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
 
 const compiler = new TaggedSqlCompiler(new PostgresDialect());
 

@@ -1,7 +1,7 @@
-import type { DeclaredPrimaryKeyTable } from "@voltis/modules/Database/Schema/Types/DeclaredPrimaryKeyTable";
-import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
-import type { NoTimestampsTable } from "@voltis/modules/Database/Schema/Types/NoTimestampsTable";
-import type { NoVersionColumnTable } from "@voltis/modules/Database/Schema/Types/NoVersionColumnTable";
+import type { DeclaredPrimaryKeyTable } from "#voltis/modules/Database/Schema/Types/DeclaredPrimaryKeyTable";
+import type { NoSoftDeletesTable } from "#voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+import type { NoTimestampsTable } from "#voltis/modules/Database/Schema/Types/NoTimestampsTable";
+import type { NoVersionColumnTable } from "#voltis/modules/Database/Schema/Types/NoVersionColumnTable";
 
 /**
  * The type-only marks `table()` gives a table for each option it was

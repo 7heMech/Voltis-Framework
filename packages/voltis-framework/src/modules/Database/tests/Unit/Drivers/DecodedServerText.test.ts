@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
 
 describe("DecodedServerText keeps the server's text beside a value the driver could not decode whole", () => {
     test("the text recorded for a decoded value is the one read back for it", () => {

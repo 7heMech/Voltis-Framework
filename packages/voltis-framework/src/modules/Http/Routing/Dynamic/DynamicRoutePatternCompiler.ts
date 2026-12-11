@@ -1,10 +1,10 @@
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
-import { RoutePatternParser } from "@voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
+import { normaliseRoutePath } from "#voltis/modules/Http/Routing/RoutePath";
+import { RoutePatternParser } from "#voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
 import {
     RoutePatternSegmentKind,
     type RoutePatternSegment,
     type RoutePatternVariant,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
 
 const RouteSegmentSpecificity = {
     STATIC: 4,

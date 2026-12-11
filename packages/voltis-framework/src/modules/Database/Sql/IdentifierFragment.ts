@@ -1,4 +1,4 @@
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
 
 /**
  * A dynamic identifier (column / table / schema name) destined for

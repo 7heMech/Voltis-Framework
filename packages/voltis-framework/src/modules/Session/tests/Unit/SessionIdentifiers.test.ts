@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
-import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionUserIdError } from "#voltis/modules/Session/Errors/SessionUserIdError";
+import { SessionIdentifiers } from "#voltis/modules/Session/Internal/SessionIdentifiers";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The checks every id handed to the session passes before any of it

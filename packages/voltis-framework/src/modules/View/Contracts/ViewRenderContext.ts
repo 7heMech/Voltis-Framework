@@ -1,6 +1,6 @@
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import type { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import type { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
 
 /**
  * What one render of a view can reach beyond the view's own props. The

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
-import { log } from "@voltis/modules/Logging/main";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
-import type { RawHttpResponse } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { log } from "#voltis/modules/Logging/main";
+import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import type { RawHttpResponse } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

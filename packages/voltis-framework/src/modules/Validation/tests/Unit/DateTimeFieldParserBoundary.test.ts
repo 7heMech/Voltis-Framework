@@ -7,8 +7,8 @@ import { type IanaTimeZone, InvalidFormatError } from "voltis/datetime";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { DateTimeFieldParser } from "#voltis/modules/Validation/Internal/DateTimeFieldParser";
 
 const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
 
@@ -23,7 +23,7 @@ const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
  * removed, all five datetime field files (`InstantField`,
  * `LocalDateField`, `LocalDateTimeField`, `LocalTimeField`,
  * `ZonedDateTimeField`) silently grew direct imports from
- * `@voltis/modules/DateTime/Internal/{LuxonAdapter, FormatTokens,
+ * `#voltis/modules/DateTime/Internal/{LuxonAdapter, FormatTokens,
  * DefaultsResolver, DefaultZoneResolver}`. Renames or restructures of
  * those internals would have forced an audit of every field file,
  * and Luxon-typed values could leak across the module boundary.
@@ -35,7 +35,7 @@ const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
 const VALIDATION_MODULE_ROOT = new URL("../../", import.meta.url).pathname;
 const PARSER_FILE_RELATIVE_PATH = join("Internal", "DateTimeFieldParser.ts");
 
-const FORBIDDEN_IMPORT_PREFIX = "@voltis/modules/DateTime/Internal/";
+const FORBIDDEN_IMPORT_PREFIX = "#voltis/modules/DateTime/Internal/";
 
 function collectTypeScriptFiles(directory: string): string[]
 {
@@ -72,7 +72,7 @@ function collectTypeScriptFiles(directory: string): string[]
 
 describe("Validation → DateTime adapter boundary", () =>
 {
-    test("only DateTimeFieldParser is permitted to import from @voltis/modules/DateTime/Internal/*", () =>
+    test("only DateTimeFieldParser is permitted to import from #voltis/modules/DateTime/Internal/*", () =>
     {
         const validationFiles = collectTypeScriptFiles(VALIDATION_MODULE_ROOT);
 

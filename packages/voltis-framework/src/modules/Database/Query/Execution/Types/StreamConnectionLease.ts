@@ -1,6 +1,6 @@
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
 
 /**
  * How a stream holds its one physical connection — the difference

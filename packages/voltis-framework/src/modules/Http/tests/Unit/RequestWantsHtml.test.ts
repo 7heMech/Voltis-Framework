@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * `wantsHtml()` decides whether a request is a browser asking for a

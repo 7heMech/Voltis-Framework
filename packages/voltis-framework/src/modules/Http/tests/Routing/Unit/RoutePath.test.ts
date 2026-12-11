@@ -4,7 +4,7 @@ import {
     hasTrailingSlash,
     joinRoutePaths,
     normaliseRoutePath,
-} from "@voltis/modules/Http/Routing/RoutePath";
+} from "#voltis/modules/Http/Routing/RoutePath";
 
 describe("RoutePath", () => {
     describe("normaliseRoutePath", () => {

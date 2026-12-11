@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
-import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
-import { InvalidEntityKeyError } from "@voltis/modules/Domain/Errors/InvalidEntityKeyError";
-import type { InvalidEntityKeyReason } from "@voltis/modules/Domain/Types/InvalidEntityKeyReason";
+import { DomainEventNotReleasedError } from "#voltis/modules/Domain/Errors/DomainEventNotReleasedError";
+import { DomainModelError } from "#voltis/modules/Domain/Errors/DomainModelError";
+import { EntityIdentityNotAssignedError } from "#voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
+import { InvalidEntityKeyError } from "#voltis/modules/Domain/Errors/InvalidEntityKeyError";
+import type { InvalidEntityKeyReason } from "#voltis/modules/Domain/Types/InvalidEntityKeyReason";
 
 /**
  * The Domain module's mechanism errors, as one family: each concrete

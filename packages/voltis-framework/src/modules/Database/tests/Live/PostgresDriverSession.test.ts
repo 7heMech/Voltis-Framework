@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { ConnectionSideConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { StatementTimeoutError } from "#voltis/modules/Database/Errors/StatementTimeoutError";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { ConnectionSideConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * Session establishment against the real server: scram auth, the

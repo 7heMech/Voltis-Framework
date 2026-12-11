@@ -1,5 +1,5 @@
-import { DecimalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+import { DecimalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
 
 /**
  * A `numeric` column — arbitrary precision arrives as a STRING (the

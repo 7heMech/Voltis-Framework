@@ -1,4 +1,4 @@
-import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
+import type { MailConfigShape } from "#voltis/modules/Mail/Config/MailConfig";
 
 /**
  * Canonical `mail.*` config payload for framework test fixtures.
@@ -13,7 +13,7 @@ import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
  * Re-export this from each fixture's `config/mail.ts`:
  *
  * ```ts
- * export { mailConfig } from "@voltis/modules/Testing/Internal/Mail/MailFixtureDefaults";
+ * export { mailConfig } from "#voltis/modules/Testing/Internal/Mail/MailFixtureDefaults";
  * ```
  *
  * A fixture that genuinely needs to vary mail config writes its own

@@ -1,7 +1,7 @@
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { DiscoveredModuleFile } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { DiscoveredModuleFile } from "#voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 
 export type LoadedModule = {
     readonly sourceFilePath: string;

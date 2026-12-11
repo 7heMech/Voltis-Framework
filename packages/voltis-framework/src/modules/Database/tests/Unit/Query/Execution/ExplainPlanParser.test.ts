@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ExplainPlanParser } from "@voltis/modules/Database/Query/Execution/ExplainPlanParser";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { ExplainPlanParser } from "#voltis/modules/Database/Query/Execution/ExplainPlanParser";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
 
 /**
  * The server's JSON explain output into a typed plan. What matters is

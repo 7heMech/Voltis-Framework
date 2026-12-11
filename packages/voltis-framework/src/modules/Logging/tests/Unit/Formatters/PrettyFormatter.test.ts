@@ -5,12 +5,12 @@ import type { IanaTimeZone } from "voltis/datetime";
 
 import { describe, expect, test } from "bun:test";
 
-import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { createTestLogRecord, createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { PrettyFormatter } from "#voltis/modules/Logging/Formatters/PrettyFormatter";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord, createWrittenTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The terminal formatter's layout, timestamps, colours and exception block,

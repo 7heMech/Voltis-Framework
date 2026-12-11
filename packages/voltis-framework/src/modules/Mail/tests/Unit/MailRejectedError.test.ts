@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { createWrittenTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The error a refused mail is thrown as. Whether the refusal is final is

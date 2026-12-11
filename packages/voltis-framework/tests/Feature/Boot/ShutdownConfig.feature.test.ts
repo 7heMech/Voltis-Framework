@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
-import { Application } from "@voltis/modules/System/main";
+import { EnvValidationError } from "#voltis/modules/Config/Env/EnvValidationError";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { InvalidShutdownTimeoutError } from "#voltis/modules/System/Config/InvalidShutdownTimeoutError";
+import { Application } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
@@ -31,11 +31,13 @@ const SCOPED_ENV_VAR_NAMES = [
     "APP_SHUTDOWN_TIMEOUT_MS",
 ] as const;
 
-// Absolute path to the framework's `env()` helper. A generated app lives
-// outside the package, so it cannot use the `@voltis/*` tsconfig alias —
-// an absolute specifier resolves without one. (The helper's own imports
-// still resolve against the package tsconfig, because that is the file
-// doing the importing.)
+/**
+ * Absolute path to the framework's `env()` helper. A generated app lives
+ * outside the package, where the framework's `#voltis/*` imports do not
+ * resolve, and an absolute specifier needs none. (The helper's own
+ * imports still resolve through the framework's `package.json`, because
+ * the helper is one of the framework's files.)
+ */
 const ENV_HELPER_MODULE_PATH = fileURLToPath(
     new URL("../../../src/modules/Config/Helpers/env.ts", import.meta.url)
 );

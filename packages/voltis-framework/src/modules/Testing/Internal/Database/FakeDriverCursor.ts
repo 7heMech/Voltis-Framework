@@ -1,8 +1,8 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverCursorBatch } from "#voltis/modules/Database/Types/DriverCursorBatch";
 
 /**
  * What a fake cursor serves: either the matched scripted rows (sliced

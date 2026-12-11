@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
-import { auth } from "@voltis/modules/Auth/Helpers/auth";
-import { emailVerification } from "@voltis/modules/Auth/Helpers/emailVerification";
-import { magicLinks } from "@voltis/modules/Auth/Helpers/magicLinks";
-import { passwords } from "@voltis/modules/Auth/Helpers/passwords";
-import { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { EmailVerifier } from "#voltis/modules/Auth/EmailVerifier";
+import { auth } from "#voltis/modules/Auth/Helpers/auth";
+import { emailVerification } from "#voltis/modules/Auth/Helpers/emailVerification";
+import { magicLinks } from "#voltis/modules/Auth/Helpers/magicLinks";
+import { passwords } from "#voltis/modules/Auth/Helpers/passwords";
+import { MagicLinkManager } from "#voltis/modules/Auth/MagicLinkManager";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { PasswordManager } from "#voltis/modules/Auth/PasswordManager";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * The four auth facades and their helper twins, each reaching the very

@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
-import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
-import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
-import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
-import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
-import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
-import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
-import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "#voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "#voltis/modules/Http/Exceptions/GoneException";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { MalformedRouteParameterException } from "#voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+import { UnsafeRouteParameterException } from "#voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
+import { NotAcceptableException } from "#voltis/modules/Http/Exceptions/NotAcceptableException";
+import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { InternalServerErrorException } from "#voltis/modules/Http/Exceptions/InternalServerErrorException";
+import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 
 describe("HttpException (base)", () => {
     test("extends the native Error class", () => {
@@ -611,52 +611,52 @@ describe("Http public export surface (main.ts)", () => {
     // *same* symbol as its deep import, so a renamed or accidentally-dropped
     // export breaks the build rather than silently shipping a smaller surface.
     test("re-exports the NotAcceptableException class as the canonical constructor", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
 
         expect(httpPublicApi.NotAcceptableException).toBe(NotAcceptableException);
         expect(new httpPublicApi.NotAcceptableException().statusCode).toBe(HttpStatus.NOT_ACCEPTABLE);
     });
 
     test("re-exports the MediaType const object with its negotiation values intact", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
-        const { MediaType } = await import("@voltis/modules/Http/Enums/MediaType");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
+        const { MediaType } = await import("#voltis/modules/Http/Enums/MediaType");
 
         expect(httpPublicApi.MediaType).toBe(MediaType);
         expect(httpPublicApi.MediaType.Json).toBe("application/json");
     });
 
     test("re-exports the AcceptHeader content-negotiation class", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
-        const { AcceptHeader } = await import("@voltis/modules/Http/Headers/AcceptHeader");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
+        const { AcceptHeader } = await import("#voltis/modules/Http/Headers/AcceptHeader");
 
         expect(httpPublicApi.AcceptHeader).toBe(AcceptHeader);
     });
 
     test("re-exports the PayloadTooLargeException class so userland can catch and map body-limit rejections", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
 
         expect(httpPublicApi.PayloadTooLargeException).toBe(PayloadTooLargeException);
         expect(new httpPublicApi.PayloadTooLargeException().statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
     });
 
     test("re-exports the MalformedRouteParameterException class so userland can catch malformed-path-param rejections", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
 
         expect(httpPublicApi.MalformedRouteParameterException).toBe(MalformedRouteParameterException);
         expect(new httpPublicApi.MalformedRouteParameterException("id").statusCode).toBe(HttpStatus.BAD_REQUEST);
     });
 
     test("re-exports the UnsafeRouteParameterException class so userland can catch unsafe-path-param rejections", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
 
         expect(httpPublicApi.UnsafeRouteParameterException).toBe(UnsafeRouteParameterException);
         expect(new httpPublicApi.UnsafeRouteParameterException("id", "a control character").statusCode).toBe(HttpStatus.BAD_REQUEST);
     });
 
     test("re-exports the UnsafeInputKeyException class and the RequestInputSurface value set, so userland can map and read the refusal", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
-        const { UnsafeInputKeyException } = await import("@voltis/modules/Http/Exceptions/UnsafeInputKeyException");
-        const { RequestInputSurface } = await import("@voltis/modules/Http/Enums/RequestInputSurface");
+        const httpPublicApi = await import("#voltis/modules/Http/main");
+        const { UnsafeInputKeyException } = await import("#voltis/modules/Http/Exceptions/UnsafeInputKeyException");
+        const { RequestInputSurface } = await import("#voltis/modules/Http/Enums/RequestInputSurface");
 
         expect(httpPublicApi.UnsafeInputKeyException).toBe(UnsafeInputKeyException);
         expect(httpPublicApi.RequestInputSurface).toBe(RequestInputSurface);

@@ -1,5 +1,5 @@
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /**
  * pgvector's four distances, each a numeric expression usable in

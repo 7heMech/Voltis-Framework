@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeilingRejection";
 
 /**
  * The one recogniser both body-read modes use for Bun's transport-ceiling

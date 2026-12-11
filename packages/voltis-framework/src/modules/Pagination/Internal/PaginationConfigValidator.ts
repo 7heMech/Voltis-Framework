@@ -1,6 +1,6 @@
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import type { PaginationConfigShape } from "#voltis/modules/Pagination/Config/PaginationConfig";
 
 /**
  * Validation of a `pagination.*` tree: every value bounded to the

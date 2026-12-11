@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Application } from "@voltis/modules/System/main";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { Application } from "#voltis/modules/System/main";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { LogFileReader } from "../Support/LogFileReader";

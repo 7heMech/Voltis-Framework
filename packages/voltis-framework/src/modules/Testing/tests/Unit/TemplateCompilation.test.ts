@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TemplateCompilation } from "@voltis/modules/Testing/Internal/View/TemplateCompilation";
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TemplateCompilation } from "#voltis/modules/Testing/Internal/View/TemplateCompilation";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
 
 /**
  * The template compiler's suites read a refusal's reason through this

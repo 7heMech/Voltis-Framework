@@ -1,5 +1,5 @@
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
 
 /**
  * The raw global-flag reading taken from argv before command

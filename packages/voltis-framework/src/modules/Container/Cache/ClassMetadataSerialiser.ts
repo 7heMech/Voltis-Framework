@@ -1,9 +1,9 @@
 import type {
     SerialisedClassMetadata,
     SerialisedParameterMetadata,
-} from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+} from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 
 export class ClassMetadataSerialiser
 {

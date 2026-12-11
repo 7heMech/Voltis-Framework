@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { InvalidIpAddressError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidIpAddressError";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { InvalidIpAddressError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidIpAddressError";
 
 describe("IpAddress", () => {
     describe("IPv4 parsing", () => {

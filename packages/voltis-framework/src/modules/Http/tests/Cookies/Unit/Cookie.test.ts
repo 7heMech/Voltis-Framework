@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieProtection } from "#voltis/modules/Http/Cookies/Enums/CookieProtection";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
 
 describe("Cookie", () =>
 {

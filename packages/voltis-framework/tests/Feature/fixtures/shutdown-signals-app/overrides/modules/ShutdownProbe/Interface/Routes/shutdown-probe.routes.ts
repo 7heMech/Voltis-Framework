@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/ShutdownProbe/Interface/Routes/shutdown-probe.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 
 const DEFAULT_SLOW_ROUTE_DELAY_MS: number = 400;
 

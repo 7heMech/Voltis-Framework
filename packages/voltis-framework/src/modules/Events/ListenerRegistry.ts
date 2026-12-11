@@ -1,17 +1,17 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
-import type { ListenerClosure } from "@voltis/modules/Events/Types/ListenerClosure";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
-import type { ListenerRegistration } from "@voltis/modules/Events/Types/ListenerRegistration";
-import type { PublishableEventClass } from "@voltis/modules/Events/Types/PublishableEventClass";
-import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
-import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
-import type { SubscriptionHandler } from "@voltis/modules/Events/Types/SubscriptionHandler";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistryClosedError } from "#voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
+import type { ListenerClosure } from "#voltis/modules/Events/Types/ListenerClosure";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
+import type { ListenerRegistration } from "#voltis/modules/Events/Types/ListenerRegistration";
+import type { PublishableEventClass } from "#voltis/modules/Events/Types/PublishableEventClass";
+import type { QueuedListenerQueue } from "#voltis/modules/Events/Types/QueuedListenerQueue";
+import type { RegistrationOrigin } from "#voltis/modules/Events/Types/RegistrationOrigin";
+import type { SubscriptionHandler } from "#voltis/modules/Events/Types/SubscriptionHandler";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * Every listener, subscriber handler and publication the application's

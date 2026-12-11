@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
 
 function deathStub(): ConnectionLostError
 {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
 
 /**
  * The terminal-injection guard: untrusted text echoed back to the

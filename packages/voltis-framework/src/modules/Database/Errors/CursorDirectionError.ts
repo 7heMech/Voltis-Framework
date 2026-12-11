@@ -1,5 +1,5 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { CursorDirection } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { CursorDirection } from "#voltis/modules/Database/Query/Execution/Types/CursorPayload";
 
 /**
  * The one `code` a `CursorDirectionError` carries — this class's member

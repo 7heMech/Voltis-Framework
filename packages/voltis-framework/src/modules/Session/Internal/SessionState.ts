@@ -1,9 +1,9 @@
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionValueCodec } from "@voltis/modules/Session/Payload/SessionValueCodec";
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionValueCodec } from "#voltis/modules/Session/Payload/SessionValueCodec";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * One request's view of a session's values: what was loaded, and what

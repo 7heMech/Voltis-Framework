@@ -1,13 +1,13 @@
 // Composed over `queue-live-app` as `modules/ImpersonationProbe/Interface/Routes/impersonation-probe.routes.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { SessionManager } from "@voltis/modules/Session/SessionManager";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AllowWhileImpersonatingMiddleware } from "#voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { SessionManager } from "#voltis/modules/Session/SessionManager";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { answeredUserOf } from "../../../AuthProbe/Interface/Routes/auth-probe.routes";
 import { RequireAdminMiddleware } from "../Middleware/RequireAdminMiddleware";
 

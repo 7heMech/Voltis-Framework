@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
 
 /**
  * The three cursor protections. Their literals are configuration

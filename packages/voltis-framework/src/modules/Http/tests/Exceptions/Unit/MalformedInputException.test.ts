@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 import {
     MaxNestingDepthExceededError,
     MaxFieldCountExceededError,
-} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+} from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 
 describe("MalformedInputException — default construction", () => {
     test("uses HTTP 400 Bad Request: a too-complex/too-large input shape is bad CLIENT input, not a server fault", () => {

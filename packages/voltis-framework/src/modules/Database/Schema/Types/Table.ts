@@ -1,6 +1,6 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { TableColumns } from "@voltis/modules/Database/Schema/Types/TableColumns";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { TableColumns } from "#voltis/modules/Database/Schema/Types/TableColumns";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * What `table()` and `alias()` return, as userland sees it: the

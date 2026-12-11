@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
-import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { HttpServer } from "@voltis/modules/Server/HttpServer";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { defaultTestExpander, testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { LoggedRequestAddress } from "#voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
+import { writeExceptionReport } from "#voltis/modules/Http/ExceptionHandling/writeExceptionReport";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { HttpServer } from "#voltis/modules/Server/HttpServer";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { defaultTestExpander, testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `LoggedRequestAddress` is a request's address as a log may hold it:

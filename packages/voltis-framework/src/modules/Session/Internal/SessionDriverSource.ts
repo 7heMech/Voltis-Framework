@@ -1,12 +1,12 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
-import { DatabaseSessionDriver } from "@voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
-import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
-import { SessionInTransactionError } from "@voltis/modules/Session/Errors/SessionInTransactionError";
-import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { SessionDriver } from "#voltis/modules/Session/Contracts/SessionDriver";
+import { DatabaseSessionDriver } from "#voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
+import { SessionTableInstaller } from "#voltis/modules/Session/Drivers/Database/SessionTableInstaller";
+import { SessionConfigInvalidError } from "#voltis/modules/Session/Errors/SessionConfigInvalidError";
+import { SessionInTransactionError } from "#voltis/modules/Session/Errors/SessionInTransactionError";
+import type { SessionSettings } from "#voltis/modules/Session/SessionSettings";
 
 /**
  * Builds the session's driver the first time it is needed, and keeps it

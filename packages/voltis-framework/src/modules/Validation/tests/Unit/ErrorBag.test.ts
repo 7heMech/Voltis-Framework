@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 describe("ErrorBag", () => {
     describe("add and basic accessors", () => {

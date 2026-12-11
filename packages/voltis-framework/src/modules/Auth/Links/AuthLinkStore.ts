@@ -1,18 +1,18 @@
-import { AuthLinkKind } from "@voltis/modules/Auth/Enums/AuthLinkKind";
-import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { MissingAuthTable } from "@voltis/modules/Auth/Internal/MissingAuthTable";
-import { AuthLinksTable } from "@voltis/modules/Auth/Links/AuthLinksTable";
-import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
-import { UserIdReferenceColumn } from "@voltis/modules/Auth/Schema/UserIdReferenceColumn";
-import type { DeclaredAuthLinksTable } from "@voltis/modules/Auth/Types/DeclaredAuthLinksTable";
-import type { IssuedLink } from "@voltis/modules/Auth/Types/IssuedLink";
-import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { AuthLinkKind } from "#voltis/modules/Auth/Enums/AuthLinkKind";
+import type { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { MissingAuthTable } from "#voltis/modules/Auth/Internal/MissingAuthTable";
+import { AuthLinksTable } from "#voltis/modules/Auth/Links/AuthLinksTable";
+import { AuthLinkTokenFormat } from "#voltis/modules/Auth/Links/AuthLinkTokenFormat";
+import { UserIdReferenceColumn } from "#voltis/modules/Auth/Schema/UserIdReferenceColumn";
+import type { DeclaredAuthLinksTable } from "#voltis/modules/Auth/Types/DeclaredAuthLinksTable";
+import type { IssuedLink } from "#voltis/modules/Auth/Types/IssuedLink";
+import type { LockedUserRow } from "#voltis/modules/Auth/Types/LockedUserRow";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The one class that reads and writes the two tables of mailed links:

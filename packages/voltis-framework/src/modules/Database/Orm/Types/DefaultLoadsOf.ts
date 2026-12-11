@@ -1,4 +1,4 @@
-import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
+import type { HandleLoads } from "#voltis/modules/Database/Orm/Types/HandleLoads";
 
 /**
  * The loads a repository's `defaultWith` asks for on every read, read

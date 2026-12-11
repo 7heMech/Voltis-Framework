@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Thrown by `Auth.createUser()` when the address already belongs to a

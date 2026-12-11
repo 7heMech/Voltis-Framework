@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
+import { SessionStartedEvent } from "#voltis/modules/Session/Events/SessionStartedEvent";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import { SessionEventRecording } from "#voltis/modules/Testing/Internal/Session/SessionEventRecording";
 
 /**
  * `SessionEventRecording` is what the session's suites read the events

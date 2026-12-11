@@ -1,5 +1,5 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Listener } from "@voltis/modules/Application/Listener";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Listener } from "#voltis/modules/Application/Listener";
 import type { ParcelDispatchedEvent } from "../Events/ParcelDispatchedEvent";
 
 // A queued listener whose class names the queue its deliveries go on, a

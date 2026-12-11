@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailSendOutcome } from "@voltis/modules/Auth/Enums/AuthMailSendOutcome";
-import { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
-import { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
-import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthMailSendOutcome } from "#voltis/modules/Auth/Enums/AuthMailSendOutcome";
+import { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
+import { AuthMailRequestError } from "#voltis/modules/Auth/Errors/AuthMailRequestError";
+import { SendAuthMailJob } from "#voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import { recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The framework's own job that sends a queued auth email, run as a

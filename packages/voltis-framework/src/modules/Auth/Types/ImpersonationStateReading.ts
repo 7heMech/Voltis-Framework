@@ -1,4 +1,4 @@
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
 
 /**
  * What a session holds as its impersonation state:

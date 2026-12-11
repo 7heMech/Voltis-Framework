@@ -1,5 +1,5 @@
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * A mail was handed to its mailer, which took it: a mail server accepted

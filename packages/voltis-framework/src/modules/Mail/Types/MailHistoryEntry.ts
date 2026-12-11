@@ -1,6 +1,6 @@
-import type { MailHistoryStatus } from "@voltis/modules/Mail/Enums/MailHistoryStatus";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import type { MailHistoryStatus } from "#voltis/modules/Mail/Enums/MailHistoryStatus";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * One row of the mail history, as it is written: what became of one mail

@@ -1,4 +1,4 @@
-import type { PlainDataRefusalReason } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
+import type { PlainDataRefusalReason } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
 
 /**
  * Thrown by `PlainDataCodec` when a value is not plain data, naming

@@ -1,18 +1,18 @@
 import { existsSync } from "node:fs";
 
-import { Command } from "@voltis/modules/Console/Command";
-import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { InstanceTimeDescriber } from "@voltis/modules/Console/ServerControl/InstanceTimeDescriber";
-import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { Command } from "#voltis/modules/Console/Command";
+import type { BoxLine } from "#voltis/modules/Console/Io/BoxRenderer";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { InstanceTimeDescriber } from "#voltis/modules/Console/ServerControl/InstanceTimeDescriber";
+import { ServerHttpProbe } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
 
 /**
  * Implements `voltis server:status` — read-only: it reports and never

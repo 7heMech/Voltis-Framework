@@ -3,8 +3,8 @@ import {
     getCompiledArtefacts,
     resetCompiledArtefactsForTesting,
     setCompiledArtefacts,
-} from "@voltis/modules/System/CompiledArtefacts";
-import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+} from "#voltis/modules/System/CompiledArtefacts";
+import type { CompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
 
 function makeStubArtefacts(overrides: Partial<CompiledArtefacts> = {}): CompiledArtefacts
 {

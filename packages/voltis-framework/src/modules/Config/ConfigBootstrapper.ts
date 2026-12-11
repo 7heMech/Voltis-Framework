@@ -1,13 +1,13 @@
-import { ConfigLoader } from "@voltis/modules/Config/ConfigLoader";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { EnvSchemaLoader } from "@voltis/modules/Config/Env/EnvSchemaLoader";
-import { EnvSchemaValidator } from "@voltis/modules/Config/Env/EnvSchemaValidator";
+import { ConfigLoader } from "#voltis/modules/Config/ConfigLoader";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { EnvSchemaLoader } from "#voltis/modules/Config/Env/EnvSchemaLoader";
+import { EnvSchemaValidator } from "#voltis/modules/Config/Env/EnvSchemaValidator";
 import {
     endConfigFileLoadingPhase,
     setGlobalConfigRepository,
     setGlobalValidatedEnv,
     startConfigFileLoadingPhase,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
 
 const ENV_CONFIG_NAMESPACE = "env";
 

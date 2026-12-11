@@ -1,5 +1,5 @@
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Stamps `extra.tsHiRes` with a high-resolution timestamp (`performance.now()`).

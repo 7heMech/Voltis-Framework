@@ -1,10 +1,10 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { SessionUserIdError } from "#voltis/modules/Session/Errors/SessionUserIdError";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Implements `voltis session:revoke`: signs one user out on every device

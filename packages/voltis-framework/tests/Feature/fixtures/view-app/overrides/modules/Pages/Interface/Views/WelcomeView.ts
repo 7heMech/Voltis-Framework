@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Pages/Interface/Views/WelcomeView.ts`.
-import { View, html } from "@voltis/modules/View/main";
-import type { Template } from "@voltis/modules/View/main";
+import { View, html } from "#voltis/modules/View/main";
+import type { Template } from "#voltis/modules/View/main";
 
 // A server-rendered page with an inline style, so the response's nonce
 // must reach the tag, and a value from the request, so it must be

@@ -1,30 +1,30 @@
 import { accessSync, constants as fsConstants, mkdirSync } from "node:fs";
 import { dirname, isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
-import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { RequestLogExclusions } from "@voltis/modules/Logging/Middleware/RequestLogExclusions";
-import { LogLevel, parseLogLevelName } from "@voltis/modules/Logging/LogLevel";
-import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
-import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
-import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
-import { UserIdProcessor } from "@voltis/modules/Logging/Processors/UserIdProcessor";
-import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
-import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
-import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import type { ProcessorContract } from "#voltis/modules/Logging/Contracts/ProcessorContract";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { PrettyFormatter } from "#voltis/modules/Logging/Formatters/PrettyFormatter";
+import { isFrameworkChannel } from "#voltis/modules/Logging/FrameworkChannels";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { RequestLogExclusions } from "#voltis/modules/Logging/Middleware/RequestLogExclusions";
+import { LogLevel, parseLogLevelName } from "#voltis/modules/Logging/LogLevel";
+import { EnvProcessor } from "#voltis/modules/Logging/Processors/EnvProcessor";
+import { IntrospectionProcessor } from "#voltis/modules/Logging/Processors/IntrospectionProcessor";
+import { MemoryProcessor } from "#voltis/modules/Logging/Processors/MemoryProcessor";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
+import { UserIdProcessor } from "#voltis/modules/Logging/Processors/UserIdProcessor";
+import { TimestampProcessor } from "#voltis/modules/Logging/Processors/TimestampProcessor";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "#voltis/modules/Logging/Transports/NullTransport";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import type { RotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 
 import { InvalidZoneError, ZonedDateTime } from "voltis/datetime";
 import type { IanaTimeZone } from "voltis/datetime";
@@ -33,7 +33,7 @@ import type {
     LoggingConfigShape,
     LoggingTransportConfig,
     RotatingFileTransportConfig,
-} from "@voltis/modules/Logging/Config/LoggingConfig";
+} from "#voltis/modules/Logging/Config/LoggingConfig";
 
 const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
