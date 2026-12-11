@@ -72,6 +72,9 @@ export class LiveApp
     /** The bundle `voltis build` writes, as a path from the app's root: the entry a built app is run from. */
     public static readonly BUNDLE_ENTRY: string = "dist/main.compiled.js";
 
+    /** Where `voltis build --compile` writes the app's single executable, as a path from the app's root. */
+    public static readonly EXECUTABLE_PATH: string = "dist/app";
+
     /** How long `buildMinified()` lets the build run when a case names no limit. */
     private static readonly DEFAULT_BUILD_TIMEOUT_MS: number = 30_000;
 
@@ -178,17 +181,43 @@ export class LiveApp
      */
     public static async buildMinified(composedRoot: string, buildTimeoutMs: number = LiveApp.DEFAULT_BUILD_TIMEOUT_MS): Promise<void>
     {
+        await LiveApp.runVoltisBuild(composedRoot, ["build", "--minify"], LiveApp.BUNDLE_ENTRY, buildTimeoutMs);
+    }
+
+    /**
+     * Builds the app at `composedRoot` with `voltis build --minify
+     * --compile`, into the single executable at {@link EXECUTABLE_PATH},
+     * and fails as {@link buildMinified} does. A case then runs it
+     * through `SubprocessApp` with `executable: LiveApp.EXECUTABLE_PATH`.
+     */
+    public static async buildExecutable(composedRoot: string, buildTimeoutMs: number = LiveApp.DEFAULT_BUILD_TIMEOUT_MS): Promise<void>
+    {
+        await LiveApp.runVoltisBuild(composedRoot, ["build", "--minify", "--compile"], LiveApp.EXECUTABLE_PATH, buildTimeoutMs);
+    }
+
+    /**
+     * Runs one `voltis build` of the app at `composedRoot` and fails,
+     * showing what the build wrote, when it exits with another code than
+     * 0 or leaves nothing at `builtFilePath`.
+     */
+    private static async runVoltisBuild(
+        composedRoot: string,
+        buildArguments: readonly string[],
+        builtFilePath: string,
+        buildTimeoutMs: number
+    ): Promise<void>
+    {
         mkdirSync(joinPath(composedRoot, "node_modules"), { recursive: true });
         symlinkSync(LiveApp.FRAMEWORK_PACKAGE_PATH, joinPath(composedRoot, "node_modules", "voltis"));
 
-        const build = await SubprocessApp.runToExit(composedRoot, { arguments: ["build", "--minify"], exitTimeoutMs: buildTimeoutMs });
+        const build = await SubprocessApp.runToExit(composedRoot, { arguments: buildArguments, exitTimeoutMs: buildTimeoutMs });
 
         build.expectExitCode(0);
 
-        if (existsSync(joinPath(composedRoot, LiveApp.BUNDLE_ENTRY)) === false)
+        if (existsSync(joinPath(composedRoot, builtFilePath)) === false)
         {
             throw new Error(
-                `The build of ${composedRoot} exited with code 0 but wrote no ${LiveApp.BUNDLE_ENTRY}.\n` +
+                `The build of ${composedRoot} exited with code 0 but wrote no ${builtFilePath}.\n` +
                 `--- stdout ---\n${build.standardOutput}\n--- stderr ---\n${build.standardError}`
             );
         }

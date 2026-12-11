@@ -5,9 +5,11 @@ import type { Subprocess } from "bun";
 /**
  * TypeScript's language server, `tsserver`, run as an editor runs it,
  * for the tests that pin what an editor sees: which tsconfig it gives a
- * file. A layout of tsconfig files that type-checks cleanly from the
- * command line can still hand an editor the wrong settings for a file,
- * and only the language server shows that.
+ * file, where "go to definition" leads from a place in a file, and the
+ * type errors it shows in a file. A layout of tsconfig files that
+ * type-checks cleanly from the command line can still hand an editor
+ * the wrong settings for a file, and only the language server shows
+ * that.
  *
  * It runs the framework's own TypeScript with the Bun running the test,
  * and speaks the server's protocol over its standard streams: a request
@@ -76,6 +78,41 @@ export class TypeScriptLanguageServerClient
         const configFileName = projectInfo.configFileName;
 
         return configFileName === undefined || configFileName.endsWith(".json") === false ? null : configFileName;
+    }
+
+    /**
+     * Where "go to definition" leads from a place in the file at
+     * `absoluteFile`, as an editor asks: the absolute path of each file a
+     * definition is in, and none when the server finds no definition.
+     * `line` and `column` count from 1, as an editor shows them.
+     */
+    public async definitionFilesAt(absoluteFile: string, line: number, column: number): Promise<readonly string[]>
+    {
+        await this.request("open", { file: absoluteFile });
+
+        const definitions = await this.request("definition", { file: absoluteFile, line: line, offset: column }) as
+            | readonly { readonly file: string }[]
+            | undefined;
+
+        return (definitions ?? []).map((definition) => definition.file);
+    }
+
+    /**
+     * The type errors the server reports in the file at `absoluteFile`
+     * once it is opened, as an editor underlines them: each as its code
+     * and its message.
+     */
+    public async typeErrorsIn(absoluteFile: string): Promise<readonly string[]>
+    {
+        await this.request("open", { file: absoluteFile });
+
+        const diagnostics = await this.request("semanticDiagnosticsSync", { file: absoluteFile }) as
+            | readonly { readonly category: string; readonly code: number; readonly text: string }[]
+            | undefined;
+
+        return (diagnostics ?? [])
+            .filter((diagnostic) => diagnostic.category === "error")
+            .map((diagnostic) => `TS${diagnostic.code}: ${diagnostic.text}`);
     }
 
     /** End the server and wait for it to exit. */

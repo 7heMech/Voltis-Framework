@@ -274,6 +274,12 @@ export class BuildCommand extends Command
         if (compileExecutable)
         {
             bunBuildArguments.push("--compile");
+            // The executable still loads `env.schema.ts` and `config/*.ts`
+            // from disk as it boots. Those files import the framework by
+            // its package name and the application by its tsconfig paths,
+            // and an executable reads neither `package.json` nor
+            // `tsconfig.json` when it runs unless it is built to.
+            bunBuildArguments.push("--compile-autoload-package-json", "--compile-autoload-tsconfig");
             // `--compile` produces a single executable named after the entry
             // file unless `--outfile` is supplied. Use a stable name under the
             // requested output directory so the resulting binary is easy to

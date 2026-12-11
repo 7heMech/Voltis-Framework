@@ -14,10 +14,7 @@
     "type": "git",
     "url": "https://github.com/PointOneLabs/Voltis-Framework"
   },
-  "outDir": "./dist",
-  "rootDir": "./src",
   "license": "Apache-2.0",
-  "main": "dist/main.js",
   "module": "src/main.ts",
   "type": "module",
   "os": [
@@ -27,6 +24,13 @@
   "engines": {
     "bun": ">=1.4.5 <1.5.0"
   },
+  "files": [
+    "src",
+    "bin",
+    "tsconfig.json",
+    "!src/**/tests/**",
+    "!src/modules/Testing/**"
+  ],
   "imports": {
     "#voltis/*": "./src/*.ts"
   },
@@ -65,6 +69,8 @@
     "build": "bun build ./src/main.ts --outdir=dist",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit --tsBuildInfoFile tsconfig.$(uname).tsbuildinfo",
     "typecheck:declarations": "bun release/check-declarations.ts",
+    "build:package": "bun release/build-package.ts",
+    "prepublishOnly": "echo \"This folder is not what is published. Run 'bun run build:package' and publish the file it writes.\" && exit 1",
     "test": "bun test src/",
     "test:all": "bun test src/",
     "test:all:slow": "VOLTIS_TEST_SLOW=true bun test src/",

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
@@ -128,6 +128,20 @@ console.log("cwd:" + process.cwd());
 console.log("argv:" + JSON.stringify(process.argv.slice(2)));
 `;
 
+/** Where the probe app keeps a program of its own, as an app keeps the executable `voltis build --compile` writes. */
+const PROBE_EXECUTABLE_PATH: string = "dist/probe-executable";
+
+/**
+ * A stand-in for a built app's executable: a program the system runs
+ * by itself, with no `bun` before it. It says that it ran, from which
+ * folder and with which arguments, then exits.
+ */
+const PROBE_EXECUTABLE = `#!/bin/sh
+echo "program:probe-executable"
+echo "cwd:$(pwd -P)"
+echo "argv:$*"
+`;
+
 let fixturesRootPath: string;
 let composer: FixtureComposer;
 
@@ -147,6 +161,8 @@ beforeAll(async () =>
 
     await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", "main.ts"), PROBE_MAIN);
     await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", PROBE_BUNDLE_ENTRY), PROBE_BUNDLE);
+    await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", PROBE_EXECUTABLE_PATH), PROBE_EXECUTABLE);
+    await chmod(joinPath(fixturesRootPath, "probe-app", PROBE_EXECUTABLE_PATH), 0o755);
 });
 
 afterAll(async () =>
@@ -218,6 +234,34 @@ describe("SubprocessApp", () =>
             expect(app.standardOutput).toContain('argv:["queue:work","--max-jobs=1"]');
             // main.ts writes this line first, so its absence shows main.ts never ran.
             expect(app.standardOutput).not.toContain("probe-variable:");
+        });
+
+        test("an executable is run by itself, in place of bun and an entry, from the application root, with the arguments after it", async () =>
+        {
+            const applicationRoot = await composer.compose("probe-app");
+            const app = await SubprocessApp.start(applicationRoot, {
+                executable: PROBE_EXECUTABLE_PATH,
+                arguments: ["serve", "--port=0"],
+                readiness: { kind: "output", fragment: "program:probe-executable" },
+            });
+
+            expect(await app.waitForExit()).toEqual({ exitCode: 0, signalCode: null });
+            expect(app.standardOutput).toContain(`cwd:${realpathSync(applicationRoot)}`);
+            expect(app.standardOutput).toContain("argv:serve --port=0");
+            // main.ts writes this line first, so its absence shows bun never ran it.
+            expect(app.standardOutput).not.toContain("probe-variable:");
+        });
+
+        test("an executable given beside an entry is refused before anything is spawned, naming both", async () =>
+        {
+            const applicationRoot = await composer.compose("probe-app");
+            const failure = await FailureCapture.rejection(async () => await SubprocessApp.start(applicationRoot, {
+                executable: PROBE_EXECUTABLE_PATH,
+                entry: PROBE_BUNDLE_ENTRY,
+            }));
+
+            expect(failure).toBeInstanceOf(Error);
+            expect((failure as Error).message).toContain(`the executable "${PROBE_EXECUTABLE_PATH}" and the entry "${PROBE_BUNDLE_ENTRY}"`);
         });
 
         test("an output readiness resolves once its fragment is written, and gives the app no address", async () =>

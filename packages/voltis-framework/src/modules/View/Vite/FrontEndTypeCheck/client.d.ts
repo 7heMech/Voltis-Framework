@@ -5,8 +5,10 @@
  * browser's code may import has a file here, and every other path
  * reaches `voltis-server-code-cannot-be-imported-by-browser-code.d.ts`.
  *
- * The files in this folder import relatively. A relative path names
- * the one file it leads to, so what each `voltis/*` path gives the
- * browser's code is plain to read here.
+ * The files in this folder re-export through `#voltis/*`, the
+ * package's own import path. In an installed package that path leads
+ * to the declaration files, so an application's front-end type-check
+ * reads the client's types and none of its source. In this repository,
+ * which holds no declaration files, the same path leads to the source.
  */
-export * from "../../../Client/main";
+export * from "#voltis/modules/Client/main";

@@ -24,6 +24,13 @@ import type { CommandRunOutcome } from "#voltis/modules/Testing/Internal/Console
  * where it was run, and exits with the code a case gives it. The
  * backend's build is stopped as it starts, since what follows it is
  * the bundler's work and not the front end's.
+ *
+ * The last cases are about the command line the bundler is given. With
+ * `--compile` it writes one executable, which still loads the
+ * application's config files from disk as it boots, and an executable
+ * built without the two flags these cases pin cannot resolve what those
+ * files import. There the bundler is a stand-in too: the command line
+ * is recorded and nothing is built.
  */
 
 /** The stand-in for Vite's command-line script: it records its arguments in the folder it runs in, and exits as told. */
@@ -223,5 +230,87 @@ describe("voltis build and the front end", () =>
         {
             applicationRoot = dirnamePath(hostileRoot);
         }
+    });
+});
+
+describe("voltis build and the bundler's command line", () =>
+{
+    let applicationRoot: string;
+    let captured: CapturedConsoleStreams;
+    let dependencyMapSpy: ReturnType<typeof spyOn>;
+    let bundlerSpy: ReturnType<typeof spyOn>;
+
+    beforeEach(() =>
+    {
+        applicationRoot = realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-build-command-")));
+        mkdirSync(joinPath(applicationRoot, "node_modules"));
+        captured = CapturedConsoleStreams.create();
+
+        // The dependency map is not what these cases are about, and the
+        // bundler is not run: its command line is what they read.
+        dependencyMapSpy = spyOn(BuildCommand.prototype as unknown as { compileArtefacts: () => Promise<void> }, "compileArtefacts")
+            .mockImplementation(async () => {});
+        bundlerSpy = spyOn(Bun, "spawn").mockImplementation((() => ({ exited: Promise.resolve(0) })) as never);
+    });
+
+    afterEach(() =>
+    {
+        bundlerSpy.mockRestore();
+        dependencyMapSpy.mockRestore();
+        rmSync(applicationRoot, { recursive: true, force: true });
+    });
+
+    /** Run the build and hand back the command line the bundler was started with, without the `bun` before it. */
+    async function bundlerArgumentsOf(options: { readonly compile: boolean }): Promise<readonly string[]>
+    {
+        const command = new BuildCommand();
+        const io = new ConsoleIo({ verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never }, captured.streams);
+        const outcome = await CommandTestRunner.run({
+            command: command,
+            commandName: "build",
+            signature: BuildCommand.signature,
+            values: { minify: true, compile: options.compile, outdir: "dist" },
+            application: null,
+            basePath: applicationRoot,
+            io: io,
+            handle: async (input) => await command.handle(input),
+        });
+
+        expect(outcome).toEqual({ outcome: "exited", exitCode: 0 });
+        expect(bundlerSpy.mock.calls).toHaveLength(1);
+
+        const commandLine = (bundlerSpy.mock.calls[0]?.[0] ?? []) as readonly string[];
+
+        expect(commandLine.slice(0, 2)).toEqual(["bun", "build"]);
+
+        return commandLine.slice(1);
+    }
+
+    test("with --compile, the bundler writes one executable named app in the output folder", async () =>
+    {
+        const bundlerArguments = await bundlerArgumentsOf({ compile: true });
+
+        expect(bundlerArguments).toContain("--compile");
+        expect(bundlerArguments[bundlerArguments.indexOf("--outfile") + 1]).toBe(joinPath(applicationRoot, "dist", "app"));
+        expect(bundlerArguments).not.toContain("--outdir");
+    });
+
+    test("with --compile, the executable is built to read the application's package.json when it runs, so its config files can import the framework", async () =>
+    {
+        expect(await bundlerArgumentsOf({ compile: true })).toContain("--compile-autoload-package-json");
+    });
+
+    test("with --compile, the executable is built to read the application's tsconfig.json when it runs, so its config files can import through the application's paths", async () =>
+    {
+        expect(await bundlerArgumentsOf({ compile: true })).toContain("--compile-autoload-tsconfig");
+    });
+
+    test("without --compile, the bundler writes into the output folder and is told nothing about an executable", async () =>
+    {
+        const bundlerArguments = await bundlerArgumentsOf({ compile: false });
+
+        expect(bundlerArguments[bundlerArguments.indexOf("--outdir") + 1]).toBe(joinPath(applicationRoot, "dist"));
+        expect(bundlerArguments.filter((bundlerArgument) => bundlerArgument.startsWith("--compile"))).toEqual([]);
+        expect(bundlerArguments).not.toContain("--outfile");
     });
 });

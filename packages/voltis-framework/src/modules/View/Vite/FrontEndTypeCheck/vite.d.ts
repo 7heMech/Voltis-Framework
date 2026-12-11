@@ -4,5 +4,8 @@
  * `vite.config.ts`, which runs in Vite and imports the plugin, so the
  * path is allowed there. Browser code that imports it is refused by the
  * plugin itself, as it builds and while the development server runs.
+ *
+ * It re-exports through `#voltis/*`, as `client.d.ts` does and for the
+ * same reason.
  */
-export * from "../main";
+export * from "#voltis/modules/View/Vite/main";

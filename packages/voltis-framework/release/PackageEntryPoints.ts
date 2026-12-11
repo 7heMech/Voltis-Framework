@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { UnsupportedEntryPointError } from "./Errors/UnsupportedEntryPointError";
+import type { ConditionalTarget } from "./Types/ConditionalTarget";
 
 type SourceTargetsByEntryPoint = ReadonlyMap<string, string>;
 
@@ -91,6 +92,47 @@ export class PackageEntryPoints
         return Object.fromEntries([...importedPaths, ...exportedPaths]);
     }
 
+    /**
+     * The `exports` of a published manifest: each exported path with
+     * the declaration an application's type-check reads for it, in the
+     * package's `declarationsFolderName` folder, beside the source file
+     * a runtime loads.
+     */
+    public conditionalExportsIn(declarationsFolderName: string): Record<string, ConditionalTarget>
+    {
+        return PackageEntryPoints.conditionalTargetsOf(this.exportedSourceTargets, declarationsFolderName);
+    }
+
+    /**
+     * The `imports` of a published manifest, built as its `exports`
+     * are. The declarations import each other through the package's
+     * private `#` paths, so those paths must lead to declarations too.
+     */
+    public conditionalImportsIn(declarationsFolderName: string): Record<string, ConditionalTarget>
+    {
+        return PackageEntryPoints.conditionalTargetsOf(this.importedSourceTargets, declarationsFolderName);
+    }
+
+    /**
+     * The declaration of the file the package's `.` export names, as a
+     * path from the package folder: what a published manifest's `types`
+     * field holds.
+     */
+    public rootDeclarationIn(declarationsFolderName: string): string
+    {
+        const rootSourceTarget = this.exportedSourceTargets.get(PackageEntryPoints.PACKAGE_ROOT_EXPORT);
+
+        if (rootSourceTarget === undefined)
+        {
+            throw new UnsupportedEntryPointError(
+                PackageEntryPoints.PACKAGE_ROOT_EXPORT,
+                "the manifest exports no '.' path for its 'types' field to name."
+            );
+        }
+
+        return PackageEntryPoints.publishedDeclarationOf(rootSourceTarget, declarationsFolderName);
+    }
+
     private importSpecifierOf(exportedSubpath: string): string
     {
         if (exportedSubpath === PackageEntryPoints.PACKAGE_ROOT_EXPORT)
@@ -108,10 +150,7 @@ export class PackageEntryPoints
      */
     private static declarationPathOf(sourceTarget: string): string
     {
-        const pathUnderSource = sourceTarget.slice(
-            PackageEntryPoints.SOURCE_FOLDER_PREFIX.length,
-            sourceTarget.length - PackageEntryPoints.SOURCE_FILE_EXTENSION.length
-        );
+        const pathUnderSource = PackageEntryPoints.pathUnderSourceOf(sourceTarget);
 
         if (pathUnderSource.includes(PackageEntryPoints.WILDCARD))
         {
@@ -119,6 +158,45 @@ export class PackageEntryPoints
         }
 
         return `${pathUnderSource}${PackageEntryPoints.DECLARATION_FILE_EXTENSION}`;
+    }
+
+    private static conditionalTargetsOf(
+        sourceTargets: SourceTargetsByEntryPoint,
+        declarationsFolderName: string
+    ): Record<string, ConditionalTarget>
+    {
+        return Object.fromEntries([...sourceTargets].map(
+            ([entryPoint, sourceTarget]): [string, ConditionalTarget] => [
+                entryPoint,
+                {
+                    types: PackageEntryPoints.publishedDeclarationOf(sourceTarget, declarationsFolderName),
+                    default: sourceTarget,
+                },
+            ]
+        ));
+    }
+
+    /**
+     * The declaration of a source target as a published manifest names
+     * it, from the package folder: `./src/modules/Http/main.ts` gives
+     * `./dist/types/modules/Http/main.d.ts`, and the pattern
+     * `./src/*.ts` gives `./dist/types/*.d.ts`. A manifest's pattern
+     * names its extension, where a tsconfig's leaves it to the compiler.
+     */
+    private static publishedDeclarationOf(sourceTarget: string, declarationsFolderName: string): string
+    {
+        const pathUnderSource = PackageEntryPoints.pathUnderSourceOf(sourceTarget);
+
+        return `./${declarationsFolderName}/${pathUnderSource}${PackageEntryPoints.DECLARATION_FILE_EXTENSION}`;
+    }
+
+    /** `./src/modules/Http/main.ts` gives `modules/Http/main`. */
+    private static pathUnderSourceOf(sourceTarget: string): string
+    {
+        return sourceTarget.slice(
+            PackageEntryPoints.SOURCE_FOLDER_PREFIX.length,
+            sourceTarget.length - PackageEntryPoints.SOURCE_FILE_EXTENSION.length
+        );
     }
 
     private static readSourceTargets(

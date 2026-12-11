@@ -58,6 +58,14 @@ export type SubprocessAppOptions = {
     readonly entry?: string;
 
     /**
+     * A program run in place of `bun` and an entry, as a path from the
+     * application root: `dist/app`, the single executable
+     * `voltis build --compile` writes. The arguments follow it. It is
+     * given in place of `entry`, never beside it.
+     */
+    readonly executable?: string;
+
+    /**
      * The arguments after the entry, as a command line gives them: none
      * (the default) serves the app, and `["queue:work", "--queue=documents"]`
      * runs that command.
@@ -208,7 +216,7 @@ export class SubprocessApp
 
         const spawnedAtMs = performance.now();
         const childProcess = Bun.spawn({
-            cmd: ["bun", options.entry ?? SubprocessApp.DEFAULT_ENTRY, ...(options.arguments ?? [])],
+            cmd: SubprocessApp.commandLineFor(applicationRoot, options),
             cwd: applicationRoot,
             env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
             stdin: "ignore",
@@ -230,6 +238,30 @@ export class SubprocessApp
         );
 
         return subprocessApp;
+    }
+
+    /**
+     * The command line `start()` spawns: `bun`, the entry and the
+     * arguments, or the app's own executable and the arguments.
+     */
+    private static commandLineFor(applicationRoot: string, options: SubprocessAppOptions): string[]
+    {
+        const commandArguments = options.arguments ?? [];
+
+        if (options.executable === undefined)
+        {
+            return ["bun", options.entry ?? SubprocessApp.DEFAULT_ENTRY, ...commandArguments];
+        }
+
+        if (options.entry !== undefined)
+        {
+            throw new Error(
+                `SubprocessApp.start() was given the executable "${options.executable}" and the entry "${options.entry}". ` +
+                "An executable is run by itself, so name one or the other."
+            );
+        }
+
+        return [joinPath(applicationRoot, options.executable), ...commandArguments];
     }
 
     /**
