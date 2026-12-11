@@ -20,14 +20,21 @@ export class PartSet<OwnerTable extends AnyTable, OwnerType extends object, Part
 {
     public static readonly displayName: string = "PartSet";
 
-    // Type-only: no value at runtime, read by the compiler alone. Each
-    // makes the compiler check a type parameter it would otherwise
-    // ignore: the parts are declared over the repository's own table,
-    // read its root, and hold exactly its parts type — none missing,
-    // extra or of another type.
-    declare private readonly ownerTableVariance: OwnerTable;
-    declare private readonly ownerVariance: (owner: OwnerType) => void;
-    declare private readonly partsVariance: (parts: PartsType) => PartsType;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. Each
+     * makes the compiler check a type parameter it would otherwise
+     * ignore: the parts are declared over the repository's own table,
+     * read its root, and hold exactly its parts type — none missing,
+     * extra or of another type.
+     *
+     * Each is `protected`, never `private`. An installed application
+     * reads the framework's types from declaration files, and a
+     * declaration file keeps a private member's name but drops its
+     * type, so a private field would check nothing there.
+     */
+    declare protected readonly ownerTableVariance: OwnerTable;
+    declare protected readonly ownerVariance: (owner: OwnerType) => void;
+    declare protected readonly partsVariance: (parts: PartsType) => PartsType;
 
     public readonly declarations: PartDeclarations;
 

@@ -53,11 +53,18 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 {
     public static readonly displayName: string = "RepositoryQuery";
 
-    // Type-only: no value at runtime, read by the compiler alone. It
-    // makes the compiler check `LoadsRelations`, so `with()` compiles
-    // only on a query that can load relations, while such a query still
-    // fits where any query of its table is expected.
-    declare private readonly loadsRelationsVariance: () => LoadsRelations;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. It
+     * makes the compiler check `LoadsRelations`, so `with()` compiles
+     * only on a query that can load relations, while such a query still
+     * fits where any query of its table is expected.
+     *
+     * It is `protected`, never `private`. An installed application reads
+     * the framework's types from declaration files, and a declaration
+     * file keeps a private member's name but drops its type, so a
+     * private field would check nothing there.
+     */
+    declare protected readonly loadsRelationsVariance: () => LoadsRelations;
 
     private readonly builder: SelectQueryBuilder<RepositoryQueryState>;
     private readonly reader: RepositoryReader<EntityType>;

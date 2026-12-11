@@ -49,12 +49,19 @@ export class OwnedPart<
 {
     public static readonly displayName: string = "OwnedPart";
 
-    // Type-only: no value at runtime, read by the compiler alone. Each
-    // makes the compiler check a type parameter it would otherwise
-    // ignore: `children` takes the owner the part is declared for, and
-    // `toDomain` produces the part type.
-    declare private readonly ownerVariance: (owner: OwnerType) => void;
-    declare private readonly partVariance: () => PartType;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. Each
+     * makes the compiler check a type parameter it would otherwise
+     * ignore: `children` takes the owner the part is declared for, and
+     * `toDomain` produces the part type.
+     *
+     * Each is `protected`, never `private`. An installed application
+     * reads the framework's types from declaration files, and a
+     * declaration file keeps a private member's name but drops its
+     * type, so a private field would check nothing there.
+     */
+    declare protected readonly ownerVariance: (owner: OwnerType) => void;
+    declare protected readonly partVariance: () => PartType;
 
     public readonly table: PartTable;
     public readonly cardinality: Cardinality;

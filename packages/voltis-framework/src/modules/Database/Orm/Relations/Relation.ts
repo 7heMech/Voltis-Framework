@@ -23,14 +23,21 @@ export class Relation<
 {
     public static readonly displayName: string = "Relation";
 
-    // Type-only: no value at runtime, read by the compiler alone. Each
-    // makes the compiler check a type parameter it would otherwise
-    // ignore: which table the relation may hang from — a `belongsTo()`
-    // only from the table its column belongs to — what a load of it
-    // holds, and the relations nested under it.
-    declare private readonly ownerVariance: (ownerAlias: OwnerAlias) => void;
-    declare private readonly cardinalityVariance: () => Cardinality;
-    declare private readonly nestedVariance: () => Nested;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. Each
+     * makes the compiler check a type parameter it would otherwise
+     * ignore: which table the relation may hang from — a `belongsTo()`
+     * only from the table its column belongs to — what a load of it
+     * holds, and the relations nested under it.
+     *
+     * Each is `protected`, never `private`. An installed application
+     * reads the framework's types from declaration files, and a
+     * declaration file keeps a private member's name but drops its
+     * type, so a private field would check nothing there.
+     */
+    declare protected readonly ownerVariance: (ownerAlias: OwnerAlias) => void;
+    declare protected readonly cardinalityVariance: () => Cardinality;
+    declare protected readonly nestedVariance: () => Nested;
 
     public readonly target: TargetTable;
     public readonly declaredKeys: DeclaredRelationKeys;
