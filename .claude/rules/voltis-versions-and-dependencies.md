@@ -69,6 +69,7 @@ The other kinds of dependency:
 - **The committed `package.json` names one source file for each entry point, and no `types` entry.** `release/ReleaseManifest` adds the `types` entries to the published one. Committed, they would send the repository's own type-checks to a declarations folder left behind.
 - **`bun run typecheck:declarations`** type-checks the framework's tests against the declarations (*Type checking* in the code-quality rules).
 - **A release publishes the built file, never the folder.** The `prepublishOnly` script refuses a publish from the folder. Publishing is the maintainer's to do.
+- **Every release is tagged on the commit it was built from, as `<package>@<version>`:** `voltis@0.1.4` for the framework, `create-voltis@0.1.1` for the starter's command. When both are released together, that commit carries both tags. A config-missing error links the starter's config file at the framework's tag (`Config/StarterConfigFile`), so a `voltis` release is never left untagged, or its errors link a missing page.
 - **`release/` is tooling.** It is not in the `files` list, so it never ships. Its tests are in `release/tests/`.
 - **User-facing docs do not describe any of this.** How the framework is built and released is for contributors: these rules, and the tickets.
 

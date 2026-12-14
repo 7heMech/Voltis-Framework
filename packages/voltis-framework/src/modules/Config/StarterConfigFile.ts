@@ -1,3 +1,5 @@
+import { VOLTIS_VERSION } from "#voltis/main";
+
 /**
  * Where a complete copy of one of an application's config files is
  * found, written as the closing sentences of an error that says a
@@ -10,15 +12,21 @@
  * `bun create voltis`, and the starter's copy in the Voltis repository.
  * Each error names its own file through this class, so the advice is
  * written once.
+ *
+ * The repository's copy is linked at the tag of the running framework's
+ * release, `voltis@<version>`, so the file shown is the starter's as it
+ * stood when that version was released, with the settings that version
+ * reads. Every release of the framework is tagged so; a version that is
+ * not released yet has no tag, and its link leads nowhere.
  */
 export class StarterConfigFile
 {
     /**
-     * The starter's `config/` folder in the Voltis repository, on its
-     * default branch.
+     * The starter's `config/` folder in the Voltis repository, at the
+     * running framework's release tag.
      */
     public static readonly REPOSITORY_FOLDER_ADDRESS: string =
-        "https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config";
+        `https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@${VOLTIS_VERSION}/packages/create-voltis/template/config`;
 
     /**
      * The sentences that say where a complete `config/<fileName>` is,

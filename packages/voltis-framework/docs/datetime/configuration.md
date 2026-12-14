@@ -174,7 +174,7 @@ is not set. The DateTime module needs a 'config/datetime.ts' file in your app,
 exporting an object with the canonical defaults. A new app made with 'bun create
 voltis' has a complete 'config/datetime.ts', as does the starter in the Voltis
 repository:
-https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/datetime.ts.
+https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@<version>/packages/create-voltis/template/config/datetime.ts.
 Copy the missing setting from it, or the whole file if your app has none, then
 start the app again.
 ```

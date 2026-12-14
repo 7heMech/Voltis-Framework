@@ -92,7 +92,7 @@ These fail the boot, apart from `UnknownMailerError`, which a call meets.
 | Fires when | `config/mail.ts` is missing, or does not export the default mailer's name and the mailers. Nothing stands in for the file, so an app that lost it does not send its mail through a mailer it never chose |
 
 ```
-Required Mail config key 'mail.default' is not set. The Mail module needs a 'config/mail.ts' file in your app, exporting at least the default mailer's name and the mailers. A new app made with 'bun create voltis' has a complete 'config/mail.ts', as does the starter in the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/mail.ts. Copy the missing setting from it, or the whole file if your app has none, then start the app again.
+Required Mail config key 'mail.default' is not set. The Mail module needs a 'config/mail.ts' file in your app, exporting at least the default mailer's name and the mailers. A new app made with 'bun create voltis' has a complete 'config/mail.ts', as does the starter in the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@<version>/packages/create-voltis/template/config/mail.ts. Copy the missing setting from it, or the whole file if your app has none, then start the app again.
 ```
 
 **Resolution:** restore `config/mail.ts` ([Configuration](./configuration.md)).

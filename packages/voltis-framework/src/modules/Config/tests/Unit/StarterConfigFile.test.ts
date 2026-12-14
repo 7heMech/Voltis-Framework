@@ -10,16 +10,19 @@ import { ShippedConfigFile } from "#voltis/modules/Testing/Internal/Config/Shipp
  * repository's own folders do not exist, so this file pins that the
  * sentences name a file the reader can reach, and that the address they
  * give leads to the starter's real file: the repository the framework's
- * package.json names, and the folder the starter's config files are in.
+ * package.json names, at the tag of the framework's own version, and the
+ * folder the starter's config files are in.
  */
 
 type FrameworkManifest = {
+    readonly version: string;
     readonly repository: { readonly url: string };
 };
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../../../../", import.meta.url));
 const FRAMEWORK_MANIFEST_PATH = fileURLToPath(new URL("../../../../../package.json", import.meta.url));
-const BRANCH_PATH_MARKER = "/blob/master/";
+const FRAMEWORK_MANIFEST = JSON.parse(readFileSync(FRAMEWORK_MANIFEST_PATH, "utf-8")) as FrameworkManifest;
+const RELEASE_TAG_PATH_MARKER = `/blob/voltis@${FRAMEWORK_MANIFEST.version}/`;
 
 describe("StarterConfigFile", () =>
 {
@@ -29,7 +32,8 @@ describe("StarterConfigFile", () =>
         {
             expect(StarterConfigFile.whereToFind("auth.ts")).toBe(
                 "A new app made with 'bun create voltis' has a complete 'config/auth.ts', as does the starter in " +
-                "the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/auth.ts. " +
+                `the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@${FRAMEWORK_MANIFEST.version}` +
+                "/packages/create-voltis/template/config/auth.ts. " +
                 "Copy the missing setting from it, or the whole file if your app has none, then start the app again."
             );
         });
@@ -44,16 +48,14 @@ describe("StarterConfigFile", () =>
 
     describe("the address", () =>
     {
-        test("is in the repository the framework's package.json names", () =>
+        test("is in the repository the framework's package.json names, at the tag of the framework's own version", () =>
         {
-            const manifest = JSON.parse(readFileSync(FRAMEWORK_MANIFEST_PATH, "utf-8")) as FrameworkManifest;
-
-            expect(StarterConfigFile.REPOSITORY_FOLDER_ADDRESS).toStartWith(`${manifest.repository.url}${BRANCH_PATH_MARKER}`);
+            expect(StarterConfigFile.REPOSITORY_FOLDER_ADDRESS).toStartWith(`${FRAMEWORK_MANIFEST.repository.url}${RELEASE_TAG_PATH_MARKER}`);
         });
 
         test("leads to a real file for every config file the starter ships", () =>
         {
-            const folderInTheRepository = StarterConfigFile.REPOSITORY_FOLDER_ADDRESS.split(BRANCH_PATH_MARKER)[1] ?? "";
+            const folderInTheRepository = StarterConfigFile.REPOSITORY_FOLDER_ADDRESS.split(RELEASE_TAG_PATH_MARKER)[1] ?? "";
             const starterFiles = ShippedConfigFile.fileNamesShippedBy(ShippedConfigFile.TEMPLATE_PATH);
             const filesNotFound = starterFiles.filter(
                 (fileName) => existsSync(`${REPOSITORY_ROOT}${folderInTheRepository}/${fileName}`) === false

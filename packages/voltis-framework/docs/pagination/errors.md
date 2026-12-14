@@ -17,7 +17,7 @@ One exception stands outside the family on purpose: `InvalidCursorException` is 
 | Fires when | A required `pagination.*` key is absent from the config tree at boot — an absent `config/pagination.ts`, or a key removed from it. Thrown by `PaginationFrameworkModule.register()`, so the boot stops before the Database module reads the `pagination.*` tree for its cursor codecs. |
 
 ```
-Required Pagination config key 'pagination.cursor' is not set. The Pagination module needs a 'config/pagination.ts' file in your app, exporting the cursor protection and the page-size default and ceiling. A new app made with 'bun create voltis' has a complete 'config/pagination.ts', as does the starter in the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/pagination.ts. Copy the missing setting from it, or the whole file if your app has none, then start the app again.
+Required Pagination config key 'pagination.cursor' is not set. The Pagination module needs a 'config/pagination.ts' file in your app, exporting the cursor protection and the page-size default and ceiling. A new app made with 'bun create voltis' has a complete 'config/pagination.ts', as does the starter in the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@<version>/packages/create-voltis/template/config/pagination.ts. Copy the missing setting from it, or the whole file if your app has none, then start the app again.
 ```
 
 **Resolution:** add (or restore) `config/pagination.ts` with every key. The framework registers no fallback for them.
