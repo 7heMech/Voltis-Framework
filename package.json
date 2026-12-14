@@ -1,5 +1,4 @@
 {
-    "name": "voltis-Framework-Monorepo",
     "private": true,
     "workspaces": [
         "packages/*",
