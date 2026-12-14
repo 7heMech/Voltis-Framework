@@ -26,7 +26,6 @@ const externalConsolePackages: readonly string[] = [
     "@clack/prompts",
     "figlet",
     "ora",
-    "cli-spinners",
     "cli-progress",
     "listr2",
 ];

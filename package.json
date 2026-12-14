@@ -28,6 +28,7 @@
         "test:pagination": "cd packages/voltis-framework && bun test --parallel ./src/modules/Pagination/tests",
         "test:hashing": "cd packages/voltis-framework && bun test --parallel ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test --parallel ./src/modules/Hashing/tests",
+        "test:encryption": "cd packages/voltis-framework && bun test --parallel ./src/modules/Encryption/tests",
         "test:database": "cd packages/voltis-framework && bun test --parallel ./src/modules/Database/tests",
         "test:database:live": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true bun test --parallel=4 ./src/modules/Database/tests/Live",
         "test:database:live:keep": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test --parallel=4 ./src/modules/Database/tests/Live",

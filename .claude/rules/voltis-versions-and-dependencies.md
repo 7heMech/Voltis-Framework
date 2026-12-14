@@ -38,7 +38,7 @@ A runtime dependency of the framework (`dependencies` in `packages/voltis-framew
 | Declared as | For | Today |
 |---|---|---|
 | An exact version (`1.2.3`) | A package the framework leans on: it parses outside input, talks to an outside system, does cryptography, or has behaviour the code and tests pin | `pg`, `pg-cursor`, `fast-xml-parser`, `fast-xml-validator`, `fast-xml-builder`, `@noble/ciphers`, `@noble/hashes`, `nodemailer`, `sanitize-html`, `luxon`, `bowser`, `typescript` |
-| Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-spinners`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
+| Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
 
 - **A type package for one of those dependencies is a runtime dependency too, and exact** (`@types/pg`, `@types/pg-cursor`, `@types/luxon`, `@types/sanitize-html`, `@types/cli-progress`, `@types/figlet`). An application's type-check reads the framework's declaration files, and those name types from the framework's dependencies, so the type packages are installed with it. `System/tests/Unit/FrameworkTypePackages.test.ts` fails when one is left among the development dependencies.
 - When it is unclear which kind a dependency is, it is exact. A cosmetic package may be exact too.
