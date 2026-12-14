@@ -63,7 +63,9 @@ The other kinds of dependency:
 ## The published package
 
 - **The repository holds source only.** The package ships its `.ts` source, which Bun runs, and declaration files (`.d.ts`), which an application's type-check reads. The declarations are generated when the package is built, and never committed.
+- **The package ships the docs too,** so an AI agent in an application can read them at `node_modules/voltis/docs`.
 - **`bun run build:package` builds the file that is published** (`release/PackageBuilder`). It packs what the `files` list names, builds the declarations from those files alone, writes the published `package.json`, and packs the result into `packages/voltis-framework/dist/`.
+- **Every file a pack takes must be tracked by git.** A pack takes any file in a folder the `files` list names, so the build refuses one git does not track, naming it (`release/UntrackedFileFinder`). The package is therefore built from a checkout of the repository, with git installed.
 - **The committed `package.json` names one source file for each entry point, and no `types` entry.** `release/ReleaseManifest` adds the `types` entries to the published one. Committed, they would send the repository's own type-checks to a declarations folder left behind.
 - **`bun run typecheck:declarations`** type-checks the framework's tests against the declarations (*Type checking* in the code-quality rules).
 - **A release publishes the built file, never the folder.** The `prepublishOnly` script refuses a publish from the folder. Publishing is the maintainer's to do.

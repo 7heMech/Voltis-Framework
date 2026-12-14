@@ -14,16 +14,18 @@ import { PackageBuilder } from "../PackageBuilder";
  * The file a release publishes, built from the framework as it stands
  * and then used the way an installed application uses it. Nothing else
  * in the repository reads that file: every other test reads the source.
- * So this file pins what only the built package can show: what it holds
- * and leaves out, that its manifest leads to files that are there, that
- * an application made from the template type-checks against it with
- * stricter settings than the framework's own while reading none of the
- * framework's source, and that an editor still reaches the source from
- * an application's file.
+ * So this file pins what only the built package can show: what it holds,
+ * its docs among it, and what it leaves out, that its manifest leads to
+ * files that are there, that an application made from the template
+ * type-checks against it with stricter settings than the framework's own
+ * while reading none of the framework's source, and that an editor still
+ * reaches the source from an application's file.
  *
  * The package is built once, by the first case that needs it, and every
  * case reads that one build. The build runs the compiler over the whole
- * framework, so every case is slow-gated.
+ * framework, so every case is slow-gated. A build refused for a file git
+ * does not track is pinned in `UntrackedFileFinder.test.ts`, over a small
+ * package of its own.
  */
 
 type BuiltPackage = {
@@ -139,7 +141,12 @@ async function buildAndUnpack(): Promise<BuiltPackage>
         destinationDirectoryPath: joinPath(temporaryRoot, "built"),
     }).build();
 
-    if (buildResult.outcome !== "built")
+    if (buildResult.outcome === "untracked-files-packed")
+    {
+        throw new Error(`The package was not built: git does not track these packed files:\n${buildResult.untrackedFiles.join("\n")}`);
+    }
+
+    if (buildResult.outcome === "declarations-not-built")
     {
         throw new Error(`The package was not built:\n${buildResult.diagnostics.join("\n")}`);
     }
@@ -264,7 +271,7 @@ describe("PackageBuilder", () =>
             expect(baseNameOf(dirnamePath(built.archiveFilePath))).toBe("built");
         }, PACKAGE_CASE_TIMEOUT_MS);
 
-        slowTest("holds the source, the declarations, the command, the tsconfig, the readme and the licence", async () =>
+        slowTest("holds the source, the declarations, the command, the docs, the tsconfig, the readme and the licence", async () =>
         {
             const built = await buildOnce();
 
@@ -274,6 +281,7 @@ describe("PackageBuilder", () =>
                 "LICENSE",
                 "tsconfig.json",
                 "bin/voltis.ts",
+                "docs/README.md",
                 "src/main.ts",
                 "dist/types/main.d.ts",
                 "dist/types/main.d.ts.map",
@@ -284,7 +292,22 @@ describe("PackageBuilder", () =>
             }
         }, PACKAGE_CASE_TIMEOUT_MS);
 
-        slowTest("holds no test, no test helper, no release tooling, no docs and no second tsconfig", async () =>
+        slowTest("holds every docs page, so an AI agent in an application can read them where the package is installed", async () =>
+        {
+            const built = await buildOnce();
+            const pagesInTheRepository = filesUnder(joinPath(FRAMEWORK_ROOT, "docs"))
+                .filter((relativePath) => relativePath.endsWith(".md"))
+                .sort();
+            const pagesInThePackage = filesUnder(joinPath(built.publishedPackagePath, "docs"))
+                .filter((relativePath) => relativePath.endsWith(".md"))
+                .sort();
+
+            // A listing that found no pages would pass this for the wrong reason.
+            expect(pagesInTheRepository).toContain("getting-started/quick-start.md");
+            expect(pagesInThePackage).toEqual(pagesInTheRepository);
+        }, PACKAGE_CASE_TIMEOUT_MS);
+
+        slowTest("holds no test, no test helper, no release tooling and no second tsconfig", async () =>
         {
             const built = await buildOnce();
 
@@ -294,7 +317,6 @@ describe("PackageBuilder", () =>
                 || packagedFile.includes(".test.")
                 || packagedFile.includes("/modules/Testing/")
                 || packagedFile.startsWith("release/")
-                || packagedFile.startsWith("docs/")
                 || packagedFile.startsWith("tests/")
                 || packagedFile.endsWith("tsconfig.test-changed.json")
                 || packagedFile.endsWith(".tsbuildinfo"));

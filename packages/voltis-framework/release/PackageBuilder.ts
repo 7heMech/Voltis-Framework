@@ -8,6 +8,7 @@ import { ReleaseManifest } from "./ReleaseManifest";
 import type { CompilerRunResult } from "./Types/CompilerRunResult";
 import type { PackageBuildOptions } from "./Types/PackageBuildOptions";
 import type { PackageBuildResult } from "./Types/PackageBuildResult";
+import { UntrackedFileFinder } from "./UntrackedFileFinder";
 
 /**
  * Builds the file that is published: the package's source, as its
@@ -21,10 +22,12 @@ import type { PackageBuildResult } from "./Types/PackageBuildResult";
  *
  * 1. It packs the package and unpacks the result. The temporary folder
  *    then holds exactly the files that ship.
- * 2. It builds the declarations from those files alone. A shipped file
+ * 2. It refuses the build when one of those files is not tracked by
+ *    git, since a pack takes a stray file as readily as a source file.
+ * 3. It builds the declarations from those files alone. A shipped file
  *    that imports a file the `files` list left out fails here.
- * 3. It replaces the manifest with the published one.
- * 4. It packs the temporary folder into the destination folder.
+ * 4. It replaces the manifest with the published one.
+ * 5. It packs the temporary folder into the destination folder.
  *
  * A release publishes the file this hands back, so the file that was
  * checked is the file that is published.
@@ -71,6 +74,16 @@ export class PackageBuilder
             );
 
             await PackageArchive.unpackInto(sourceArchivePath, stagedPackagePath);
+
+            // Checked before the licence and the declarations are added,
+            // since the build makes those files itself.
+            const untrackedFiles = await new UntrackedFileFinder(this.options.packageRootPath).findIn(stagedPackagePath);
+
+            if (untrackedFiles.length > 0)
+            {
+                return { outcome: "untracked-files-packed", untrackedFiles: untrackedFiles };
+            }
+
             await this.addLicenceTo(stagedPackagePath);
 
             const declarationBuildResult = await this.buildDeclarationsIn(stagedPackagePath);

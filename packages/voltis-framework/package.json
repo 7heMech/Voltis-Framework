@@ -15,7 +15,6 @@
     "url": "https://github.com/PointOneLabs/Voltis-Framework"
   },
   "license": "Apache-2.0",
-  "module": "src/main.ts",
   "type": "module",
   "os": [
     "linux",
@@ -27,6 +26,7 @@
   "files": [
     "src",
     "bin",
+    "docs",
     "tsconfig.json",
     "!src/**/tests/**",
     "!src/modules/Testing/**"
@@ -66,7 +66,6 @@
     "./vite": "./src/modules/View/Vite/main.ts"
   },
   "scripts": {
-    "build": "bun build ./src/main.ts --outdir=dist",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit --tsBuildInfoFile tsconfig.$(uname).tsbuildinfo",
     "typecheck:declarations": "bun release/check-declarations.ts",
     "build:package": "bun release/build-package.ts",

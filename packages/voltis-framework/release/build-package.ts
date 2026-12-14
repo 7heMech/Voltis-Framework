@@ -4,9 +4,9 @@ import { PackageBuilder } from "./PackageBuilder";
 
 /**
  * What `bun run build:package` runs: it builds the file that is
- * published, with the framework's source, its declaration files and
- * the manifest that leads to them, and prints where the file is. It
- * exits with code 1 when the file could not be built.
+ * published, with the framework's source, its docs, its declaration
+ * files and the manifest that leads to them, and prints where the file
+ * is. It exits with code 1 when the file could not be built.
  *
  * It runs from the repository and is never part of a bundle, so it
  * finds the framework's folder from its own location.
@@ -21,6 +21,22 @@ switch (buildResult.outcome)
     case "built":
         console.log(`Built ${ControlCharacterSanitiser.sanitise(buildResult.archiveFilePath)}`);
         console.log("This file is what a release publishes: bun publish <file>");
+        break;
+
+    case "untracked-files-packed":
+        // A file's name is outside this script's control, so each is
+        // printed without control characters.
+        for (const untrackedFile of buildResult.untrackedFiles)
+        {
+            console.error(ControlCharacterSanitiser.sanitise(untrackedFile));
+        }
+
+        console.error("");
+        console.error(
+            "The package was not built: a pack takes every file in the folders its 'files' list names, " +
+            "and git does not track the files above. Remove each one, or add it to git, then build again."
+        );
+        process.exitCode = 1;
         break;
 
     case "declarations-not-built":
