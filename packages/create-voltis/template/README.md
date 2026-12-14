@@ -40,7 +40,7 @@ bun voltis key:generate
 bun run dev
 ```
 
-`bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints to see the welcome page.
+`bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints, `http://127.0.0.1:3000` unless `.env` sets another, to see the welcome page.
 
 Signing in needs a Postgres database. Point `.env` at one, with `DB_URL` or the `DB_*` settings, then install the tables:
 
@@ -61,7 +61,7 @@ bun voltis db:migrate
 | --- | --- |
 | `bun run dev` | The server and the front end, for development |
 | `bun run build` | A production build: the front end into `public/build/`, and the server into `dist/` |
-| `bun run start:prod` | The production build |
+| `bun run start` | Runs the production build, `dist/main.compiled.js` |
 | `bun run typecheck:server` | Checks the server's types, which running the app does not |
 | `bun run typecheck:resources` | Checks the front end's types, which a build does not |
 

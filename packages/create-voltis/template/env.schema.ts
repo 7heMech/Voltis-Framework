@@ -16,15 +16,15 @@ export const envSchema = defineEnvSchema({
     },
     APP_HOSTNAME: {
         type: 'string',
-        default: '0.0.0.0',
+        default: '127.0.0.1',
     },
     APP_PORT: {
         type: 'number',
-        default: 80,
+        default: 3000,
     },
     APP_URL: {
         type: 'string',
-        default: 'http://127.0.0.1:80',
+        default: 'http://127.0.0.1:3000',
     },
     APP_TIMEZONE: {
         type: 'string',

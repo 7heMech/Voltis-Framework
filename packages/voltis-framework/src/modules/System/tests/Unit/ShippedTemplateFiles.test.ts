@@ -12,11 +12,13 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
  * is pinned whole: a file added there is a file every new app serves,
  * and the guard makes that a decision.
  *
- * `bun run dev`, `bun run typecheck:server` and
- * `bun run typecheck:resources` are named by the docs and run by this
- * repository's gates against the example app, so both apps'
- * `package.json` files carry them, with the same commands, and both
- * declare `typescript`, which `typecheck:server` runs.
+ * `bun run dev`, `bun run build`, `bun run start`,
+ * `bun run typecheck:server` and `bun run typecheck:resources` are named
+ * by the docs and run by this repository's gates against the example
+ * app, so both apps' `package.json` files carry them, with the same
+ * commands, and both declare `typescript`, which `typecheck:server`
+ * runs. `start` runs the build, so a production server runs what
+ * `build` made.
  */
 
 const REPOSITORY_ROOT = resolvePath(new URL("../../../../../../../", import.meta.url).pathname);
@@ -64,11 +66,13 @@ describe("the shipped template's files", () =>
         expect(publicFiles.filter((path) => /readme/iu.test(path) || path.split("/").some((segment) => segment.startsWith(".")))).toEqual([]);
     });
 
-    test.each(SHIPPED_APPLICATIONS)("%s's package.json runs bun voltis dev as dev, the server's type-check as typecheck:server and the front end's as typecheck:resources", (applicationPath) =>
+    test.each(SHIPPED_APPLICATIONS)("%s's package.json runs bun voltis dev as dev, the minified build as build, that build as start, the server's type-check as typecheck:server and the front end's as typecheck:resources", (applicationPath) =>
     {
         const scripts = scriptsOf(applicationPath);
 
         expect(scripts["dev"]).toBe("bun voltis dev");
+        expect(scripts["build"]).toBe("bun voltis build --minify");
+        expect(scripts["start"]).toBe("bun dist/main.compiled.js");
         expect(scripts["typecheck:server"]).toBe("tsc --noEmit -p tsconfig.server.json");
         expect(scripts["typecheck:resources"]).toBe("bun --bun vue-tsc --noEmit -p tsconfig.resources.json");
     });

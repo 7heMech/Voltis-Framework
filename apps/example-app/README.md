@@ -63,7 +63,7 @@ An admin is a user whose `is_admin` column is true. No page makes one, so set it
 update users set is_admin = true where email = 'ada@example.com';
 ```
 
-The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
+The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, `bun run build` is `bun voltis build --minify`, and `bun run start` runs that build, `dist/main.compiled.js`.
 
 The server listens on port 80 (`APP_PORT`). Run in the dev container, it is reached from the host at the port compose publishes, `HTTP_PORT` (`http://127.0.0.1:8080` by default; see [Running in the container or on the host](#running-in-the-container-or-on-the-host)). Its pages:
 

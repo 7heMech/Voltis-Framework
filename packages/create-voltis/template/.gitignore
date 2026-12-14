@@ -1,7 +1,5 @@
 node_modules/
 
-bun.lockb
-
 package-lock.json
 
 *.tsbuildinfo
@@ -10,7 +8,10 @@ package-lock.json
 .env.local
 .env.*.local
 
+# What the app writes as it runs. The folders are kept, so each .gitkeep
+# inside them can be committed.
 storage/**
+!storage/**/
 !storage/**/.gitkeep
 
 dist/
@@ -20,4 +21,3 @@ public/build/
 
 .DS_Store
 .idea
-.vscode

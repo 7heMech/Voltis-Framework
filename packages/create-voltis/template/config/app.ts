@@ -18,9 +18,9 @@ export const appConfig = {
     name: env<string>('APP_NAME', '{{applicationName}}'),
     environment: env<ApplicationEnvironment>('APP_ENV', 'development'),
     debug: env<boolean>('APP_DEBUG', false),
-    hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
-    port: env<number>('APP_PORT', 80),
-    url: env<string>('APP_URL', 'http://127.0.0.1:80'),
+    hostname: env<string>('APP_HOSTNAME', '127.0.0.1'),
+    port: env<number>('APP_PORT', 3000),
+    url: env<string>('APP_URL', 'http://127.0.0.1:3000'),
     /**
      * Graceful-shutdown tuning — both values optional; an unset key falls
      * through to the framework defaults (10s drain, 30s ceiling), which
