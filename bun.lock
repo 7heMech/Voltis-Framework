@@ -9,7 +9,7 @@
       },
     },
     "apps/example-app": {
-      "name": "voltis-Example-App",
+      "name": "voltis-example-app",
       "version": "0.0.0",
       "dependencies": {
         "voltis": "workspace:*",
@@ -670,7 +670,7 @@
 
     "voltis": ["voltis@workspace:packages/voltis-framework"],
 
-    "voltis-Example-App": ["voltis-Example-App@workspace:apps/example-app"],
+    "voltis-example-app": ["voltis-example-app@workspace:apps/example-app"],
 
     "vscode-jsonrpc": ["vscode-jsonrpc@10.0.0", "", {}, "sha512-USSfxg0vDIpTQqlQBGxF3mBARyoS8cU7LHLpbYNh6dOJt32dlskxPWB0Irrh5TllTmyf7oNLAvqDqzklbwwnpA=="],
 
