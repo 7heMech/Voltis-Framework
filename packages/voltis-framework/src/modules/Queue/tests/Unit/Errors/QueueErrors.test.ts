@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
@@ -631,14 +632,14 @@ describe("Queue module errors", () =>
             expect(error.configKeyPath).toBe("queue.worker.lease");
         });
 
-        test("QueueConfigMissingError names the key, and where to copy the file from", () =>
+        test("QueueConfigMissingError names the key, and where a complete config/queue.ts is", () =>
         {
             const error = new QueueConfigMissingError("queue.connections");
 
             expect(error.message).toBe(
                 "Required Queue config key 'queue.connections' is not set. The Queue module needs a 'config/queue.ts' " +
-                "file in your app, exporting at least the default connection and the connection map. Copy the template " +
-                "at 'packages/create-voltis/template/config/queue.ts' into your app's 'config/' directory and reboot."
+                "file in your app, exporting at least the default connection and the connection map. " +
+                StarterConfigFile.whereToFind("queue.ts")
             );
             expect(error.missingKey).toBe("queue.connections");
         });

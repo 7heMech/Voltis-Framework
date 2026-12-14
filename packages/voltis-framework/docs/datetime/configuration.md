@@ -171,12 +171,15 @@ Most calendar-driven UIs in the US start the week on Sunday; the rest of the wor
 ```
 DateTimeConfigMissingError: Required DateTime config key 'datetime.iso.precision'
 is not set. The DateTime module needs a 'config/datetime.ts' file in your app,
-exporting an object with the canonical defaults. Copy the template at
-'packages/create-voltis/template/config/datetime.ts' into your app's 'config/'
-directory and reboot.
+exporting an object with the canonical defaults. A new app made with 'bun create
+voltis' has a complete 'config/datetime.ts', as does the starter in the Voltis
+repository:
+https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/datetime.ts.
+Copy the missing setting from it, or the whole file if your app has none, then
+start the app again.
 ```
 
-The fix is always the same — copy the template `config/datetime.ts` into your app's `config/` directory:
+The fix is always the same: copy the missing setting, or the whole file if your app has none, from the starter's `config/datetime.ts`:
 
 ```typescript
 import { IsoPrecision, Weekday } from 'voltis/datetime';

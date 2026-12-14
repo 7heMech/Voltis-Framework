@@ -1,3 +1,4 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /**
@@ -30,9 +31,8 @@ export class DatabaseConfigMissingError extends DatabaseError
             `Required Database config key '${missingKey}' is not set. ` +
             `The Database module needs a 'config/database.ts' file in your app, ` +
             `exporting the connection map (or 'default: null' for an app with no ` +
-            `database). Copy the template at ` +
-            `'packages/create-voltis/template/config/database.ts' into your app's ` +
-            `'config/' directory and reboot.`,
+            `database). ` +
+            StarterConfigFile.whereToFind("database.ts"),
             options
         );
         this.name = "DatabaseConfigMissingError";

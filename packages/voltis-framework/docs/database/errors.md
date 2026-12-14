@@ -42,9 +42,12 @@ These fire during `Application.boot()` — never mid-request. See [Configuration
 ```
 Required Database config key 'database.default' is not set. The Database module
 needs a 'config/database.ts' file in your app, exporting the connection map (or
-'default: null' for an app with no database). Copy the template at
-'packages/create-voltis/template/config/database.ts' into your app's 'config/'
-directory and reboot.
+'default: null' for an app with no database). A new app made with 'bun create
+voltis' has a complete 'config/database.ts', as does the starter in the Voltis
+repository:
+https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/database.ts.
+Copy the missing setting from it, or the whole file if your app has none, then
+start the app again.
 ```
 
 **Resolution:** create (or restore) `config/database.ts` — every config file is part of the app contract, including in production deployments.

@@ -1,3 +1,4 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
@@ -22,8 +23,7 @@ import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
  *
  * The fix in every case is the same: add (or restore) a
  * `config/datetime.ts` file in the app, populated with the
- * canonical defaults from
- * `packages/create-voltis/template/config/datetime.ts`.
+ * canonical defaults, which the message says where to find.
  */
 export class DateTimeConfigMissingError extends DateTimeError
 {
@@ -37,9 +37,8 @@ export class DateTimeConfigMissingError extends DateTimeError
         super(
             `Required DateTime config key '${missingKey}' is not set. ` +
             `The DateTime module needs a 'config/datetime.ts' file in your app, ` +
-            `exporting an object with the canonical defaults. Copy the template at ` +
-            `'packages/create-voltis/template/config/datetime.ts' into your app's ` +
-            `'config/' directory and reboot.`,
+            `exporting an object with the canonical defaults. ` +
+            StarterConfigFile.whereToFind("datetime.ts"),
             options
         );
         this.name = "DateTimeConfigMissingError";

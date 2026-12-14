@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { EncryptionConfigInvalidError } from "#voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
 import { EncryptionConfigMissingError } from "#voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
 import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
@@ -60,6 +61,13 @@ describe("Encryption error taxonomy", () =>
             expect(EncryptionConfigMissingError.displayName).toBe("EncryptionConfigMissingError");
         });
 
+        test("ends by saying where a complete copy is of the file that holds the key: config/app.ts for an app key, config/encryption.ts for the rest", () =>
+        {
+            expect(new EncryptionConfigMissingError("app.key").message).toEndWith(StarterConfigFile.whereToFind("app.ts"));
+            expect(new EncryptionConfigMissingError("app.previousKeys").message).toEndWith(StarterConfigFile.whereToFind("app.ts"));
+            expect(new EncryptionConfigMissingError("encryption.default").message).toEndWith(StarterConfigFile.whereToFind("encryption.ts"));
+        });
+
         test("error message names the offending key and the two userland files it could live in", () =>
         {
             const error = new EncryptionConfigMissingError("encryption.drivers");
@@ -77,18 +85,15 @@ describe("Encryption error taxonomy", () =>
             expect(message).toContain("config/app.ts");
 
             // --- Negative: must NOT contain ---
-            // Regression guard: a previous revision pointed at
-            // `packages/create-voltis/template/...`, which is a
-            // monorepo-internal path that doesn't exist on disk for
-            // anyone who installed via `bun create voltis` (the
-            // templates are materialised into the app's `config/`
-            // directory at create time). Pointing at it was
-            // actively misleading. Until the framework has a
-            // published docs URL, error messages must not invent
-            // remediation paths the operator can't actually inspect.
-            expect(message).not.toContain("packages/");
-            expect(message).not.toContain("create-voltis");
-            expect(message).not.toContain("template/");
+            // Regression guard: the starter's folder in the repository
+            // does not exist on disk in an installed application, so the
+            // message may name it only inside the repository's web
+            // address, which the reader can open, and never as a path.
+            const messageWithoutTheAddress = message.replace(StarterConfigFile.REPOSITORY_FOLDER_ADDRESS, "");
+
+            expect(message).toContain(StarterConfigFile.REPOSITORY_FOLDER_ADDRESS);
+            expect(messageWithoutTheAddress).not.toContain("packages/");
+            expect(messageWithoutTheAddress).not.toContain("template/");
         });
 
         test("accepts a cause via constructor options for error chaining", () =>

@@ -1,3 +1,4 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
 
 /**
@@ -29,9 +30,8 @@ export class HashingConfigMissingError extends HashingError
         super(
             `Required Hashing config key '${missingKey}' is not set. ` +
             `The Hashing module needs a 'config/hashing.ts' file in your app, ` +
-            `exporting an object with the canonical defaults. Copy the template at ` +
-            `'packages/create-voltis/template/config/hashing.ts' into your app's ` +
-            `'config/' directory and reboot.`,
+            `exporting an object with the canonical defaults. ` +
+            StarterConfigFile.whereToFind("hashing.ts"),
             options
         );
         this.name = "HashingConfigMissingError";

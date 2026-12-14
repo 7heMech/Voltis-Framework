@@ -1,3 +1,5 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+
 /**
  * Thrown eagerly by `ValidationFrameworkModule.register` when a required
  * `validation.*` config key is absent from the merged config tree at
@@ -29,9 +31,8 @@ export class ValidationConfigMissingError extends Error
         super(
             `Required Validation config key '${missingKey}' is not set. The Validation ` +
             `module needs a 'config/validation.ts' file in your app exporting a ` +
-            `'validationConfig' object with the canonical defaults. Copy the template at ` +
-            `'packages/create-voltis/template/config/validation.ts' into your app's ` +
-            `'config/' directory and reboot.`,
+            `'validationConfig' object with the canonical defaults. ` +
+            StarterConfigFile.whereToFind("validation.ts"),
             options as ErrorOptions | undefined
         );
         this.name = "ValidationConfigMissingError";

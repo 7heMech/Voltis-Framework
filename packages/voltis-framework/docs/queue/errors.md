@@ -56,7 +56,7 @@ These fail the boot, before the server accepts a request or a worker takes a job
 | Fires when | A required key, `queue.default` or `queue.connections`, is absent as the Queue module registers. Every app ships `config/queue.ts`, so a missing key almost always means a missing file |
 
 ```
-Required Queue config key 'queue.default' is not set. The Queue module needs a 'config/queue.ts' file in your app, exporting at least the default connection and the connection map. Copy the template at 'packages/create-voltis/template/config/queue.ts' into your app's 'config/' directory and reboot.
+Required Queue config key 'queue.default' is not set. The Queue module needs a 'config/queue.ts' file in your app, exporting at least the default connection and the connection map. A new app made with 'bun create voltis' has a complete 'config/queue.ts', as does the starter in the Voltis repository: https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/create-voltis/template/config/queue.ts. Copy the missing setting from it, or the whole file if your app has none, then start the app again.
 ```
 
 **Resolution:** restore `config/queue.ts`. No default stands in for it: an app that lost the file should not quietly run its jobs inside its requests. See [Connections and drivers — What the boot checks](./connections-and-drivers.md#what-the-boot-checks).

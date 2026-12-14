@@ -1,3 +1,5 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+
 /**
  * Thrown eagerly by `HttpFrameworkModule.register` when the `http`
  * config namespace is absent at boot — i.e. the app has no
@@ -26,8 +28,7 @@ export class HttpConfigMissingError extends Error
         super(
             "Required 'http' config is not set. The HTTP module needs a " +
             "'config/http.ts' file in your app exporting an 'httpConfig' object. " +
-            "Copy the template at 'packages/create-voltis/template/config/http.ts' " +
-            "into your app's 'config/' directory and reboot.",
+            StarterConfigFile.whereToFind("http.ts"),
             options as ErrorOptions | undefined
         );
         this.name = "HttpConfigMissingError";

@@ -1,3 +1,4 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 /**
@@ -28,9 +29,8 @@ export class LoggingConfigMissingError extends LoggerError
         super(
             "Required 'logging' config is not set. The Logging module needs a " +
             "'config/logging.ts' file in your app exporting a 'loggingConfig' object " +
-            "that defines the level, channels, and transports. Copy the template at " +
-            "'packages/create-voltis/template/config/logging.ts' into your app's " +
-            "'config/' directory and reboot."
+            "that defines the level, channels, and transports. " +
+            StarterConfigFile.whereToFind("logging.ts")
         );
         this.name = "LoggingConfigMissingError";
     }

@@ -14,6 +14,7 @@ import { hasGlobalEmailVerifier } from "#voltis/modules/Auth/Internal/GlobalEmai
 import { hasGlobalMagicLinkManager } from "#voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
 import { hasGlobalPasswordManager } from "#voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
 import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
@@ -125,7 +126,7 @@ describe("AuthFrameworkModule — register() and config/auth.ts", () =>
         const refusal = await FailureCapture.rejection(async () => await registerOnPlainContainer({ auth: authTree }), AuthConfigMissingError);
 
         expect(refusal.missingKey).toBe("auth.pages");
-        expect(refusal.message).toContain("'packages/create-voltis/template/config/auth.ts'");
+        expect(refusal.message).toEndWith(StarterConfigFile.whereToFind("auth.ts"));
         expect(hasGlobalAuthManager()).toBe(false);
     });
 

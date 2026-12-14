@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
 import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
@@ -720,12 +721,12 @@ describe("Database module errors", () => {
     });
 
     describe("DatabaseConfigMissingError — absence of a required key", () => {
-        test("carries the missing key and points at the create-voltis template file", () => {
+        test("carries the missing key and ends by saying where a complete config/database.ts is", () => {
             const error = new DatabaseConfigMissingError("database.default");
 
             expect(error.missingKey).toBe("database.default");
             expect(error.message).toContain("'database.default' is not set");
-            expect(error.message).toContain("packages/create-voltis/template/config/database.ts");
+            expect(error.message).toEndWith(StarterConfigFile.whereToFind("database.ts"));
         });
     });
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
 import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
@@ -73,13 +74,13 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
             expect((error as PaginationConfigMissingError).missingKey).toBe("pagination.cursor");
         });
 
-        test("the message points at config/pagination.ts and the template to copy, and the code is stable", () => {
+        test("the message points at config/pagination.ts and where a complete one is, and the code is stable", () => {
             installTestConfigRepository();
 
             const error = captureRegisterError() as PaginationConfigMissingError;
 
             expect(error.message).toContain("config/pagination.ts");
-            expect(error.message).toContain("packages/create-voltis/template/config/pagination.ts");
+            expect(error.message).toEndWith(StarterConfigFile.whereToFind("pagination.ts"));
             expect(error.code).toBe("pagination-config-missing");
         });
 

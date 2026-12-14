@@ -1,4 +1,5 @@
 import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
 
 /**
  * Thrown by `AuthFrameworkModule.register` when a required `auth.*`
@@ -19,8 +20,8 @@ export class AuthConfigMissingError extends AuthError
     {
         super(
             `Required Auth config key '${missingKey}' is not set. The Auth module needs a 'config/auth.ts' file in your app, ` +
-            "exporting at least the addresses of the app's auth pages. Copy the template at " +
-            "'packages/create-voltis/template/config/auth.ts' into your app's 'config/' directory and reboot.",
+            "exporting at least the addresses of the app's auth pages. " +
+            StarterConfigFile.whereToFind("auth.ts"),
             options
         );
         this.name = "AuthConfigMissingError";
