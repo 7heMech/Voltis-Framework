@@ -26,14 +26,14 @@
     },
     "packages/create-voltis": {
       "name": "create-voltis",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "create-voltis": "./bin/create-voltis.ts",
       },
     },
     "packages/voltis-framework": {
       "name": "voltis",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "voltis": "./bin/voltis.ts",
       },

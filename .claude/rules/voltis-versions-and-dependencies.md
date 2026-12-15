@@ -1,6 +1,6 @@
 # Voltis Versions and Dependencies
 
-The versions the framework is built on: the Bun it supports, how a dependency's version is declared, and when one is updated. The framework's own version numbers and release process are not decided yet (see *Not decided yet*).
+The versions the framework is built on: the Bun it supports, how a dependency's version is declared and when one is updated, the framework's own version numbers, and how a release is cut.
 
 ## Why versions are held tightly
 
@@ -84,7 +84,22 @@ The other kinds of dependency:
 
 A checker that follows TypeScript 7, such as `bun check`, is adopted only after it has been tested beside `tsc`.
 
-## Not decided yet
+## The framework's own versions
 
-- TODO: the framework's own version numbers, what counts as a breaking change, and the release process.
-- TODO: how the starter template declares its dependencies. It uses ranges today, and `latest` for `voltis` itself.
+- **`voltis` follows Semantic Versioning, and is on `0.x`.** A patch release (`0.1.2` to `0.1.3`) fixes and never breaks an app. A minor release (`0.1` to `0.2`) may break one, and its GitHub release notes list what broke and what an app changes. From `1.0.0`, only a major release breaks an app.
+- **`create-voltis` keeps the framework's major and minor, and its patch number is its own.** It is released with every new minor of the framework, and on its own when the starter or the command changes.
+- **There is no CHANGELOG file.** What a release changed is in its GitHub release notes.
+- **The versions a new app declares:**
+  - `voltis` is written by `create-voltis`, as `~<major>.<minor>.0` (*The published package* above).
+  - `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue` and `vue-tsc` are pinned to the exact versions Voltis is tested with, which `docs/frontend/index.md` lists under *Supported versions*. `System/tests/Unit/FrontEndVersionPins.test.ts` holds the starter and the example app to that list, so a change to one of these versions changes the list and both apps together.
+  - `typescript` is a range of TypeScript 6 (`^6.0.0`), and `@types/bun` is exact and equals the Bun version.
+
+## Cutting a release
+
+Cutting a release is the maintainer's to do. In order:
+
+1. **Raise the version** in each package's `package.json` (both, for a new minor), run `bun install` so `bun.lock` follows, and merge it to `master`. A new minor also adds the previous minor's last tag to `previousVersions` in `context7.json`, so an agent asking for that version is served its docs: Context7 indexes `master` as the latest version.
+2. **Run `bun run check:release` on `master`,** on macOS and in the Linux container.
+3. **Publish the files it left in the two `dist/` folders,** `voltis` first, each with `bun publish <file>`.
+4. **Tag the commit `<package>@<version>` and push the tags.** A version is kept as a tag, never a branch.
+5. **Write the GitHub release** on the tag, with its notes.

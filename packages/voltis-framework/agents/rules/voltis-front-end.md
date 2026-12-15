@@ -123,6 +123,7 @@ async function placeOrder(): Promise<void>
 
 - **`vite.config.ts` runs `voltis()` from `voltis/vite`** beside `vue()`. Its `entries` list every file a view loads with `this.assets()`, written exactly as that call writes it (`'shared/resources/main.ts'`). An entry missing from `entries` works under `bun run dev` and throws `AssetEntryNotFoundError` from a build.
 - **`bun run dev`** runs the server and Vite together. **`bun run build`** builds the front end into `public/build/`, then the server into `dist/`; deploy the two together.
+- **`vue`, `vue-router`, `vite`, `@vitejs/plugin-vue` and `vue-tsc` are pinned to exact versions,** the ones Voltis is tested with, listed under *Supported versions* in `../../docs/frontend/index.md`. Change one only when the user asks, after checking that list.
 - **An image, font or stylesheet a page imports** lives in its module's `resources/assets/` and is built with it. A file that needs a fixed address, such as `robots.txt`, goes in `public/`.
 
 ## Server-rendered views

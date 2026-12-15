@@ -43,7 +43,7 @@ To run it from this repository, build the framework's file first, then run the c
 ```bash
 bun run build:package
 cd ~/projects
-bun <repository>/packages/create-voltis/bin/create-voltis.ts my-app --voltis <repository>/packages/voltis-framework/dist/voltis-0.0.0.tgz
+bun <repository>/packages/create-voltis/bin/create-voltis.ts my-app --voltis <repository>/packages/voltis-framework/dist/voltis-*.tgz
 ```
 
 The starter's ignore file is committed as `template/gitignore`, since a packed package leaves out a file named `.gitignore`. The command names the copy `.gitignore`.
@@ -100,6 +100,8 @@ The example-app may be referenced in documentation as further reading or to poin
 ## Versioning
 
 `packages/voltis-framework` and `packages/create-voltis` are developed in the same monorepo. `create-voltis` keeps its major and minor equal to the framework's, and its patch number is its own: it is released with every new minor of the framework, and on its own when the starter or the command changes. A test holds the two versions together.
+
+Voltis follows Semantic Versioning, and is on `0.x`: a patch release never breaks an app, and a minor release may, with its GitHub release notes saying what broke and what an app changes. There is no CHANGELOG file.
 
 The template's `package.json` names no version of `voltis`. It holds the placeholder `{{voltisVersion}}`, and the command writes `~<major>.<minor>.0` from its own version in its place, so a new app installs the newest patch release of the framework's minor.
 

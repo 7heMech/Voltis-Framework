@@ -1,6 +1,6 @@
 {
     "name": "create-voltis",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "description": "Sets up a new Voltis app: bun create voltis my-app",
     "keywords": [
         "voltis",
