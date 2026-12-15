@@ -271,7 +271,7 @@ Voltis documentation includes two important navigation files:
 
 These files must stay in sync with the documentation structure.
 
-Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. A `packages/voltis-framework/README.md` does exist, but it is a **placeholder for the npm package page** to be written at publish time; do **not** treat it as the docs-sync target or mirror the documentation structure into it during development.
+Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. `packages/voltis-framework/README.md` and `packages/create-voltis/README.md` are the **npm package pages**, which npm shows for each package: short, with what the package is, the `0.x` line, what is needed, how to start, and links. Do **not** mirror the documentation structure into them. Their links are full URLs into the repository, since a link relative to the package does not resolve on npm. When a change makes a line of one untrue (a requirement, the command, the address a new app listens on), update it in the same change, and type-check any example that imports, as a docs example is checked.
 
 ### Framework README updates
 

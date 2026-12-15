@@ -6,10 +6,10 @@ A view extends `View` from `voltis/view`, takes its data as `props`, and returns
 // modules/Calendar/Interface/Views/EventView.ts
 import { View, html } from 'voltis/view';
 import type { Template } from 'voltis/view';
-import type { CalendarEventDto } from '@modules/Calendar/Application/DTOs/CalendarEventDto';
+import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
 
 type EventViewProps = {
-    readonly event: CalendarEventDto;
+    readonly event: CalendarEventDTO;
 };
 
 export class EventView extends View<EventViewProps>

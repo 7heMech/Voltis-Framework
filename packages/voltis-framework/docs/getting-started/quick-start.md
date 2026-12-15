@@ -6,20 +6,16 @@ A new Voltis app is a Vue 3 single-page application, in TypeScript, with a Volti
 
 ## Run it
 
-A new app needs Bun 1.4.5 or a later 1.4 release: see [The Bun version](./running-your-app.md#the-bun-version).
-
-In a new app's folder:
+Make an app with Bun 1.4.5 or a later 1.4 release ([Installation](./installation.md)):
 
 ```bash
-bun install
+bun create voltis my-app
 ```
 
-```bash
-cp .env.example .env
-```
+The command copies the starter, writes `.env`, installs the dependencies and sets the app's key, so the app is ready to start:
 
 ```bash
-bun voltis key:generate
+cd my-app
 ```
 
 ```bash
@@ -29,7 +25,7 @@ bun run dev
 `bun run dev` runs [`voltis dev`](../console/dev.md): the app's server, and Vite's development server beside it for the front end. It prints the address to open:
 
 ```
-The application is at http://127.0.0.1/. The address Vite prints is its own, for the front-end files: open the application's.
+The application is at http://127.0.0.1:3000/. The address Vite prints is its own, for the front-end files: open the application's.
 ```
 
 Open it, and the welcome page shows. Leave `dev` running: a change to a server file restarts the server and reloads the page, and a change to a Vue file updates the page in place.
@@ -171,6 +167,7 @@ The value is escaped for where it sits, so a name holding `<script>` is shown as
 
 ## Next
 
+- [Installation](./installation.md) — what is needed, what `bun create voltis` does, the editor, and versions.
 - [Running your app](./running-your-app.md) — how to develop with Voltis, and how to run an app in production.
 - [Project structure](./project-structure.md) — every folder and file of a new app.
 - [The front end](../frontend/index.md) — building the Vue application.
@@ -178,3 +175,4 @@ The value is escaped for where it sits, so a name holding `<script>` is shown as
 - [Views](../views/index.md) — pages rendered on the server.
 - [Domain-driven design and MVC](../architecture/ddd-and-mvc.md) — the ideas an app's structure is built on, for a reader new to them.
 - [Module structure](../architecture/module-structure.md) — a module's layers, for the code behind a page.
+- [Building with AI agents](./ai-agents.md) — the guidance an AI coding agent reads in a new app.

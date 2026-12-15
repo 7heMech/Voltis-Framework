@@ -11,13 +11,13 @@
 Boot the app, then preview the mail with the props a test gives it:
 
 ```typescript
-// tests/WelcomeMail.test.ts
+// modules/Accounts/tests/WelcomeMail.test.ts
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { Mail } from 'voltis/mail';
 import { createApplication } from '@bootstrap/App';
 import { WelcomeMail } from '@modules/Accounts/Application/Mail/WelcomeMail';
 
-const application = createApplication(`${import.meta.dir}/..`);
+const application = createApplication(process.cwd());   // the app's folder, where bun test is run
 
 beforeAll(async () =>
 {

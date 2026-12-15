@@ -8,10 +8,11 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Getting Started
 
-- [Installation](./getting-started/installation.md) *(coming soon)*
+- [Installation](./getting-started/installation.md) — what is needed, `bun create voltis` and what it sets up, its options, the editor, AI agents, and versions and upgrading
 - [Quick start](./getting-started/quick-start.md) — from a new app's first run to a Vue page of your own, reading a route of your own, and the same page rendered on the server
 - [Running your app](./getting-started/running-your-app.md) — developing with `bun run dev`, building and running in production, type-checking, containers and macOS, and an app without a front end
 - [Project Structure](./getting-started/project-structure.md) — the userland tree: `modules/` with one folder per feature, `shared/` and what it holds, bootstrap and config, what a new app starts with (the `Welcome` module and the placeholder folders), the import aliases, and the example app as the reference
+- [Building with AI agents](./getting-started/ai-agents.md) — what a new app's `AGENTS.md` and `CLAUDE.md` point to, the guidance in `node_modules/voltis/agents/`, how each tool picks it up, your app's own guidance, and what is coming
 
 ---
 

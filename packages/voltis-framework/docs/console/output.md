@@ -136,7 +136,7 @@ The animated components are backed by wrapped libraries (`ora`, `cli-progress`, 
 - a non-TTY stream (CI pipes get clean lines, never redraw codes),
 - `--no-ansi`,
 - `--quiet` (task lists run silently; a failing step still reports on stderr),
-- the library being absent (the designed state in production bundles).
+- the library being absent, as it is where the app runs without its dependencies installed.
 
 One case is deliberately **not** silent: a library that is *installed but broken* (corrupted install, import-time crash) still degrades — a cosmetic component never takes a command down — but emits a single warning naming the package and the reason, once per package per process. Silent fallback is reserved for the deliberate-absence case.
 

@@ -438,7 +438,10 @@ The available options are:
 |---|---|---|
 | `prefix` | `string` | Path prefix applied to all routes in the group |
 | `name` | `string` | Name prefix for route naming (concatenated with `.` for nested groups) |
+| `middleware` | `readonly MiddlewareRouteReference[]` | Middleware run for every route in the group, groups such as `HttpGroup.Web` included, accumulated down nested groups (see [Group Middleware](#group-middleware) and [Middleware Groups and Aliases](./middleware-groups.md)) |
 | `produces` | `readonly string[]` | Producible media types inherited by every route in the group (see [Producible media types](#producible-media-types-and-the-406-gate)) |
+| `maxBodySize` | `number` | The request-body limit in bytes for every route in the group, over the global `http.maxBodySize`; a nested group or a route's own `.maxBodySize(...)` overrides it ([Request size limits](./http/request-size-limits.md)) |
+| `allowEncodedSlashes` | `boolean` | Allows `%2F` and `%5C` in the group's parameter values, which are refused by default; prefer a route's own `.allowEncodedSlashes()` |
 | `domain` | `string` | Domain constraint (planned — see below) |
 | `subdomain` | `string` | Subdomain constraint (planned — see below) |
 

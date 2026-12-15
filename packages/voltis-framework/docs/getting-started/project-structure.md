@@ -255,7 +255,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 ## What a new app starts with
 
-A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
+A new app is made by `bun create voltis`, which copies the starter in the Voltis repository's `packages/create-voltis/template/` ([Installation](./installation.md)). Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
 
 ```tree
 modules/
@@ -278,16 +278,13 @@ modules/
       assets/voltis-logo.png
 ```
 
-Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
+Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. `bun create voltis` has already installed the dependencies, written `.env` and set the app's key in it, so its first run is:
 
 ```bash
-bun install
-cp .env.example .env
-bun voltis key:generate     # writes APP_KEY into .env
 bun run dev                 # bun voltis dev: the server and Vite's development server
 ```
 
-Then the address `bun run dev` prints shows the welcome page ([Key management](../console/key-management.md)). The page is a Vue component, and it reads the application's name from `/data/welcome`:
+Then the address `bun run dev` prints, `http://127.0.0.1:3000/`, shows the welcome page. The page is a Vue component, and it reads the application's name from `/data/welcome`:
 
 ```
 {"applicationName":"my-app","environment":"development"}
@@ -346,6 +343,7 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 ## Related
 
+- [Installation](./installation.md) — making an app with `bun create voltis`, and what the command sets up.
 - [Quick start](./quick-start.md) — the first run, and a first page of your own.
 - [Running your app](./running-your-app.md) — developing with `bun run dev`, building, and removing the front end.
 - [The front end](../frontend/index.md) — the browser code under the `resources/` folders.
@@ -358,6 +356,7 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [Generators](../console/generators.md) — the `create:*` commands, and which folder each writes into.
 - [ORM](../database/orm/index.md) — the table and aggregate repositories the shared persistence bases are for.
 - [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.
+- [Building with AI agents](./ai-agents.md) — what `AGENTS.md` and `CLAUDE.md` point an agent to.
 - [Jobs and Queues](../queue/index.md) — the jobs in `Application/Jobs/`, `bootstrap/JobKernel.ts`, `config/queue.ts` and the `schedule()` hook.
 - [Sessions](../session/index.md) — the session schemas in `Interface/Session/`, `config/session.ts`, and the session table.
 - [Mail](../mail/index.md) — the mail classes and mail views in `Application/Mail/`, the shared `MailMessage` base, and `config/mail.ts`.

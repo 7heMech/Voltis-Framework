@@ -8,22 +8,22 @@ The HTTP listener reads two values from the global config tree:
 
 | Key | Default | Env var | Notes |
 |---|---|---|---|
-| `app.hostname` | `0.0.0.0` | `APP_HOSTNAME` | The interface the server binds to. `0.0.0.0` listens on every available interface — the right default for containers. Behind a proxy on the same server, `127.0.0.1` lets nothing but the proxy reach the app. |
-| `app.port` | `80` | `APP_PORT` | The TCP port the server listens on. Port 80 is privileged on Linux — for local development, use a high port (`3000`, `8000`, etc.) via `.env` or your shell. |
+| `app.hostname` | `127.0.0.1` | `APP_HOSTNAME` | The interface the server binds to. `127.0.0.1` answers only on the machine itself, which suits development and an app behind a proxy on the same server. In a container, set `0.0.0.0`, which listens on every interface, so the server can be reached from outside the container. |
+| `app.port` | `3000` | `APP_PORT` | The TCP port the server listens on. A port below 1024, such as 80, needs privileges on Linux, so a public port is usually a proxy's, in front of the app. |
 
-Both are declared in your app's `env.schema.ts` (created by `voltis create`) and read by `config/app.ts` via the `env()` helper. The standard scaffolding looks like this:
+Both are declared in your app's `env.schema.ts` and read by `config/app.ts` via the `env()` helper. A new app made with `bun create voltis` has these:
 
 ```typescript
 // env.schema.ts (excerpt)
-APP_HOSTNAME: { type: 'string', default: '0.0.0.0' },
-APP_PORT:     { type: 'number', default: 80 },
+APP_HOSTNAME: { type: 'string', default: '127.0.0.1' },
+APP_PORT:     { type: 'number', default: 3000 },
 ```
 
 ```typescript
 // config/app.ts (excerpt)
 export const appConfig = {
-    hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
-    port: env<number>('APP_PORT', 80),
+    hostname: env<string>('APP_HOSTNAME', '127.0.0.1'),
+    port: env<number>('APP_PORT', 3000),
     // ...
 };
 ```
@@ -31,7 +31,7 @@ export const appConfig = {
 Override per environment by setting the env vars in your `.env`, your shell, or your orchestrator's environment configuration:
 
 ```bash
-# .env.production
+# .env, in a container
 APP_HOSTNAME=0.0.0.0
 APP_PORT=3000
 ```

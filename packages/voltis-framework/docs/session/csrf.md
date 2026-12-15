@@ -109,7 +109,7 @@ Reading a form's `_token` field reads the whole body, so a route that reads its 
 A script that drives your routes by hand, such as `curl`, does what a page does: it keeps the session's cookie, asks a route in the web group for the token, and sends the token back in the header. With a new app's `/data/csrf-token` route:
 
 ```bash
-curl -c jar -b jar -D - -o /dev/null http://127.0.0.1/data/csrf-token
+curl -c jar -b jar -D - -o /dev/null http://127.0.0.1:3000/data/csrf-token
 ```
 
 The answer's headers include `X-CSRF-Token`. Send that value back:
@@ -117,7 +117,7 @@ The answer's headers include `X-CSRF-Token`. Send that value back:
 ```bash
 curl -c jar -b jar -X POST -H "X-CSRF-Token: <the token>" -H "Content-Type: application/json" \
     -d '{"email":"ada@example.com","password":"correct horse 9!"}' \
-    http://127.0.0.1/action/users/sign-in
+    http://127.0.0.1:3000/action/users/sign-in
 ```
 
 Signing in gives the session a new token, which that answer carries in its own `X-CSRF-Token` header for the next request.

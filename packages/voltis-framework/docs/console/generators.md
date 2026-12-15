@@ -177,7 +177,7 @@ const domainExceptionStub = `import { DomainException } from 'voltis/exceptions'
 
 export class {{ className }} extends DomainException
 {
-    public static readonly displayName: string = '{{ className }}';
+    public static override readonly displayName: string = '{{ className }}';
 
     public constructor(message: string, options?: { cause?: unknown })
     {

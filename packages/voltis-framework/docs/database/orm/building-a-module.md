@@ -316,6 +316,8 @@ import { AppException } from 'voltis/exceptions';
 // unique key on slug refuses, as the module's own error.
 export class PostSlugTakenException extends AppException
 {
+    public static override readonly displayName: string = 'PostSlugTakenException';
+
     public readonly slug: string;
 
     public constructor(slug: string, options?: { cause?: unknown })
@@ -661,6 +663,8 @@ import { DomainException } from 'voltis/exceptions';
 // A post created or edited with a title that is empty or only whitespace.
 export class BlankPostTitleException extends DomainException
 {
+    public static override readonly displayName: string = 'BlankPostTitleException';
+
     public constructor()
     {
         super('A post needs a title.');
@@ -1175,6 +1179,8 @@ import { DomainEvent } from '@shared/Domain/DomainEvent';
 
 export class PostCreated extends DomainEvent
 {
+    public static override readonly displayName: string = 'PostCreated';
+
     public constructor(public readonly authorId: number)
     {
         super();

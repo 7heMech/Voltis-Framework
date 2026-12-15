@@ -241,24 +241,33 @@ Voltis currently documents and encourages class-based middleware usage. String a
 
 Global middleware wraps the full HTTP lifecycle handled by `HttpKernel`.
 
-The framework may register its own global **before** middleware ahead of anything you pass to `app.middleware(...)`. **CORS** is always wired that way internally (first in the before stack) so preflights and response headers stay correct — configure it through [CORS](./http/cors.md), not by adding a CORS class to `app.middleware(...)`.
+The framework may register its own global **before** middleware ahead of yours. **CORS** is always wired that way internally (first in the before stack) so preflights and response headers stay correct — configure it through [CORS](./http/cors.md), not by adding a CORS class to the global middleware.
 
-Use:
+Declare global middleware on the app's HTTP kernel, `bootstrap/HttpKernel.ts`, as a new app does:
 
-- `app.middleware(...)` for middleware registered in the inbound request portion of the onion
-- `app.afterMiddleware(...)` for middleware registered in the outbound response portion of the onion
+- `globalBeforeMiddleware` for middleware in the inbound request portion of the onion
+- `globalAfterMiddleware` for middleware in the outbound response portion of the onion
 
 ```typescript
-// Illustrative — RequestLoggerMiddleware, RequireTenantMiddleware and ResponseLogMiddleware are your own middleware classes
-import { App } from "voltis/system";
+// bootstrap/HttpKernel.ts — Illustrative: RequireTenantMiddleware and ResponseLogMiddleware are your own middleware classes
+import type { MiddlewareReference } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { RequestLoggingMiddleware } from 'voltis/logging';
 
-const app = new App({
-    basePath: import.meta.dir,
-});
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
+        RequestLoggingMiddleware,
+        RequireTenantMiddleware,
+    ];
 
-app.middleware(RequestLoggerMiddleware, RequireTenantMiddleware);
-app.afterMiddleware(ResponseLogMiddleware);
+    protected override readonly globalAfterMiddleware: readonly MiddlewareReference[] = [
+        ResponseLogMiddleware,
+    ];
+}
 ```
+
+As the app boots, the kernel passes each list, in its order, to `app.middleware(...)` and `app.afterMiddleware(...)`. An app that builds its `App` without a kernel definition calls those two methods itself ([Kernels](../system/kernels.md)).
 
 Register middleware before calling `app.boot()`. Middleware registration is part of application setup, just like route registration.
 
@@ -266,7 +275,7 @@ Register middleware before calling `app.boot()`. Middleware registration is part
 
 ## First-Party Middleware
 
-Voltis includes first-party CORS support implemented as middleware, but **CORS is registered internally** as global before-middleware (see [Middleware stack placement](./http/cors.md#middleware-stack-placement) in the CORS guide). Your global registrations from `app.middleware(...)` run after that layer.
+Voltis includes first-party CORS support implemented as middleware, but **CORS is registered internally** as global before-middleware (see [Middleware stack placement](./http/cors.md#middleware-stack-placement) in the CORS guide). Your global middleware runs after that layer.
 
 See:
 

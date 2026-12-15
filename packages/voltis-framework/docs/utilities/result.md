@@ -174,6 +174,8 @@ import { AppException } from 'voltis/exceptions';
 
 export class PostRemovedException extends AppException
 {
+    public static override readonly displayName: string = 'PostRemovedException';
+
     public readonly postId: number;
 
     public constructor(postId: number, options?: { cause?: unknown })

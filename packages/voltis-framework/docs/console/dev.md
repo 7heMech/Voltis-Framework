@@ -10,7 +10,7 @@ bun voltis dev --vite-port=5183      # the Vite development server on another po
 It prints the address to open:
 
 ```
-The application is at http://127.0.0.1/. The address Vite prints is its own, for the front-end files: open the application's.
+The application is at http://127.0.0.1:3000/. The address Vite prints is its own, for the front-end files: open the application's.
 ```
 
 Open the application's address. The address Vite prints serves the front end's files to the pages, not the pages themselves.
@@ -130,7 +130,7 @@ The first sentence says what happened: the folder was removed, the lock alone wa
 - **The address.** `app.url` (`APP_URL`) is the address the browser uses to reach the app, so it differs between environments: in a container, the address the host reaches it at; on a Mac, the Mac's own. The framework never reads the address from a request's `Host` header, which a client chooses, so `APP_URL` is set for each environment. A value set in the environment wins over `.env`, so one `.env` serves the environment used most, and the other runs as:
 
   ```bash
-  APP_URL=http://127.0.0.1:80 bun voltis dev --vite-port=5183
+  APP_URL=http://127.0.0.1:3000 bun voltis dev --vite-port=5183
   ```
 
 - **`--vite-port`** gives the Vite development server a port of its own, a whole number from 1 to 65535, when the one the Vite config names (5173 unless it names another) is taken, as it is on a Mac while a container that publishes it runs. A value that is not a port is refused before anything starts.

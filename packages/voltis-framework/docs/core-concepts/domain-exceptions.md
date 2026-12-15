@@ -41,6 +41,8 @@ import { DomainException } from 'voltis/exceptions';
 // More of a SKU was asked for than is in stock.
 export class InsufficientStockException extends DomainException
 {
+    public static override readonly displayName: string = 'InsufficientStockException';
+
     public readonly sku: string;
     public readonly requested: number;
     public readonly available: number;
@@ -119,6 +121,8 @@ import { AppException } from 'voltis/exceptions';
 // A request named a SKU the catalogue holds no stock for.
 export class UnknownSkuException extends AppException
 {
+    public static override readonly displayName: string = 'UnknownSkuException';
+
     public readonly sku: string;
 
     public constructor(sku: string, options?: { cause?: unknown })

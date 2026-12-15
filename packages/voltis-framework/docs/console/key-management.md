@@ -10,7 +10,7 @@ bun voltis key:generate --show     # print a key instead of writing anything
 bun voltis key:generate --force    # overwrite an existing APP_KEY without confirming
 ```
 
-Generates a 32-byte key (`base64:...`), verifies it round-trips through the runtime's own key parser, and writes it to `.env`. This is the first command a fresh app runs — the app cannot boot without a key, which is exactly why `key:generate` runs on the **bootless tier**: no config, no boot, no chicken-and-egg.
+Generates a 32-byte key (`base64:...`), verifies it round-trips through the runtime's own key parser, and writes it to `.env`. `bun create voltis` runs it as it makes an app, and an app made with `--no-install` runs it once its dependencies are installed — the app cannot boot without a key, which is exactly why `key:generate` runs on the **bootless tier**: no config, no boot, no chicken-and-egg.
 
 The guardrails:
 

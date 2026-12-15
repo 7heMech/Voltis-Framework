@@ -9,7 +9,7 @@ A formatter turns a written log record into a string suitable for a transport to
 Designed for terminal output. Emits a single padded-column line per record, optionally followed by an inline context summary and a fully expanded stack trace when an `Error` is attached to `context.error`.
 
 ```
-2026-05-01T08:36:03.638Z [Voltis] [Server]       INFO   HTTP server started on 0.0.0.0:80
+2026-05-01T08:36:03.638Z [Voltis] [Server]       INFO   HTTP server started on 127.0.0.1:3000
 2026-05-01T08:36:04.182Z [Voltis] [Billing]      WARN   Invoice retry exceeded threshold
   context={ invoiceId=7, attempt=3 }
 2026-05-01T08:36:04.331Z [Voltis] [Billing]      ERROR  Payment processing failed
@@ -148,6 +148,8 @@ import { ErrorLogDetails } from 'voltis/logging';
 
 export class CardDeclinedException extends AppException
 {
+    public static override readonly displayName: string = 'CardDeclinedException';
+
     public constructor(public readonly orderId: number, public readonly cardholderEmail: string)
     {
         super(`The card for order ${orderId} was declined.`);

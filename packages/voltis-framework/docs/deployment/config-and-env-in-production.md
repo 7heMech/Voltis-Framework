@@ -67,7 +67,7 @@ This means:
 ### Example: Docker deployment
 
 ```dockerfile
-FROM oven/bun:latest
+FROM oven/bun:1.4
 WORKDIR /app
 
 # Copy source tree (config, env.schema.ts, main.ts, modules, etc.)
@@ -79,11 +79,15 @@ RUN bun install
 # Build — embeds /app as applicationBasePath
 RUN bun voltis build --minify
 
+# Listen beyond the container: a new app listens on 127.0.0.1, which answers only inside it
+ENV APP_HOSTNAME=0.0.0.0
+EXPOSE 3000
+
 # Production start
 CMD ["bun", "dist/main.compiled.js"]
 ```
 
-The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them.
+The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them. The image is on the Bun 1.4 line, which this version of Voltis supports ([The Bun version](../getting-started/running-your-app.md#the-bun-version)), and `APP_HOSTNAME=0.0.0.0` lets the server be reached from outside the container, on the port `APP_PORT` names (`3000` in a new app).
 
 ### What your config files import
 

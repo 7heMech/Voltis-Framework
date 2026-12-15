@@ -28,16 +28,15 @@ Voltis is a combination of two words. The first one being "Voltage", this links 
 
 ### Quick start
 
-Creating an app with `create-voltis` comes with the first release. In a new app's folder:
+With Bun 1.4.5 or a later 1.4 release, on Ubuntu Linux or macOS:
 
 ```bash
-bun install
-cp .env.example .env
-bun voltis key:generate
+bun create voltis my-app
+cd my-app
 bun run dev
 ```
 
-`bun run dev` starts the app's server, and Vite's development server beside it for the front end. The [quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) takes it from there.
+`bun create voltis` copies the starter, writes `.env`, installs the dependencies and sets the app's key. `bun run dev` starts the app's server, and Vite's development server beside it for the front end, at `http://127.0.0.1:3000/`. [Installation](./packages/voltis-framework/docs/getting-started/installation.md) covers the command and its options, and the [quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) takes it from there.
 
 ### Feature highlights
 
@@ -63,6 +62,10 @@ A new app has both sides from its first run: a Voltis server, and a Vue 3 single
 - **A page's address is written once.** The server's routes and the Vue router read it from the same file.
 - **Server code cannot reach the browser.** The build fails when a page imports server code, such as the app's config.
 - **One command each way.** `bun run dev` runs both sides, restarting the server and reloading the page as you work, and `bun run build` builds both for production.
+
+**For AI coding agents**
+
+- **Guidance that ships with the framework.** A new app's `AGENTS.md` and `CLAUDE.md` point an agent to rule files and the docs in `node_modules/voltis`, updated with each release, so an agent that has never seen Voltis builds the app the way Voltis means it to be built ([Building with AI agents](./packages/voltis-framework/docs/getting-started/ai-agents.md)).
 
 The snippets below follow one feature, placing an order, through an app. Imports are left out, and each snippet's first line names its file.
 
@@ -314,10 +317,11 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 
 ### Getting started
 
+- [Installation](./packages/voltis-framework/docs/getting-started/installation.md) — making an app with `bun create voltis`, the editor, and versions.
 - [Quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) — from a new app's first run to a Vue page of your own.
 - [Running your app](./packages/voltis-framework/docs/getting-started/running-your-app.md) — developing with `bun run dev`, building for production, and type-checking.
 - [Project structure](./packages/voltis-framework/docs/getting-started/project-structure.md) — where everything in an app lives, and what a new app starts with.
-- Installation — *coming soon*.
+- [Building with AI agents](./packages/voltis-framework/docs/getting-started/ai-agents.md) — the guidance an AI coding agent reads in a new app.
 
 ### Architecture
 

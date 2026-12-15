@@ -321,9 +321,8 @@ A new app's `package.json` has these:
 {
   "scripts": {
     "dev": "bun voltis dev",
-    "start": "bun main.ts",
     "build": "bun voltis build --minify",
-    "start:prod": "bun dist/main.compiled.js",
+    "start": "bun dist/main.compiled.js",
     "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
     "typecheck:resources": "bun --bun vue-tsc --noEmit -p tsconfig.resources.json"
   }
@@ -331,12 +330,12 @@ A new app's `package.json` has these:
 ```
 
 - **`dev`** runs [`voltis dev`](../console/dev.md): the server, restarted on each change, and the Vite development server beside it. It is how to develop, with or without a front end.
-- **`start`** runs the app from its source, once, with no restarts: a check of the server without `dev`'s restarts, or the manual way to run it in production.
 - **`build`** builds the front end and the bundle, minified.
+- **`start`** runs the bundle `build` made, so a production server runs what was built.
 - **`typecheck:server`** checks the server's code, which neither Bun nor a build does.
 - **`typecheck:resources`** checks the browser's code, which a build does not.
 
-`start:prod` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md).
+`start` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md). To run the app from its source instead, with no build of the server, use `bun voltis serve` or `bun main.ts` ([Running the source instead](../getting-started/running-your-app.md#running-the-source-instead)).
 
 ---
 
