@@ -7,9 +7,5 @@
     },
     "bin": {
         "create-voltis": "dist/cli.js"
-    },
-    "scripts": {
-        "build": "bun build ./src/cli.ts --outdir=dist",
-        "dev": "bun --watch src/cli.ts"
     }
 }

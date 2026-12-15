@@ -14,7 +14,7 @@ Voltis internal tests are used to verify framework behaviour during development.
 
 Tests must live inside their respective modules.
 
-The one exception is the release tooling, which is not a module: the tests of `packages/voltis-framework/release/` are in `release/tests/`, as plain `*.test.ts` files. The scripts that run the module-local suites (`test:all`, `test:all:slow`, `test:all:serial`) run them too.
+The release tooling and the `create-voltis` command are not modules, and keep their tests beside them: the release tooling's in `packages/voltis-framework/release/tests/`, and the command's in `packages/create-voltis/tests/`, which `test:create-voltis` runs alone. Both are plain `*.test.ts` files, and the scripts that run the module-local suites (`test:all`, `test:all:slow`, `test:all:serial`) run them too. The command's `tsconfig.json` maps `#voltis/*` to the framework's source, so its tests use the shared helpers in `Testing/Internal/`.
 
 Structure:
 

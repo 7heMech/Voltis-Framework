@@ -13,6 +13,14 @@ package-lock.json
 apps/example-app/storage/**
 !apps/example-app/storage/**/.gitkeep
 
+# The starter's own ignore file is named gitignore, which git does not
+# read, so what an app made from it writes is ignored here.
+packages/create-voltis/template/storage/**
+!packages/create-voltis/template/storage/**/
+!packages/create-voltis/template/storage/**/.gitkeep
+packages/create-voltis/template/dist/
+packages/create-voltis/template/public/build/
+
 # Booting a test fixture app writes framework artefacts (dependency-map
 # cache, logs) into its storage/ tree; fixtures never commit storage.
 packages/voltis-framework/**/fixtures/**/storage/

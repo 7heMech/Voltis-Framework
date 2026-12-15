@@ -33,12 +33,13 @@ The documentation's **Project structure** and **Module structure** pages go thro
 
 ## Running it
 
+`bun create voltis` has installed the dependencies, written `.env` from `.env.example` and set the app's key in it, so the app is ready to start:
+
 ```bash
-bun install
-cp .env.example .env
-bun voltis key:generate
 bun run dev
 ```
+
+If you made the app with `--no-install`, run `bun install` and `bun voltis key:generate` first.
 
 `bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints, `http://127.0.0.1:3000` unless `.env` sets another, to see the welcome page.
 

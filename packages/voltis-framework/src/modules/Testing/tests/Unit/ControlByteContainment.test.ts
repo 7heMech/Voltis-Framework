@@ -24,7 +24,8 @@ import { join, relative, sep } from "node:path";
  *
  * The scan is framework-wide because the accident is: it costs one
  * paste anywhere. It reads the module tree under `src/modules/`, its
- * tests included, and the feature tier under `tests/Feature/`. Fixture
+ * tests included, the feature tier under `tests/Feature/`, and the
+ * `create-voltis` command's entry, source and tests. Fixture
  * trees are excluded — a committed binary asset under `fixtures/` is a
  * deliberate, browsable thing.
  */
@@ -32,7 +33,11 @@ import { join, relative, sep } from "node:path";
 const PACKAGE_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const FEATURE_ROOT = fileURLToPath(new URL("../../../../../tests/Feature/", import.meta.url));
-const SCAN_ROOTS: readonly string[] = [MODULES_ROOT, FEATURE_ROOT];
+const CREATE_VOLTIS_ROOTS: readonly string[] = ["bin", "src", "tests"].map((folderName) =>
+{
+    return fileURLToPath(new URL(`../../../../../../create-voltis/${folderName}/`, import.meta.url));
+});
+const SCAN_ROOTS: readonly string[] = [MODULES_ROOT, FEATURE_ROOT, ...CREATE_VOLTIS_ROOTS];
 
 /**
  * Every C0 control except tab, newline and carriage return; DEL and the
@@ -115,6 +120,18 @@ describe("no source file carries a raw control byte or invisible character", () 
             "tests/Feature/Support/LogFileReader.ts",
         ]));
         expect(featureFiles.some((filePath) => filePath.includes("/fixtures/"))).toBe(false);
+    });
+
+    test("the scan reaches the create-voltis command's entry, its source and its tests", () => {
+        const commandFiles = scannedFiles()
+            .map((filePath) => relative(PACKAGE_ROOT, filePath).split(sep).join("/"))
+            .filter((filePath) => filePath.startsWith("../create-voltis/"));
+
+        expect(commandFiles).toEqual(expect.arrayContaining([
+            "../create-voltis/bin/create-voltis.ts",
+            "../create-voltis/src/CreateVoltisCommand.ts",
+            "../create-voltis/tests/CreateVoltisCommand.test.ts",
+        ]));
     });
 
     test("the pattern catches the bytes it is for, and passes the ones text is made of", () => {

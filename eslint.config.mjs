@@ -172,7 +172,7 @@ export default tseslint.config(
          */
         files: [
             '**/System/FatalBootErrorReporter.ts',
-            'packages/create-voltis/src/cli.ts',
+            'packages/create-voltis/src/ConsoleOutput.ts',
             'packages/voltis-framework/release/check-declarations.ts',
             'packages/voltis-framework/release/build-package.ts',
         ],
