@@ -136,7 +136,7 @@ async function buildAndUnpack(): Promise<BuiltPackage>
     const committedManifestBeforeTheBuild = readFileSync(COMMITTED_MANIFEST_PATH, "utf-8");
     const buildResult = await new PackageBuilder({
         packageRootPath: FRAMEWORK_ROOT,
-        nodeModulesPath: FRAMEWORK_NODE_MODULES,
+        declarations: { kind: "built-from-source", nodeModulesPath: FRAMEWORK_NODE_MODULES },
         licenceFilePath: joinPath(REPOSITORY_ROOT, "LICENSE"),
         destinationDirectoryPath: joinPath(temporaryRoot, "built"),
     }).build();

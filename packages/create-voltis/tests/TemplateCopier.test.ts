@@ -21,6 +21,9 @@ const TEMPLATE_ROOT = fileURLToPath(new URL("../template/", import.meta.url));
 
 const PLACEHOLDERS: readonly string[] = ["{{applicationName}}", "{{packageName}}", "{{voltisVersion}}"];
 
+/** The names the copier never copies, wherever they sit in the starter. */
+const NEVER_COPIED_NAMES: readonly string[] = ["node_modules", "bun.lock", ".DS_Store"];
+
 TemporaryFolders.installTeardown();
 
 /** Every file under a folder, as paths relative to it, sorted, leaving out what the copier never copies. */
@@ -31,7 +34,7 @@ async function filesUnder(folderPath: string): Promise<readonly string[]>
     return entries
         .filter((entry) => entry.isFile())
         .map((entry) => relativePath(folderPath, joinPath(entry.parentPath, entry.name)))
-        .filter((filePath) => filePath.split("/").some((segment) => segment === "node_modules" || segment === ".DS_Store") === false)
+        .filter((filePath) => filePath.split("/").some((segment) => NEVER_COPIED_NAMES.includes(segment)) === false)
         .sort();
 }
 
@@ -172,10 +175,13 @@ describe("TemplateCopier, over a small starter", () =>
         expect(await filesUnder(targetRoot)).toEqual([".env.example", ".gitignore", "config/app.ts", "env.schema.ts", "package.json"]);
     });
 
-    test("never copies installed packages or the folder file macOS writes", async () =>
+    test("never copies installed packages, a lockfile an install in the starter's folder wrote, or the folder file macOS writes", async () =>
     {
+        // A lockfile in the starter would pin the versions of the day it
+        // was written, and the new app's install would read it.
         const starterRoot = await writeSmallStarter({
             "node_modules/some-package/index.js": "export {};\n",
+            "bun.lock": "{}\n",
             ".DS_Store": "finder",
             "modules/.DS_Store": "finder",
         });
@@ -185,7 +191,8 @@ describe("TemplateCopier, over a small starter", () =>
 
         const copiedEntries = await readdir(targetRoot, { recursive: true });
 
-        expect(copiedEntries.filter((entryPath) => entryPath.includes("node_modules") || entryPath.includes(".DS_Store"))).toEqual([]);
+        expect(copiedEntries).toContain("package.json");
+        expect(copiedEntries.filter((entryPath) => entryPath.split("/").some((segment) => NEVER_COPIED_NAMES.includes(segment)))).toEqual([]);
     });
 
     test("fails, naming the file, when a file that names the app has lost its placeholder", async () =>

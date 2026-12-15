@@ -1,3 +1,5 @@
+import type { PackageDeclarations } from "./PackageDeclarations";
+
 /**
  * What one build of the published package is given. Every path is
  * absolute.
@@ -6,11 +8,8 @@ export type PackageBuildOptions = {
     /** The package folder in the repository: its `package.json`, with its `files` list, and its source. */
     readonly packageRootPath: string;
 
-    /**
-     * The `node_modules` folder holding the TypeScript compiler and the
-     * packages the source imports.
-     */
-    readonly nodeModulesPath: string;
+    /** Whether the package ships declaration files, and where the compiler that builds them is. */
+    readonly declarations: PackageDeclarations;
 
     /**
      * The repository's licence file. It is copied into the package,
@@ -18,6 +17,10 @@ export type PackageBuildOptions = {
      */
     readonly licenceFilePath: string;
 
-    /** The folder the finished file is written into. It is created when it is not there. */
+    /**
+     * The folder the finished file is written into. The build removes it
+     * first, with everything in it, so a file of an older version never
+     * sits beside the new one, and a refused build leaves no file there.
+     */
     readonly destinationDirectoryPath: string;
 };

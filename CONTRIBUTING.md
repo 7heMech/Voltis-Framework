@@ -36,13 +36,17 @@ The Voltis framework core (publishable as the `voltis` npm package). All framewo
 
 ### `packages/create-voltis`
 
-The `create-voltis` CLI. Voltis requires **Bun** — Node.js is not supported. Run the scaffolding CLI with:
+The `create-voltis` command, which sets up a new app. Voltis requires **Bun** — Node.js is not supported. `bun create voltis my-app` runs the published command: it copies `packages/create-voltis/template/` into a new folder, writes its `.env`, installs its dependencies and sets its key. `--no-install` leaves the install and the key to you.
+
+To run it from this repository, build the framework's file first, then run the command's entry from a folder outside the repository, naming that file with `--voltis`. Without it, the app asks for the version of `voltis` the command's own version names, which may not be on npm:
 
 ```bash
-bunx create-voltis my-app
+bun run build:package
+cd ~/projects
+bun <repository>/packages/create-voltis/bin/create-voltis.ts my-app --voltis <repository>/packages/voltis-framework/dist/voltis-0.0.0.tgz
 ```
 
-This scaffolds a new app from `packages/create-voltis/template/`.
+The starter's ignore file is committed as `template/gitignore`, since a packed package leaves out a file named `.gitignore`. The command names the copy `.gitignore`.
 
 The `template/` directory is the **canonical blueprint** for a Voltis application. It is the minimal, opinionated starting point that reflects the correct userland structure for a Voltis app. When the recommended app structure changes, the template is the first place to update.
 
@@ -95,7 +99,11 @@ The example-app may be referenced in documentation as further reading or to poin
 
 ## Versioning
 
-`packages/voltis-framework` and `packages/create-voltis` are developed in the same monorepo and are always kept in sync. The template's `package.json` dependency on `voltis` should reflect the current framework version. Both packages are updated together on release.
+`packages/voltis-framework` and `packages/create-voltis` are developed in the same monorepo. `create-voltis` keeps its major and minor equal to the framework's, and its patch number is its own: it is released with every new minor of the framework, and on its own when the starter or the command changes. A test holds the two versions together.
+
+The template's `package.json` names no version of `voltis`. It holds the placeholder `{{voltisVersion}}`, and the command writes `~<major>.<minor>.0` from its own version in its place, so a new app installs the newest patch release of the framework's minor.
+
+`bun run build:package` builds the two files a release publishes, `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`. Neither package is published from its folder.
 
 ---
 

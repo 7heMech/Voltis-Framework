@@ -27,11 +27,14 @@ export class TemplateCopier
     public static readonly SHIPPED_IGNORE_FILE_NAME: string = "gitignore";
 
     /**
-     * What is never copied: installed packages, and the folder file macOS
-     * writes. Neither is in a packed starter, and both can be in the
-     * repository's copy, which the command runs from in development.
+     * What is never copied: installed packages, the lockfile `bun install`
+     * writes when it is run in the starter's folder, and the folder file
+     * macOS writes. None of them is in a packed starter, and each can be
+     * in the repository's copy, which the command runs from in
+     * development. A new app writes its own lockfile when its
+     * dependencies are installed.
      */
-    private static readonly NEVER_COPIED_NAMES: ReadonlySet<string> = new Set(["node_modules", ".DS_Store"]);
+    private static readonly NEVER_COPIED_NAMES: ReadonlySet<string> = new Set(["node_modules", "bun.lock", ".DS_Store"]);
 
     private readonly templateRoot: string;
 

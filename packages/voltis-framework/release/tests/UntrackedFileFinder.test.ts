@@ -245,7 +245,7 @@ describe("UntrackedFileFinder", () =>
 
             const buildResult = await new PackageBuilder({
                 packageRootPath: sample.packagePath,
-                nodeModulesPath: FRAMEWORK_NODE_MODULES,
+                declarations: { kind: "built-from-source", nodeModulesPath: FRAMEWORK_NODE_MODULES },
                 licenceFilePath: joinPath(sample.repositoryPath, "LICENSE"),
                 destinationDirectoryPath: destinationPath,
             }).build();

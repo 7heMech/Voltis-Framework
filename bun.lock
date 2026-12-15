@@ -28,7 +28,7 @@
       "name": "create-voltis",
       "version": "0.0.0",
       "bin": {
-        "create-voltis": "dist/cli.js",
+        "create-voltis": "./bin/create-voltis.ts",
       },
     },
     "packages/voltis-framework": {

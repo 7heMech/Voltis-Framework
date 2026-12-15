@@ -1,11 +1,41 @@
 {
     "name": "create-voltis",
     "version": "0.0.0",
+    "description": "Sets up a new Voltis app: bun create voltis my-app",
+    "keywords": [
+        "voltis",
+        "create-voltis",
+        "bun",
+        "framework",
+        "starter",
+        "typescript"
+    ],
+    "homepage": "https://voltis.io",
+    "contributors": [
+        {
+            "name": "Luke Embrey",
+            "url": "https://lukeembrey.com"
+        }
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/PointOneLabs/Voltis-Framework",
+        "directory": "packages/create-voltis"
+    },
+    "license": "Apache-2.0",
     "type": "module",
     "engines": {
         "bun": ">=1.4.5 <1.5.0"
     },
+    "files": [
+        "bin",
+        "src",
+        "template"
+    ],
     "bin": {
-        "create-voltis": "dist/cli.js"
+        "create-voltis": "./bin/create-voltis.ts"
+    },
+    "scripts": {
+        "prepublishOnly": "echo \"This folder is not what is published. Run 'bun run build:package' at the repository's root and publish the create-voltis file it writes.\" && exit 1"
     }
 }

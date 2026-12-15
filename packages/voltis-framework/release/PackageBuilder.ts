@@ -12,21 +12,25 @@ import { UntrackedFileFinder } from "./UntrackedFileFinder";
 
 /**
  * Builds the file that is published: the package's source, as its
- * `files` list names it, with the declaration files an application's
- * type-check reads and a manifest that leads to them.
+ * `files` list names it, with the repository's licence. For the
+ * framework's package, the file also holds the declaration files an
+ * application's type-check reads and a manifest that leads to them.
  *
  * The repository holds source only. The declarations and the published
  * manifest exist only in the file this builds, so the build works in a
- * temporary folder. The one thing it writes outside that folder is the
- * finished file, into the destination folder:
+ * temporary folder. Outside that folder it touches only the destination
+ * folder:
  *
- * 1. It packs the package and unpacks the result. The temporary folder
+ * 1. It removes the destination folder, so a file of an older version
+ *    never sits beside the new one, and a refused build leaves none.
+ * 2. It packs the package and unpacks the result. The temporary folder
  *    then holds exactly the files that ship.
- * 2. It refuses the build when one of those files is not tracked by
+ * 3. It refuses the build when one of those files is not tracked by
  *    git, since a pack takes a stray file as readily as a source file.
- * 3. It builds the declarations from those files alone. A shipped file
- *    that imports a file the `files` list left out fails here.
- * 4. It replaces the manifest with the published one.
+ * 4. For a package that ships declarations, it builds them from those
+ *    files alone, so a shipped file that imports a file the `files` list
+ *    left out fails here, and replaces the manifest with the published
+ *    one. A package that ships none keeps its manifest as committed.
  * 5. It packs the temporary folder into the destination folder.
  *
  * A release publishes the file this hands back, so the file that was
@@ -51,14 +55,31 @@ export class PackageBuilder
     {
         return new PackageBuilder({
             packageRootPath: frameworkRootPath,
-            nodeModulesPath: joinPath(frameworkRootPath, "node_modules"),
+            declarations: { kind: "built-from-source", nodeModulesPath: joinPath(frameworkRootPath, "node_modules") },
             licenceFilePath: joinPath(frameworkRootPath, "..", "..", "LICENSE"),
             destinationDirectoryPath: joinPath(frameworkRootPath, "dist"),
         });
     }
 
+    /**
+     * The builder of `create-voltis`, given its package's folder. It
+     * ships no declarations, since nothing imports it. The file is
+     * written into that folder's `dist/`, which the repository ignores.
+     */
+    public static forCreateVoltis(createVoltisRootPath: string): PackageBuilder
+    {
+        return new PackageBuilder({
+            packageRootPath: createVoltisRootPath,
+            declarations: { kind: "none" },
+            licenceFilePath: joinPath(createVoltisRootPath, "..", "..", "LICENSE"),
+            destinationDirectoryPath: joinPath(createVoltisRootPath, "dist"),
+        });
+    }
+
     public async build(): Promise<PackageBuildResult>
     {
+        await rm(this.options.destinationDirectoryPath, { recursive: true, force: true });
+
         // The real path, so the declaration maps name the staged source
         // by one spelling.
         const workingDirectoryPath = await realpath(
@@ -86,14 +107,20 @@ export class PackageBuilder
 
             await this.addLicenceTo(stagedPackagePath);
 
-            const declarationBuildResult = await this.buildDeclarationsIn(stagedPackagePath);
-
-            if (declarationBuildResult.outcome === "failed")
+            if (this.options.declarations.kind === "built-from-source")
             {
-                return { outcome: "declarations-not-built", diagnostics: declarationBuildResult.diagnostics };
-            }
+                const declarationBuildResult = await this.buildDeclarationsIn(
+                    stagedPackagePath,
+                    this.options.declarations.nodeModulesPath
+                );
 
-            await this.writePublishedManifestIn(stagedPackagePath);
+                if (declarationBuildResult.outcome === "failed")
+                {
+                    return { outcome: "declarations-not-built", diagnostics: declarationBuildResult.diagnostics };
+                }
+
+                await this.writePublishedManifestIn(stagedPackagePath);
+            }
 
             return {
                 outcome: "built",
@@ -126,18 +153,18 @@ export class PackageBuilder
      * are not staged, so `node_modules` is linked in for the build and
      * taken out again before the package is packed.
      */
-    private async buildDeclarationsIn(stagedPackagePath: string): Promise<CompilerRunResult>
+    private async buildDeclarationsIn(stagedPackagePath: string, nodeModulesPath: string): Promise<CompilerRunResult>
     {
         const linkedNodeModulesPath = joinPath(stagedPackagePath, "node_modules");
 
-        await symlink(this.options.nodeModulesPath, linkedNodeModulesPath, "dir");
+        await symlink(nodeModulesPath, linkedNodeModulesPath, "dir");
 
         try
         {
             return await new DeclarationBuild({
                 packageRootPath: stagedPackagePath,
                 outputDirectoryPath: joinPath(stagedPackagePath, ReleaseManifest.DECLARATIONS_FOLDER_NAME),
-                nodeModulesPath: this.options.nodeModulesPath,
+                nodeModulesPath: nodeModulesPath,
                 excludedSourceGlobs: [],
             }).build();
         }
