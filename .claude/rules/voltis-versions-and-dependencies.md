@@ -53,9 +53,10 @@ The other kinds of dependency:
 
 ## Updating a dependency
 
-- **Until the first release, a dependency is updated only to clear a known vulnerability.**
+- **Security fixes come first.** When `bun audit` or an advisory names a dependency, the fix is taken and released in a patch.
+- **Other updates are taken deliberately, in batches,** usually with a new minor release, so each is tested on every tier and on both platforms before it reaches an app. A patch release takes only security fixes, and the updates a Voltis bug fix needs.
 - **`bun audit` must report nothing.** The security workflow (`.github/workflows/security.yml`) runs it every week. With exact versions a user gets a fix only when the framework releases one, so an advisory is acted on when it appears.
-- **Take the smallest version that fixes the problem,** in only the package that has it.
+- **A security fix takes the smallest version that fixes the problem,** in only the package that has it.
 - **An update that needs a change to the framework's code is a decision, not a routine update.** Put the version back and raise what would have to change.
 - **Run every tier after an update,** on macOS and Linux.
 - **When a dependency the framework leans on moves, check again what its adapter relies on.** `PgClientAdapter` records the facts about `pg` it builds on, and wraps an internal method of `pg-cursor`.
@@ -91,8 +92,8 @@ A checker that follows TypeScript 7, such as `bun check`, is adopted only after 
 - **There is no CHANGELOG file.** What a release changed is in its GitHub release notes.
 - **The versions a new app declares:**
   - `voltis` is written by `create-voltis`, as `~<major>.<minor>.0` (*The published package* above).
-  - `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue` and `vue-tsc` are pinned to the exact versions Voltis is tested with, which `docs/frontend/index.md` lists under *Supported versions*. `System/tests/Unit/FrontEndVersionPins.test.ts` holds the starter and the example app to that list, so a change to one of these versions changes the list and both apps together.
-  - `typescript` is a range of TypeScript 6 (`^6.0.0`), and `@types/bun` is exact and equals the Bun version.
+  - `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue`, `vue-tsc` and `typescript` are pinned to the exact versions Voltis is tested with, which `docs/frontend/index.md` lists under *Supported versions*. `System/tests/Unit/FrontEndVersionPins.test.ts` holds the starter and the example app to that list, so a change to one of these versions changes the list and both apps together.
+  - `@types/bun` is exact and equals the Bun version.
 
 ## Cutting a release
 

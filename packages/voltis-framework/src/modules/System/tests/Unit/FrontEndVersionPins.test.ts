@@ -5,20 +5,22 @@ import { join as joinPath, resolve as resolvePath } from "node:path";
 /**
  * Drift guard over the front-end versions Voltis supports. The docs page
  * on the front end lists, under *Supported versions*, the exact Vue and
- * Vite packages each release is tested with, and a new app's
- * `package.json` pins those versions, so a developer who keeps the
- * starter's pins runs what was tested, and one who changes them knows
- * where to look first. This file fails when the list names a range or
- * leaves a package out, and when the starter or the example app pins a
- * version the list does not name: each app is held to the list, never
- * to the other app.
+ * Vite packages each release is tested with, and TypeScript, which
+ * `vue-tsc` runs on, and a new app's `package.json` pins those versions,
+ * so a developer who keeps the starter's pins runs what was tested, and
+ * one who changes them knows where to look first. This file fails when
+ * the list names a range or leaves a package out, when the starter or
+ * the example app pins a version the list does not name (each app is
+ * held to the list, never to the other app), and when the framework's
+ * own TypeScript, which builds the declarations an app's type-check
+ * reads, is not the listed one.
  */
 
 const REPOSITORY_ROOT = resolvePath(new URL("../../../../../../../", import.meta.url).pathname);
 
 const SUPPORTED_VERSIONS_PAGE = "packages/voltis-framework/docs/frontend/index.md";
 
-const FRONT_END_PACKAGES = ["vue", "vue-router", "vite", "@vitejs/plugin-vue", "vue-tsc"] as const;
+const FRONT_END_PACKAGES = ["vue", "vue-router", "vite", "@vitejs/plugin-vue", "vue-tsc", "typescript"] as const;
 
 const EXACT_VERSION_PATTERN = /^\d+\.\d+\.\d+$/u;
 
@@ -80,5 +82,10 @@ describe("the supported front-end versions", () =>
         const expectedVersions = Object.fromEntries(FRONT_END_PACKAGES.map((packageName) => [packageName, listed.get(packageName) ?? null]));
 
         expect(declaredVersions(packagePath)).toEqual(expectedVersions);
+    });
+
+    test("the framework's own TypeScript, which builds the declarations an app's type-check reads, is the version the docs list", () =>
+    {
+        expect(declaredVersions("packages/voltis-framework")["typescript"]).toBe(listedVersions().get("typescript") ?? null);
     });
 });
