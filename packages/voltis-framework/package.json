@@ -12,7 +12,8 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/PointOneLabs/Voltis-Framework"
+    "url": "https://github.com/PointOneLabs/Voltis-Framework",
+    "directory": "packages/voltis-framework"
   },
   "license": "Apache-2.0",
   "type": "module",
