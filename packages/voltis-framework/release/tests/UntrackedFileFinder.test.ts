@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ScratchGitRepository } from "#voltis/modules/Testing/Internal/Git/ScratchGitRepository";
 import { TrackedFileListError } from "../Errors/TrackedFileListError";
 import { PackageBuilder } from "../PackageBuilder";
 import { UntrackedFileFinder } from "../UntrackedFileFinder";
@@ -36,14 +37,6 @@ type SampleRepository = {
 
 const FRAMEWORK_NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
 
-/** Settings that keep the developer's own git configuration out of every case. */
-const ISOLATED_GIT_SETTINGS: readonly string[] = [
-    "-c", "core.excludesFile=/dev/null",
-    "-c", "commit.gpgSign=false",
-    "-c", "user.name=Voltis Tests",
-    "-c", "user.email=tests@voltis.invalid",
-];
-
 let temporaryRoots: string[] = [];
 
 afterEach(async () =>
@@ -72,20 +65,6 @@ async function writeFileTree(rootPath: string, fileTree: FileTree): Promise<void
     }
 }
 
-function runGit(repositoryPath: string, gitArguments: readonly string[]): void
-{
-    const gitRun = Bun.spawnSync(["git", ...ISOLATED_GIT_SETTINGS, ...gitArguments], {
-        cwd: repositoryPath,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-
-    if (gitRun.exitCode !== 0)
-    {
-        throw new Error(`git ${gitArguments.join(" ")} failed:\n${gitRun.stderr.toString()}`);
-    }
-}
-
 /**
  * A repository with a package at `packages/sample`. `trackedFiles` are
  * written into the package and added to git, `untrackedFiles` are
@@ -105,9 +84,9 @@ async function createSampleRepository(options: {
     const allFiles: FileTree = { ...options.trackedFiles, ...options.untrackedFiles };
 
     await mkdir(packagePath, { recursive: true });
-    runGit(repositoryPath, ["init", "--quiet"]);
+    ScratchGitRepository.runGit(repositoryPath, ["init", "--quiet"]);
     await writeFileTree(packagePath, options.trackedFiles);
-    runGit(packagePath, ["add", "--", ...Object.keys(options.trackedFiles)]);
+    ScratchGitRepository.runGit(packagePath, ["add", "--", ...Object.keys(options.trackedFiles)]);
     await writeFileTree(packagePath, options.untrackedFiles ?? {});
 
     await mkdir(unpackedPath, { recursive: true });
@@ -169,9 +148,9 @@ describe("UntrackedFileFinder", () =>
                 packedFiles: ["src/main.ts", "src/staged.ts"],
             });
 
-            runGit(sample.repositoryPath, ["commit", "--quiet", "-m", "The first commit."]);
+            ScratchGitRepository.runGit(sample.repositoryPath, ["commit", "--quiet", "-m", "The first commit."]);
             await writeFileTree(sample.packagePath, { "src/staged.ts": "export {};" });
-            runGit(sample.packagePath, ["add", "--", "src/staged.ts"]);
+            ScratchGitRepository.runGit(sample.packagePath, ["add", "--", "src/staged.ts"]);
 
             expect(await new UntrackedFileFinder(sample.packagePath).findIn(sample.unpackedPath)).toEqual([]);
         });
@@ -188,7 +167,7 @@ describe("UntrackedFileFinder", () =>
             });
 
             await writeFileTree(sample.repositoryPath, { "README.md": "# The repository" });
-            runGit(sample.repositoryPath, ["add", "--", "README.md"]);
+            ScratchGitRepository.runGit(sample.repositoryPath, ["add", "--", "README.md"]);
 
             expect(await new UntrackedFileFinder(sample.packagePath).findIn(sample.unpackedPath)).toEqual(["README.md"]);
         });

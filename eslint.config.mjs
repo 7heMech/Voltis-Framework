@@ -176,6 +176,7 @@ export default tseslint.config(
             'packages/voltis-framework/release/check-declarations.ts',
             'packages/voltis-framework/release/build-package.ts',
             'packages/voltis-framework/release/check-release.ts',
+            'packages/voltis-framework/release/release-status.ts',
         ],
         rules: {
             'no-console': 'off',

@@ -97,7 +97,7 @@ A checker that follows TypeScript 7, such as `bun check`, is adopted only after 
 
 ## Cutting a release
 
-Cutting a release is the maintainer's to do. In order:
+Cutting a release is the maintainer's to do. `bun run release:status` shows what is waiting: for each package, the commits on `master` since its newest release tag that change a file it ships (`release/UnreleasedChangeFinder`), a commit that changes only tests or tooling left out. Given a branch, tag or commit, it reads that instead. In order:
 
 1. **Raise the version** in each package's `package.json` (both, for a new minor), run `bun install` so `bun.lock` follows, and merge it to `master`. A new minor also adds the previous minor's last tag to `previousVersions` in `context7.json`, so an agent asking for that version is served its docs: Context7 indexes `master` as the latest version.
 2. **Run `bun run check:release` on `master`,** on macOS and in the Linux container.
