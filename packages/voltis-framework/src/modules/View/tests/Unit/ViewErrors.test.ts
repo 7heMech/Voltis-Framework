@@ -25,6 +25,7 @@ import { ViewKindMismatchError } from "#voltis/modules/View/Errors/ViewKindMisma
 import { ViewNestingError } from "#voltis/modules/View/Errors/ViewNestingError";
 import { ViewStackError } from "#voltis/modules/View/Errors/ViewStackError";
 import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { ServerFileInBrowserBuildError } from "#voltis/modules/View/Vite/Errors/ServerFileInBrowserBuildError";
 import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
 import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
 
@@ -56,6 +57,7 @@ const CATALOGUE: readonly (readonly [fileName: string, error: ViewError & { read
     ["ViewNestingError", new ViewNestingError("o", 200, { cause: CAUSE }), "view-nesting-too-deep", "ViewNestingError"],
     ["ViewStackError", new ViewStackError(ViewStackReason.PlacedTwice, "head", "o", { cause: CAUSE }), "view-stack", "ViewStackError"],
     ["InvalidVitePluginOptionsError", new InvalidVitePluginOptionsError("x", { cause: CAUSE }), "view-invalid-vite-plugin-options", "InvalidVitePluginOptionsError"],
+    ["ServerFileInBrowserBuildError", new ServerFileInBrowserBuildError("m", ".env", "assets/main.js", { cause: CAUSE }), "view-server-file-in-browser-build", "ServerFileInBrowserBuildError"],
     ["ServerImportInBrowserCodeError", new ServerImportInBrowserCodeError("m", "a.ts", "voltis/http", { cause: CAUSE }), "view-server-import-in-browser-code", "ServerImportInBrowserCodeError"],
     ["UnusableDevelopmentServerAddressError", new UnusableDevelopmentServerAddressError("http://localhost:0", "x", { cause: CAUSE }), "view-unusable-development-server-address", "UnusableDevelopmentServerAddressError"],
 ];

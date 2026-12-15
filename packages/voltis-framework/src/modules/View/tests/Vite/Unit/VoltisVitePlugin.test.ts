@@ -401,6 +401,25 @@ describe("what the plugin sets", () =>
         expect(voltis({ entries: ENTRIES }).name).toBe("voltis");
     });
 
+    test("worker builds, which Vite runs with only the plugins worker.plugins names, are given the guard", async () =>
+    {
+        const workerPlugins = configFrom(voltis({ entries: ENTRIES }), {}, BUILDING).worker?.plugins;
+
+        expect(typeof workerPlugins).toBe("function");
+
+        const plugins = await (workerPlugins as () => Promise<Plugin[]> | Plugin[])();
+
+        expect(plugins.map((plugin) => plugin.name)).toEqual(["voltis:worker-guard"]);
+    });
+
+    test("the plugin carries the guard's checks of new URL(…, import.meta.url) and of the files the build writes", () =>
+    {
+        const plugin = voltis({ entries: ENTRIES });
+
+        expect(typeof (plugin.transform as { readonly handler: unknown }).handler).toBe("function");
+        expect(typeof plugin.generateBundle).toBe("function");
+    });
+
     describe("its import check", () =>
     {
         const BROWSER_FILE = "/app/shared/resources/main.ts";

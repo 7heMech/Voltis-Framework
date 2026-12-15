@@ -41,6 +41,14 @@ Each sits beside the class it describes, so a change to one side is made next to
 
 The server-only files are refused by where the import lands, however it was written: a relative path, an alias such as `@config/app`, or a query such as `?raw`. The names are compared without regard to letter case, and through any symbolic link, and a file is refused whether or not it imports anything itself.
 
+The same checks reach the other ways a file can enter the browser's code:
+
+- **A worker** a page starts with `new Worker(new URL('./search.worker.ts', import.meta.url))` is bundled by Vite apart from the page, and its imports are checked as a page's are. A worker that imports a shared server file, which in turn imports `config/`, fails the build at that file.
+- **`new URL('<path>', import.meta.url)`** names a file Vite copies into the build, or, for a small one, writes into the script itself. The file it names is checked as an import is, so `new URL('../../.env', import.meta.url)` fails the build.
+- **Every file the build is about to write** is checked last: a script holding a server-only file, or a file of the build made from one, fails the build, with `ServerFileInBrowserBuildError` naming both, before anything is written.
+
+One way is not checked: a file a stylesheet names with `url()` or `@import`. Vite reads it with a resolver of its own, which the plugin is not asked about, and writes a small file into the stylesheet as it is, so neither check sees it. A larger one is written as a file of its own, which the last check refuses. A stylesheet has no reason to name the app's configuration or its environment, so keep its `url()` and `@import` paths to files under `resources/` and `public/`.
+
 The build fails, and the development server shows the error, with `ServerImportInBrowserCodeError` naming the file and the import:
 
 ```

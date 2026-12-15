@@ -34,6 +34,20 @@ describe("ScratchViteProject", () =>
         expect(manifest[ENTRY]?.isEntry).toBe(true);
     }, 30_000);
 
+    slowTest("builtFilesHolding() names the built files that hold a text, and none for a text no file holds", async () =>
+    {
+        const project = ScratchViteProject.create({ files: { [ENTRY]: "console.log('scratch-marker');\n" }, entries: [ENTRY] });
+
+        expect(project.builtFilesHolding("scratch-marker")).toEqual([]);
+        expect(await project.build()).toEqual({ outcome: "built" });
+
+        const holding = project.builtFilesHolding("scratch-marker");
+
+        expect(holding.length).toBe(1);
+        expect(holding[0]).toMatch(/^assets\/main-[\w-]+\.js$/u);
+        expect(project.builtFilesHolding("a text no file holds")).toEqual([]);
+    }, 30_000);
+
     slowTest("a build the plugin refuses ends as failed, holding the plugin's own error", async () =>
     {
         const project = ScratchViteProject.create({

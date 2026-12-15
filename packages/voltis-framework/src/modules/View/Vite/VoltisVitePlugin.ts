@@ -7,7 +7,7 @@ import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
 import { FrontEndDevelopmentServerOrigin } from "#voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
 import { RelativeAssetPath } from "#voltis/modules/View/Assets/RelativeAssetPath";
 import { ValueKind } from "#voltis/modules/View/Errors/ValueKind";
-import { BrowserImportGuard } from "#voltis/modules/View/Vite/BrowserImportGuard";
+import { BrowserCodeGuardPlugin } from "#voltis/modules/View/Vite/BrowserCodeGuardPlugin";
 import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
 import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
 import type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
@@ -41,12 +41,14 @@ import type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/Types/Vo
  *   Voltis server it restarted is listening again. The plugin reloads
  *   every open page each time the file is written, so a page shows a
  *   backend change without a reload by hand.
- * - **The browser's code imports no server code.** Each import Vite
- *   resolves for a page is checked by `BrowserImportGuard`, first as it
- *   is written and then by the file it reaches, so a build, or the
- *   development server, fails on one that would bring server code, or
- *   the app's configuration, environment or start-up files, into the
- *   browser's bundle, naming the file.
+ * - **The browser's code imports no server code.** `BrowserCodeGuardPlugin`
+ *   checks each import Vite resolves for a page or a worker, first as it
+ *   is written and then by the file it reaches, each file a
+ *   `new URL(…, import.meta.url)` names, and every file the build is
+ *   about to write, so a build, or the development server, fails on
+ *   anything that would bring server code, or the app's configuration,
+ *   environment or start-up files, into the browser's code, naming the
+ *   file. Worker builds get the same checks through `worker.plugins`.
  *
  * Each of these is set over whatever the application's own config
  * holds for it, since the server reads the conventions and not the
@@ -110,34 +112,7 @@ export class VoltisVitePlugin
                 this.publishDevelopmentServer(developmentServer);
                 this.reloadPagesOnMarker(developmentServer);
             },
-            // Ordered first, ahead of Vite's own resolving, which would
-            // otherwise find the file and never call a later hook.
-            resolveId: {
-                order: "pre",
-                handler: async function (importedPath, importerFile, resolveOptions)
-                {
-                    const environmentConfig = this.environment.config;
-
-                    if (environmentConfig.consumer !== "client")
-                    {
-                        return null;
-                    }
-
-                    BrowserImportGuard.check(importedPath, importerFile, environmentConfig.root);
-
-                    // The rest of the resolving is run from here, so the file the
-                    // import reaches is checked however the import was written,
-                    // and that resolution is the one Vite uses.
-                    const resolution = await this.resolve(importedPath, importerFile, { ...resolveOptions, skipSelf: true });
-
-                    if (resolution !== null)
-                    {
-                        BrowserImportGuard.checkResolvedFile(importedPath, resolution.id, importerFile, environmentConfig.root);
-                    }
-
-                    return resolution;
-                },
-            },
+            ...BrowserCodeGuardPlugin.hooks(),
         };
     }
 
@@ -169,6 +144,10 @@ export class VoltisVitePlugin
             server: {
                 origin: this.developmentServerOriginFor(userConfig, environment),
                 strictPort: true,
+            },
+            // Vite adds these to any worker plugins the config names.
+            worker: {
+                plugins: () => [BrowserCodeGuardPlugin.forWorkers()],
             },
         };
     }

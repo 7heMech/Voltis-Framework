@@ -9,7 +9,10 @@ import { PageAssetLinks } from "#voltis/modules/View/Assets/PageAssetLinks";
 /**
  * The plugin through a real Vite. The import check must run ahead of
  * Vite's own resolving, which would otherwise resolve, or quietly stub,
- * an import and never ask the plugin; the manifest a real build writes
+ * an import and never ask the plugin; a file a new URL() names, a
+ * worker's imports, and a file Vite writes into the build by a way the
+ * plugin is never asked about must fail the build too, with nothing of
+ * the file written; the manifest a real build writes
  * must be one the server reads, so a Vite upgrade that changes its
  * shape fails here; and a real development server's hot file must be
  * written as it listens and removed as it closes. Every case runs a
@@ -101,6 +104,107 @@ describe("the voltis() plugin through a real Vite", () =>
         }, 30_000);
     });
 
+    describe("the ways a file reaches the browser's code without an import of it", () =>
+    {
+        const SECRET = "APP_KEY=base64:never-in-the-browser";
+        const STARTS_WORKER = "new Worker(new URL('./background.worker.ts', import.meta.url), { type: 'module' });\n";
+        const WORKER = "shared/resources/background.worker.ts";
+
+        /** Build a project holding `.env` beside `files`, and say how it failed, and which built files, if any, hold the secret. */
+        async function buildWithSecret(files: Readonly<Record<string, string>>): Promise<{ readonly failure: string; readonly leakedInto: string[] }>
+        {
+            const project = ScratchViteProject.create({ files: { ".env": `${SECRET}\n`, ...files }, entries: [ENTRY] });
+            const outcome = await project.build();
+            const encodedSecret = Buffer.from(`${SECRET}\n`).toString("base64");
+
+            return {
+                failure: outcome.outcome === "failed" ? outcome.error.message : "",
+                leakedInto: [...project.builtFilesHolding(SECRET), ...project.builtFilesHolding(encodedSecret)],
+            };
+        }
+
+        // Vite resolves a new URL() itself, without asking any plugin, and
+        // writes a file this small into the script as a data: address.
+        slowTest("a new URL() naming the environment file fails the build, and nothing of the file is written", async () =>
+        {
+            const { failure, leakedInto } = await buildWithSecret({
+                [ENTRY]: "console.log(new URL('../../.env', import.meta.url).href);\n",
+            });
+
+            expect(failure).toContain(`"${ENTRY}" imports "../../.env", the app's environment file ".env", which holds its secrets.`);
+            expect(leakedInto).toEqual([]);
+        }, 30_000);
+
+        // Vite bundles a worker apart from the page, with only the plugins
+        // worker.plugins names.
+        slowTest("a worker reading the environment file fails the build, and nothing of the file is written", async () =>
+        {
+            const { failure, leakedInto } = await buildWithSecret({
+                [ENTRY]: STARTS_WORKER,
+                [WORKER]: "import secrets from '../../.env?raw';\nconsole.log(secrets);\n",
+            });
+
+            expect(failure).toContain(`"${WORKER}" imports "../../.env?raw", the app's environment file ".env", which holds its secrets.`);
+            expect(leakedInto).toEqual([]);
+        }, 30_000);
+
+        slowTest("a worker importing a shared server file that imports the configuration fails the build, naming the server file", async () =>
+        {
+            const { failure } = await buildWithSecret({
+                [ENTRY]: STARTS_WORKER,
+                [WORKER]: "import { connectionName } from '../connection';\nconsole.log(connectionName);\n",
+                "shared/connection.ts": "import { databaseConfig } from '../config/database';\nexport const connectionName = databaseConfig.default;\n",
+                "config/database.ts": "export const databaseConfig = { default: 'primary' };\n",
+            });
+
+            expect(failure).toContain(
+                "\"shared/connection.ts\", which the browser's code imports, imports \"../config/database\", the app's configuration file \"config/database.ts\"."
+            );
+        }, 30_000);
+
+        slowTest("a worker importing the framework's server code fails the build", async () =>
+        {
+            const { failure } = await buildWithSecret({
+                [ENTRY]: STARTS_WORKER,
+                [WORKER]: "import { HttpStatus } from 'voltis/http';\nconsole.log(HttpStatus);\n",
+            });
+
+            expect(failure).toContain(`"${WORKER}" imports "voltis/http", the framework's server code.`);
+        }, 30_000);
+
+        slowTest("a worker and a new URL() of the browser's own files build, the worker's script and the image written beside the page's", async () =>
+        {
+            const project = ScratchViteProject.create({
+                files: {
+                    [ENTRY]: `${STARTS_WORKER}console.log(new URL('./logo.svg', import.meta.url).href);\n`,
+                    [WORKER]: "import { format } from './format';\nconsole.log(format('worker-built'));\n",
+                    [SHARED_CHUNK]: "export function format(text: string): string { return `[${text}]`; }\n",
+                    "shared/resources/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'><title>logo-built</title></svg>\n",
+                },
+                entries: [ENTRY],
+            });
+
+            expect(await project.build()).toEqual({ outcome: "built" });
+            expect(project.builtFilesHolding("worker-built")).toEqual([expect.stringMatching(/^assets\/background\.worker-[\w-]+\.js$/u)]);
+            expect(project.builtFilesHolding("logo-built")).not.toEqual([]);
+        }, 30_000);
+
+        // A stylesheet's url() is resolved by Vite's own resolver, which no
+        // plugin is asked about; a file this large is written as a file of
+        // the build, which the build's last check reads.
+        slowTest("a stylesheet's url() naming a large configuration file fails at the build's last check, naming the file and the build file", async () =>
+        {
+            const { failure, leakedInto } = await buildWithSecret({
+                [ENTRY]: "import './main.css';\n",
+                "shared/resources/main.css": "body { background: url(../../config/database.ts); }\n",
+                "config/database.ts": `export const databaseConfig = '${SECRET}${"x".repeat(8_000)}';\n`,
+            });
+
+            expect(failure).toMatch(/The build would write the app's configuration file "config\/database\.ts" into "assets\/database-[\w-]+\.ts"/u);
+            expect(leakedInto).toEqual([]);
+        }, 30_000);
+    });
+
     describe("a real build's manifest", () =>
     {
         slowTest("is read by the server, and gives the tags for its entry: its stylesheet, the entry, and a preload for a shared chunk, the lazy page never", async () =>
@@ -154,6 +258,19 @@ describe("the voltis() plugin through a real Vite", () =>
 
             expect(existsSync(project.paths.hotFile)).toBe(false);
             expect(existsSync(project.root)).toBe(true);
+        }, 30_000);
+
+        slowTest("refuses a page whose new URL() names the environment file, as the build does", async () =>
+        {
+            const project = ScratchViteProject.create({
+                files: { ".env": "APP_KEY=base64:never-in-the-browser\n", [ENTRY]: "console.log(new URL('../../.env', import.meta.url).href);\n" },
+                entries: [ENTRY],
+            });
+            const developmentServer = await project.startDevelopmentServer();
+
+            await expect(developmentServer.transformRequest(`/${ENTRY}`)).rejects.toThrow(
+                `"${ENTRY}" imports "../../.env", the app's environment file ".env", which holds its secrets.`
+            );
         }, 30_000);
     });
 });

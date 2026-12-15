@@ -42,7 +42,7 @@ export default defineConfig({
 - **`public/`** is the server's folder, so Vite copies nothing from it into the build.
 - **`@modules` and `@shared`** resolve in browser code as they do on the server.
 - **The development server has a fixed address,** since pages and their content security policy are given it: the port the config names (`server.port`), or `--port`, or `5173`, and never the next free one. A port of `0`, which asks for any free port, is refused with `UnusableDevelopmentServerAddressError`.
-- **The browser's code imports no server code** ([What browser code may import](./browser-and-server-code.md)).
+- **The browser's code imports no server code,** in a page's bundle and in each worker's, so the plugin also sets `worker.plugins`, adding its checks to any worker plugins the config names ([What browser code may import](./browser-and-server-code.md)).
 
 `entries` lists every file a view loads by name, as a path from the app's root, with no leading `./` or `/`. `devServerUrl` gives pages another address for the development server, for a browser that reaches it by another name than `localhost`.
 

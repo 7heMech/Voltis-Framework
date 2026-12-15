@@ -8,13 +8,16 @@ import {
     sep as pathSeparator,
 } from "node:path";
 
+import { ServerFileInBrowserBuildError } from "#voltis/modules/View/Vite/Errors/ServerFileInBrowserBuildError";
 import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
 import type { ServerImportRefusal } from "#voltis/modules/View/Vite/Types/ServerImportRefusal";
 
 /**
  * Refuses an import of server code by the browser's code, for the
- * `voltis()` Vite plugin, which runs it on every import Vite resolves
- * for the browser.
+ * `voltis()` Vite plugin, whose hooks (`BrowserCodeGuardPlugin`) run it
+ * on every import Vite resolves for the browser, on every file a
+ * `new URL(…, import.meta.url)` names, and on every file the build is
+ * about to write, in a page's bundle and in each worker's.
  *
  * The browser's code is everything Vite bundles for a page: the files
  * under a `resources/` folder, and every file of the application they
@@ -40,7 +43,10 @@ import type { ServerImportRefusal } from "#voltis/modules/View/Vite/Types/Server
  * Vite resolves anything, since it brings nothing into the bundle. The
  * front-end type-check (`tsconfig.resources.json`) refuses those.
  * Imports made by packages under `node_modules` are the packages' own,
- * and are left to them.
+ * and are left to them. A file a stylesheet brings in with `url()` or
+ * `@import` is read by Vite's own resolver, which no plugin is asked
+ * about, and a small one is written into the stylesheet as it is, so
+ * neither check sees it.
  */
 export class BrowserImportGuard
 {
@@ -119,6 +125,67 @@ export class BrowserImportGuard
         }
 
         BrowserImportGuard.refuse(importedPath, importerFile, applicationRoot, refusal);
+    }
+
+    /**
+     * Throw `ServerFileInBrowserBuildError` when `bundledFile`, a module
+     * or the source of an asset in `outputFileName`, a file the build is
+     * about to write for the browser, is one only the server reads. A
+     * module Vite or a plugin makes up has an id that is not a file's
+     * path, and is passed over.
+     */
+    public static checkBundledFile(bundledFile: string, outputFileName: string, applicationRoot: string): void
+    {
+        const filePath = BrowserImportGuard.withoutQuery(bundledFile);
+
+        if (isAbsolutePath(filePath) === false)
+        {
+            return;
+        }
+
+        const applicationPath = BrowserImportGuard.applicationPathOf(filePath, applicationRoot);
+
+        if (applicationPath === null)
+        {
+            return;
+        }
+
+        const refusal = BrowserImportGuard.describeServerOnlyFile(applicationPath);
+
+        if (refusal === null)
+        {
+            return;
+        }
+
+        const quotedOutput = BrowserImportGuard.quote(outputFileName);
+        const message = [
+            `The build would write ${refusal.description} into ${quotedOutput}, a file of the browser's code.`,
+            "Something in the browser's code refers to the file in a way the voltis() plugin does not check as the " +
+                "file is resolved, such as a stylesheet's url().",
+            ...refusal.ruleSentences,
+        ].join(" ");
+
+        throw new ServerFileInBrowserBuildError(message, applicationPath, outputFileName);
+    }
+
+    /**
+     * Whether `moduleId` is a file of the application's own code: under
+     * its root, and not a package's under `node_modules`. A module Vite
+     * or a plugin makes up is not.
+     */
+    public static isApplicationModule(moduleId: string, applicationRoot: string): boolean
+    {
+        const filePath = BrowserImportGuard.withoutQuery(moduleId);
+
+        return isAbsolutePath(filePath) && BrowserImportGuard.applicationPathOf(filePath, applicationRoot) !== null;
+    }
+
+    /** A path or an id with any query Vite added (`?vue&type=script`) taken off. */
+    public static withoutQuery(pathOrId: string): string
+    {
+        const queryStart = pathOrId.indexOf("?");
+
+        return queryStart === -1 ? pathOrId : pathOrId.slice(0, queryStart);
     }
 
     /**
@@ -335,14 +402,6 @@ export class BrowserImportGuard
         }
 
         return missingPart === "" ? realpathSync(existingPart) : joinPath(realpathSync(existingPart), missingPart);
-    }
-
-    /** A path or an id with any query Vite added (`?vue&type=script`) taken off. */
-    private static withoutQuery(pathOrId: string): string
-    {
-        const queryStart = pathOrId.indexOf("?");
-
-        return queryStart === -1 ? pathOrId : pathOrId.slice(0, queryStart);
     }
 
     /**

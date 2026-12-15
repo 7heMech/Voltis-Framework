@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname as dirnamePath, join as joinPath } from "node:path";
+import { dirname as dirnamePath, join as joinPath, relative as relativePath } from "node:path";
 import { build, createServer } from "vite";
 import type { ViteDevServer } from "vite";
 import type { ViteBuildOutcome } from "#voltis/modules/Testing/Internal/View/Types/ViteBuildOutcome";
@@ -98,6 +98,28 @@ export class ScratchViteProject
         }
 
         return { outcome: "built" };
+    }
+
+    /**
+     * The files a build wrote whose text holds `text`, as paths from the
+     * build's folder, or none when the build wrote nothing. A case that
+     * keeps a secret out of the build reads this rather than trusting a
+     * failed build to have written nothing.
+     */
+    public builtFilesHolding(text: string): string[]
+    {
+        const buildFolder = joinPath(this.root, AssetPaths.BUILD_FOLDER);
+
+        if (existsSync(buildFolder) === false)
+        {
+            return [];
+        }
+
+        const builtFiles = readdirSync(buildFolder, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile())
+            .map((entry) => relativePath(buildFolder, joinPath(entry.parentPath, entry.name)));
+
+        return builtFiles.filter((builtFile) => readFileSync(joinPath(buildFolder, builtFile), "utf-8").includes(text)).sort();
     }
 
     /**
