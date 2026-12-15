@@ -20,7 +20,8 @@ shared/               ← what every module shares
 public/               ← files served as they are, such as the favicon
 storage/              ← files the app writes as it runs, such as logs
 vite.config.ts        ← the front end's build
-…                     ← package.json, .env.example and the TypeScript settings
+…                     ← package.json, .env.example, the TypeScript settings, and AGENTS.md and
+                        CLAUDE.md, which point AI agents to Voltis's guidance
 ```
 
 - **`modules/`** holds one folder per feature, with everything the feature owns inside it, in layers: `Domain/` for its business rules, `Application/` for what it does, `Infrastructure/` for its tables and the other systems it talks to, `Interface/` for its routes, controllers and commands, and `resources/` for its Vue pages. A feature uses only the layers it needs. The app finds each module when it starts, so adding one never means editing a central list.

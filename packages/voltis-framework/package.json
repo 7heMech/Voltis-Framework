@@ -28,9 +28,11 @@
     "src",
     "bin",
     "docs",
+    "agents",
     "tsconfig.json",
     "!src/**/tests/**",
-    "!src/modules/Testing/**"
+    "!src/modules/Testing/**",
+    "!src/**/CLAUDE.md"
   ],
   "imports": {
     "#voltis/*": "./src/*.ts"

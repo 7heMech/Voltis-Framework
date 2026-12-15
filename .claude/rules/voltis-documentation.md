@@ -240,6 +240,18 @@ Example:
 TODO: This feature is planned but not yet implemented.
 ```
 
+## AI guidance for app builders (`agents/`)
+
+`packages/voltis-framework/agents/` is guidance for an AI agent building an app with Voltis: the entry `README.md`, and one rule file per area in `rules/` (`voltis-http.md`, `voltis-database.md` and the rest). It has the docs' audience, an app's builder, and is held to the same standard.
+
+- **It ships with the framework.** The `files` list names `agents`, and an app reads it at `node_modules/voltis/agents/`. The template's `AGENTS.md` points an agent to the entry, and its `CLAUDE.md` imports the entry, which imports each rule file with an `@rules/<file>.md` line. So a release that changes the guidance reaches every app with nothing in the app to update.
+- **It changes with the docs.** A change to an API, a convention, a command or a default an app uses updates the guidance in the same change as the docs page it touches.
+- **Every file opens by saying what it is,** in the same words (the guard below holds them): guidance for an AI agent building an app, not a rule for working on the framework.
+- **About 150 lines a file, never more than 200.** Claude Code loads every file at the start of an app's session. Plain British English, no other framework named, and a feature called not built only where the docs say so.
+- **A new rule file** gets its `@rules/<file>.md` line in the entry, with when to read it. Never add one to the template's `CLAUDE.md`, never name a guidance file `CLAUDE.md` or `AGENTS.md`, and never put one under a `.claude/rules/` folder: either would make Claude Code load it in sessions here.
+- **Every code example names its path in an app on its first line** (`// modules/Orders/OrdersModule.ts`) and compiles as app code. `System/tests/Unit/AgentGuidanceExamples.test.ts` (slow-gated) checks each file's examples through `GeneratedStubTypeChecker`, with the starter's `shared/`, `bootstrap/` and users table, and, for the app files an example imports but does not show, the stubs in `System/tests/fixtures/agent-guidance-examples/<rule file>/`, at their paths in an app. The framework's `tsconfig.json` leaves that folder out, since its files import `voltis/*` and `@modules/*` as an app's do.
+- **What a file names exists.** `System/tests/Unit/AgentGuidance.test.ts` holds that every docs path, `node_modules/voltis/` path, `bun voltis` command, `bun run` script and `voltis/*` import a guidance file names is real, that the entry imports every rule file once, and that each file opens as it should and keeps to the length.
+
 ## Behaviour
 
 When generating or refactoring significant Voltis framework code, always consider whether documentation should also be created or updated under `packages/voltis-framework/docs`.

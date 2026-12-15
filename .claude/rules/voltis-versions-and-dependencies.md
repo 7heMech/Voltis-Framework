@@ -63,7 +63,7 @@ The other kinds of dependency:
 ## The published package
 
 - **The repository holds source only.** The package ships its `.ts` source, which Bun runs, and declaration files (`.d.ts`), which an application's type-check reads. The declarations are generated when the package is built, and never committed.
-- **The package ships the docs too,** so an AI agent in an application can read them at `node_modules/voltis/docs`.
+- **The package ships the docs and the AI guidance too,** so an AI agent in an application can read them at `node_modules/voltis/docs` and `node_modules/voltis/agents` (*AI guidance for app builders* in the documentation rules).
 - **`bun run build:package` builds the two files that are published** (`release/PackageBuilder`): `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, each folder emptied first. For `voltis`, it packs what the `files` list names, builds the declarations from those files alone and writes the published `package.json`. `create-voltis` ships no declarations, so its `package.json` is published as committed.
 - **`create-voltis` keeps the framework's major and minor.** It writes a new app's `voltis` entry as `~<major>.<minor>.0` of its own version, in place of the template's `{{voltisVersion}}`. `create-voltis/tests/PackageManifest.test.ts` holds the two versions together, and `release/tests/CreateVoltisPackage.test.ts` holds the packed starter to the files git tracks.
 - **Every file a pack takes must be tracked by git.** A pack takes any file in a folder the `files` list names, so the build refuses one git does not track, naming it (`release/UntrackedFileFinder`). The package is therefore built from a checkout of the repository, with git installed.

@@ -125,6 +125,12 @@ Large framework modules additionally carry their own `CLAUDE.md` **inside the mo
 - `packages/voltis-framework/src/modules/Database/CLAUDE.md` — Database module internals: layering and the `CompiledStatement` seam, routing/sticky invariants, redaction guarantees, pool and validation invariants, the query builder's seam rules, the ORM and unit-of-work invariants (request-owned objects, what a transaction owns, the commit's shapes), the two-suite testing architecture, the TLS mapping with its live verification guard, and docs upkeep across the schema, query-builder and ORM clusters.
 - `packages/voltis-framework/src/modules/Auth/CLAUDE.md` — Auth module internals, and the starter kit's `modules/Users/` built on it: where each concern lives and the one class that owns each table, the secrets rules, sign-in and the sessions-invalidated stamp, links and codes, the transaction and request-scope gate, signing in as another user, a change of email address, streams, configuration and boot checks, the error families and public surface, the two-suite testing architecture with the secrets sweep, and docs upkeep across `docs/auth/`.
 
+A module-scoped `CLAUDE.md` is this repository's own: the framework's `files` list leaves out every `src/**/CLAUDE.md`, so none reaches an installed app.
+
+### Guidance shipped to app builders
+
+`packages/voltis-framework/agents/` (the entry `README.md`, and a rule file per area in `rules/`) and the starter's `packages/create-voltis/template/AGENTS.md` and `CLAUDE.md` are guidance for AI agents building an **app** with Voltis. They ship to users: the framework's package carries `agents/`, and a new app's `CLAUDE.md` imports it from `node_modules/voltis/agents/`. They are not instructions for work in this repository, even when a session here reads them or loads the template's `CLAUDE.md` while working in the template's folder: the rules above stay this repository's own. A change that alters an API, a convention or a command an app uses updates that guidance in the same change, as it does the docs (*AI guidance for app builders* in the documentation rules).
+
 ## Behavioral Guidelines
 
 These guidelines bias toward caution over speed. For trivial tasks, use your own judgment.

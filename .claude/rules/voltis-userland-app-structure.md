@@ -87,6 +87,8 @@ package.json          ← the app's dependencies; engines.bun holds the Bun rang
 .env.example          ← the environment variables env.schema.ts declares, with example values
 .gitignore            ← ignores node_modules/, .env, storage/'s contents, dist/ and public/build/
 README.md
+AGENTS.md             ← for AI agents: the app's own notes, and a pointer to the guidance voltis ships in node_modules/voltis/agents/
+CLAUDE.md             ← Claude Code's entry: imports AGENTS.md and node_modules/voltis/agents/README.md
 ```
 
 `public/` is the one folder whose files a browser can request: the framework serves a file there at its path under the folder (`public/img/logo.png` at `/img/logo.png`), ahead of routing, and nothing under `modules/`, `shared/`, `config/` or any other folder is reachable by URL. A file or folder whose name starts with a dot is never served, apart from a `.well-known` folder directly inside `public/`, and neither is a symbolic link. It is read from disk, so a deploy of a built app ships `public/` beside `dist/`.

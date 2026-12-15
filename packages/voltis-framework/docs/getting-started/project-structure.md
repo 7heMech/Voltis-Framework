@@ -24,6 +24,8 @@ my-app/
   .env.example
   .gitignore
   README.md
+  AGENTS.md             ← for AI agents: the app's own notes, and where Voltis's guidance is
+  CLAUDE.md             ← Claude Code's entry: loads AGENTS.md and Voltis's guidance
 ```
 
 ---
@@ -46,6 +48,7 @@ my-app/
 | `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. The server's code is checked with `bun run typecheck:server`, which runs `tsc --noEmit -p tsconfig.server.json`; a bare `bunx tsc` at the app's root checks nothing. Its type-checking settings are yours to change, and its compile settings stay as the app was made with them ([Type-checking](./running-your-app.md#type-checking)). |
 | `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
 | `package.json` | The app's dependencies and scripts. It also names the Bun the app runs on: the supported range in `engines.bun`, and `@types/bun` pinned to the version Voltis is tested on ([The Bun version](./running-your-app.md#the-bun-version)). |
+| `AGENTS.md`, `CLAUDE.md` | Guidance for AI coding agents. `AGENTS.md`, which agents read, holds the app's own notes and points to the guidance Voltis ships in `node_modules/voltis/agents/`. `CLAUDE.md` loads both for Claude Code. Each release of `voltis` updates the framework's guidance, so neither file needs changing when the app upgrades. |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
 
 **Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).

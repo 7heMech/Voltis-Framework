@@ -24,8 +24,9 @@ import { join, relative, sep } from "node:path";
  *
  * The scan is framework-wide because the accident is: it costs one
  * paste anywhere. It reads the module tree under `src/modules/`, its
- * tests included, the feature tier under `tests/Feature/`, and the
- * `create-voltis` command's entry, source and tests. Fixture
+ * tests included, the feature tier under `tests/Feature/`, the AI
+ * guidance under `agents/`, and the `create-voltis` command's entry,
+ * source and tests. Fixture
  * trees are excluded — a committed binary asset under `fixtures/` is a
  * deliberate, browsable thing.
  */
@@ -37,7 +38,8 @@ const CREATE_VOLTIS_ROOTS: readonly string[] = ["bin", "src", "tests"].map((fold
 {
     return fileURLToPath(new URL(`../../../../../../create-voltis/${folderName}/`, import.meta.url));
 });
-const SCAN_ROOTS: readonly string[] = [MODULES_ROOT, FEATURE_ROOT, ...CREATE_VOLTIS_ROOTS];
+const AGENTS_ROOT = fileURLToPath(new URL("../../../../../agents/", import.meta.url));
+const SCAN_ROOTS: readonly string[] = [MODULES_ROOT, FEATURE_ROOT, AGENTS_ROOT, ...CREATE_VOLTIS_ROOTS];
 
 /**
  * Every C0 control except tab, newline and carriage return; DEL and the
@@ -120,6 +122,17 @@ describe("no source file carries a raw control byte or invisible character", () 
             "tests/Feature/Support/LogFileReader.ts",
         ]));
         expect(featureFiles.some((filePath) => filePath.includes("/fixtures/"))).toBe(false);
+    });
+
+    test("the scan reaches the AI guidance the package ships, its entry and its rule files", () => {
+        const guidanceFiles = scannedFiles()
+            .map((filePath) => relative(PACKAGE_ROOT, filePath).split(sep).join("/"))
+            .filter((filePath) => filePath.startsWith("agents/"));
+
+        expect(guidanceFiles).toEqual(expect.arrayContaining([
+            "agents/README.md",
+            "agents/rules/voltis-app-structure.md",
+        ]));
     });
 
     test("the scan reaches the create-voltis command's entry, its source and its tests", () => {

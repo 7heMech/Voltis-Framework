@@ -15,7 +15,8 @@ import { PackageBuilder } from "../PackageBuilder";
  * and then used the way an installed application uses it. Nothing else
  * in the repository reads that file: every other test reads the source.
  * So this file pins what only the built package can show: what it holds,
- * its docs among it, and what it leaves out, that its manifest leads to
+ * its docs and its AI guidance among it, and what it leaves out, which
+ * includes the contributors' own guidance, that its manifest leads to
  * files that are there, that an application made from the template
  * type-checks against it with stricter settings than the framework's own
  * while reading none of the framework's source, and that an editor still
@@ -324,6 +325,32 @@ describe("PackageBuilder", () =>
             // A listing that found no source would pass this for the wrong reason.
             expect(packagedFiles).toContain("src/modules/Http/main.ts");
             expect(unwantedFiles).toEqual([]);
+        }, PACKAGE_CASE_TIMEOUT_MS);
+
+        slowTest("holds the AI guidance for app builders, the entry and every rule file, where an app's CLAUDE.md imports them", async () =>
+        {
+            const built = await buildOnce();
+            const ruleFilesInTheRepository = filesUnder(joinPath(FRAMEWORK_ROOT, "agents", "rules")).sort();
+            const ruleFilesInThePackage = filesUnder(joinPath(built.publishedPackagePath, "agents", "rules")).sort();
+
+            // A listing that found no rule files would pass this for the wrong reason.
+            expect(ruleFilesInTheRepository).toContain("voltis-app-structure.md");
+            expect(existsSync(joinPath(built.publishedPackagePath, "agents", "README.md"))).toBe(true);
+            expect(ruleFilesInThePackage).toEqual(ruleFilesInTheRepository);
+        }, PACKAGE_CASE_TIMEOUT_MS);
+
+        slowTest("holds no guidance written for the framework's contributors, which an app's agent could take as its own instructions", async () =>
+        {
+            const built = await buildOnce();
+            const contributorGuidance = packagedFilesOf(built.publishedPackagePath).filter((packagedFile) =>
+                packagedFile.startsWith("agents/") === false
+                && (baseNameOf(packagedFile) === "CLAUDE.md"
+                    || baseNameOf(packagedFile) === "AGENTS.md"
+                    || packagedFile.split("/").includes(".claude")));
+
+            // The repository keeps guidance of that kind beside the source this package ships.
+            expect(existsSync(joinPath(FRAMEWORK_ROOT, "src", "modules", "Database", "CLAUDE.md"))).toBe(true);
+            expect(contributorGuidance).toEqual([]);
         }, PACKAGE_CASE_TIMEOUT_MS);
 
         slowTest("leaves the repository's own package.json as it was, and no declarations folder beside the source", async () =>

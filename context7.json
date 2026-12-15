@@ -1,0 +1,8 @@
+{
+    "$schema": "https://context7.com/schema/context7.json",
+    "projectTitle": "Voltis",
+    "description": "A TypeScript framework for Bun: an HTTP server, a container, a database layer with a unit of work, events, a queue, mail, sign-in, server-rendered views and a Vue front end, built around domain-driven design and MVC.",
+    "folders": [
+        "packages/voltis-framework/docs"
+    ]
+}

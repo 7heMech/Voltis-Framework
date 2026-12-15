@@ -39,5 +39,15 @@
   "watchOptions": {
     "watchFile": "useFsEvents",
     "watchDirectory": "useFsEvents",
-  }
+  },
+  /**
+   * node_modules is left out as TypeScript leaves it out when no list is
+   * given. The agent guidance's example stubs are an app's files, which
+   * import voltis/* and @modules/* as an app does, so they do not compile
+   * here: AgentGuidanceExamples.test.ts compiles them as an app's code.
+   */
+  "exclude": [
+    "node_modules",
+    "src/modules/System/tests/fixtures/agent-guidance-examples"
+  ]
 }
