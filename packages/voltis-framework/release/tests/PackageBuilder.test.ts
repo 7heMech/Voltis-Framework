@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { basename as baseNameOf, dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
-import { TypeScriptLanguageServerClient } from "#voltis/modules/Testing/Internal/TypeScript/TypeScriptLanguageServerClient";
 import { CompilerRun } from "../CompilerRun";
+import { EditorDefinitionCheck } from "../EditorDefinitionCheck";
 import { PackageArchive } from "../PackageArchive";
 import { PackageBuilder } from "../PackageBuilder";
 
@@ -450,29 +450,8 @@ describe("PackageBuilder", () =>
         {
             const built = await buildOnce();
             const applicationRoot = await installApplicationAgainst(built.publishedPackagePath, "editor-application");
-            const controllerFile = joinPath(applicationRoot, "modules/Welcome/Interface/Controllers/WelcomeController.ts");
-            const controllerLines = readFileSync(controllerFile, "utf-8").split("\n");
-            const importLineIndex = controllerLines.findIndex((line) => line.includes("from 'voltis/http'"));
-            const controllerColumn = (controllerLines[importLineIndex] ?? "").indexOf("Controller") + 1;
-            const editor = TypeScriptLanguageServerClient.start(applicationRoot);
 
-            try
-            {
-                // The template's controller imports `Controller` from voltis/http.
-                expect(importLineIndex).toBeGreaterThanOrEqual(0);
-                expect(controllerColumn).toBeGreaterThan(0);
-
-                const definitionFiles = await editor.definitionFilesAt(controllerFile, importLineIndex + 1, controllerColumn);
-
-                expect(definitionFiles).toHaveLength(1);
-                expect(definitionFiles[0]).toStartWith(joinPath(built.publishedPackagePath, "src") + "/");
-                expect(definitionFiles[0]).toEndWith("/Controller.ts");
-                expect(await editor.typeErrorsIn(definitionFiles[0] ?? "")).toEqual([]);
-            }
-            finally
-            {
-                await editor.stop();
-            }
+            expect(await new EditorDefinitionCheck(applicationRoot, built.publishedPackagePath).check()).toEqual({ outcome: "passed" });
         }, PACKAGE_CASE_TIMEOUT_MS);
     });
 });

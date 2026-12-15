@@ -16,7 +16,10 @@ export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGHUP" | "SIGKILL";
  * What `start()` waits for before it resolves:
  *
  * - `http-server`: the framework's "HTTP server started on <host>:<port>"
- *   line, which also gives `baseUrl` the port the OS assigned.
+ *   line, which also gives `baseUrl` the port the OS assigned. It is read
+ *   as the console's line formatter writes it, so an app whose logger
+ *   writes JSON, as an app in production does, is waited for with
+ *   `status-file`.
  * - `status-file`: the server status file the app writes as soon as it
  *   binds (`storage/framework/server.status.json`, read through
  *   `ServerStatusFile`), once it names this process, which gives
@@ -61,9 +64,17 @@ export type SubprocessAppOptions = {
      * A program run in place of `bun` and an entry, as a path from the
      * application root: `dist/app`, the single executable
      * `voltis build --compile` writes. The arguments follow it. It is
-     * given in place of `entry`, never beside it.
+     * given in place of `entry` and `bunCommand`, never beside either.
      */
     readonly executable?: string;
+
+    /**
+     * A command of Bun's own, run in place of an entry: `run`, for a
+     * script of the app's `package.json` (`bun run build`), or `add`, to
+     * install a package. The arguments follow it. It is given in place of
+     * `entry` and `executable`, never beside either.
+     */
+    readonly bunCommand?: string;
 
     /**
      * The arguments after the entry, as a command line gives them: none
@@ -87,6 +98,9 @@ export type SubprocessRunOptions = {
     /** The script `bun` runs, as a path from the application root; `main.ts` when not given, as for `start()`. */
     readonly entry?: string;
 
+    /** A command of Bun's own, run in place of an entry, as for `start()`. */
+    readonly bunCommand?: string;
+
     /** The arguments after the entry, as for `start()`. */
     readonly arguments?: readonly string[];
 
@@ -99,8 +113,9 @@ export type SubprocessRunOptions = {
 
 /**
  * A fixture application running in its own OS process, shared by every tier
- * that needs one: the feature tier's signal and server-control suites, and
- * the queue's worker and supervisor suites.
+ * that needs one: the feature tier's signal and server-control suites, the
+ * queue's worker and supervisor suites, and the release tooling, whose
+ * installed-app check runs a new app's commands and serves its build.
  *
  * An app booted in-process cannot reach process-level behaviour — signal
  * delivery, exit codes, and the diagnostics the framework writes straight to
@@ -241,27 +256,37 @@ export class SubprocessApp
     }
 
     /**
-     * The command line `start()` spawns: `bun`, the entry and the
-     * arguments, or the app's own executable and the arguments.
+     * The command line `start()` spawns, the arguments last: the app's own
+     * executable, `bun` and a command of its own, or `bun` and the entry.
      */
     private static commandLineFor(applicationRoot: string, options: SubprocessAppOptions): string[]
     {
         const commandArguments = options.arguments ?? [];
+        const namedStarts = [
+            options.executable === undefined ? null : `the executable "${options.executable}"`,
+            options.entry === undefined ? null : `the entry "${options.entry}"`,
+            options.bunCommand === undefined ? null : `the Bun command "${options.bunCommand}"`,
+        ].filter((namedStart) => namedStart !== null);
 
-        if (options.executable === undefined)
-        {
-            return ["bun", options.entry ?? SubprocessApp.DEFAULT_ENTRY, ...commandArguments];
-        }
-
-        if (options.entry !== undefined)
+        if (namedStarts.length > 1)
         {
             throw new Error(
-                `SubprocessApp.start() was given the executable "${options.executable}" and the entry "${options.entry}". ` +
-                "An executable is run by itself, so name one or the other."
+                `SubprocessApp.start() was given ${namedStarts.join(" and ")}. ` +
+                "Each is run in place of the others, so name one."
             );
         }
 
-        return [joinPath(applicationRoot, options.executable), ...commandArguments];
+        if (options.executable !== undefined)
+        {
+            return [joinPath(applicationRoot, options.executable), ...commandArguments];
+        }
+
+        if (options.bunCommand !== undefined)
+        {
+            return ["bun", options.bunCommand, ...commandArguments];
+        }
+
+        return ["bun", options.entry ?? SubprocessApp.DEFAULT_ENTRY, ...commandArguments];
     }
 
     /**
@@ -275,14 +300,10 @@ export class SubprocessApp
      */
     public static async runToExit(applicationRoot: string, options: SubprocessRunOptions = {}): Promise<SubprocessRun>
     {
-        const command = await SubprocessApp.start(applicationRoot, {
-            entry: options.entry ?? SubprocessApp.DEFAULT_ENTRY,
-            arguments: options.arguments ?? [],
-            env: options.env ?? {},
-            readiness: { kind: "spawned" },
-        });
+        const { exitTimeoutMs, ...commandOptions } = options;
+        const command = await SubprocessApp.start(applicationRoot, { ...commandOptions, readiness: { kind: "spawned" } });
 
-        return await command.waitForFinishedRun(options.exitTimeoutMs);
+        return await command.waitForFinishedRun(exitTimeoutMs);
     }
 
     /**

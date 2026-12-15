@@ -4,12 +4,12 @@ import type { Subprocess } from "bun";
 
 /**
  * TypeScript's language server, `tsserver`, run as an editor runs it,
- * for the tests that pin what an editor sees: which tsconfig it gives a
- * file, where "go to definition" leads from a place in a file, and the
- * type errors it shows in a file. A layout of tsconfig files that
- * type-checks cleanly from the command line can still hand an editor
- * the wrong settings for a file, and only the language server shows
- * that.
+ * for the tests, and the release tooling's checks, that pin what an
+ * editor sees: which tsconfig it gives a file, where "go to definition"
+ * leads from a place in a file, and the type errors it shows in a file.
+ * A layout of tsconfig files that type-checks cleanly from the command
+ * line can still hand an editor the wrong settings for a file, and only
+ * the language server shows that.
  *
  * It runs the framework's own TypeScript with the Bun running the test,
  * and speaks the server's protocol over its standard streams: a request

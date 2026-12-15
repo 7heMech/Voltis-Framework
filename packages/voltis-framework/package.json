@@ -83,6 +83,7 @@
     "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit --tsBuildInfoFile tsconfig.$(uname).tsbuildinfo",
     "typecheck:declarations": "bun release/check-declarations.ts",
     "build:package": "bun release/build-package.ts",
+    "check:release": "bun release/check-release.ts",
     "prepublishOnly": "echo \"This folder is not what is published. Run 'bun run build:package' and publish the file it writes.\" && exit 1"
   },
   "bin": {

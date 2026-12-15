@@ -142,6 +142,17 @@ echo "cwd:$(pwd -P)"
 echo "argv:$*"
 `;
 
+/**
+ * The probe app's `package.json`, written into a scenario of its own so
+ * no other case's app has one: a script that says it ran, which
+ * `bun run` gives the arguments after its name.
+ */
+const PROBE_PACKAGE_MANIFEST = JSON.stringify({
+    name: "probe-scripts-app",
+    private: true,
+    scripts: { "probe-script": "echo script:probe-script" },
+});
+
 let fixturesRootPath: string;
 let composer: FixtureComposer;
 
@@ -163,6 +174,8 @@ beforeAll(async () =>
     await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", PROBE_BUNDLE_ENTRY), PROBE_BUNDLE);
     await writeFixtureFile(joinPath(fixturesRootPath, "probe-app", PROBE_EXECUTABLE_PATH), PROBE_EXECUTABLE);
     await chmod(joinPath(fixturesRootPath, "probe-app", PROBE_EXECUTABLE_PATH), 0o755);
+    await writeFixtureFile(joinPath(fixturesRootPath, "probe-scripts-app", "main.ts"), PROBE_MAIN);
+    await writeFixtureFile(joinPath(fixturesRootPath, "probe-scripts-app", "package.json"), PROBE_PACKAGE_MANIFEST);
 });
 
 afterAll(async () =>
@@ -262,6 +275,18 @@ describe("SubprocessApp", () =>
 
             expect(failure).toBeInstanceOf(Error);
             expect((failure as Error).message).toContain(`the executable "${PROBE_EXECUTABLE_PATH}" and the entry "${PROBE_BUNDLE_ENTRY}"`);
+        });
+
+        test("a Bun command given beside an entry is refused before anything is spawned, naming both", async () =>
+        {
+            const applicationRoot = await composer.compose("probe-scripts-app");
+            const failure = await FailureCapture.rejection(async () => await SubprocessApp.start(applicationRoot, {
+                entry: PROBE_BUNDLE_ENTRY,
+                bunCommand: "run",
+            }));
+
+            expect(failure).toBeInstanceOf(Error);
+            expect((failure as Error).message).toContain(`the entry "${PROBE_BUNDLE_ENTRY}" and the Bun command "run"`);
         });
 
         test("an output readiness resolves once its fragment is written, and gives the app no address", async () =>
@@ -413,6 +438,19 @@ describe("SubprocessApp", () =>
             expect(run.exit).toEqual({ exitCode: 0, signalCode: null });
             expect(run.standardOutput).toContain("entry:probe-bundle");
             expect(run.standardOutput).toContain('argv:["mail:prune"]');
+            expect(run.standardOutput).not.toContain("probe-variable:");
+        });
+
+        test("runToExit() passes a Bun command on, so `bun run` runs a script of the app's package.json, with the arguments after its name", async () =>
+        {
+            const run = await SubprocessApp.runToExit(await composer.compose("probe-scripts-app"), {
+                bunCommand: "run",
+                arguments: ["probe-script", "--from-the-run"],
+            });
+
+            expect(run.exit).toEqual({ exitCode: 0, signalCode: null });
+            expect(run.standardOutput).toContain("script:probe-script --from-the-run");
+            // main.ts writes this line first, so its absence shows bun ran the script, not main.ts.
             expect(run.standardOutput).not.toContain("probe-variable:");
         });
 

@@ -9,6 +9,7 @@
         "typecheck": "cd packages/voltis-framework && bun run typecheck && ./node_modules/.bin/tsc --noEmit -p ../create-voltis/tsconfig.json",
         "typecheck:declarations": "cd packages/voltis-framework && bun run typecheck:declarations",
         "build:package": "cd packages/voltis-framework && bun run build:package",
+        "check:release": "cd packages/voltis-framework && bun run check:release",
         "test:full": "bun run test:all:slow && bun run test:feature:all:slow && bun run test:live",
         "test:all": "cd packages/voltis-framework && bun test --parallel ./src/modules ./release ../create-voltis/tests",
         "test:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test --parallel ./src/modules ./release ../create-voltis/tests",
