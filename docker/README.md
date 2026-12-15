@@ -164,7 +164,7 @@ Turning plans on is genuinely expensive: `auto_explain.log_analyze` instruments 
 | 5174 | 5174 | dev server / HMR |
 | 5432 | 5432 | PostgreSQL |
 
-Change the host side in `.env.docker` if something on your machine already holds a port, then `up -d` to apply.
+Every port is published on all of your machine's network interfaces, so another device on your network, such as a phone, can open the dev server. Postgres is reachable the same way, and its superuser has the local default password `voltis`: on a network you do not trust, set `PUBLISH_ADDRESS=127.0.0.1` in `.env.docker` to keep every port to your machine. Change the host side in `.env.docker` if something on your machine already holds a port, then `up -d` to apply.
 
 ---
 
