@@ -227,6 +227,8 @@ Voltis normalises all route paths to have no trailing slash. If an incoming requ
 
 This redirect is generated at the routing layer, before method resolution. The destination URL preserves the original query string.
 
+The destination is always a path on the app's own origin. A path that starts with two slashes matches no route (an empty segment never fills a parameter or starts a `**`), so `//evil.example/` answers `404`, never a redirect to `//evil.example`, which a browser would read as another site's address.
+
 ---
 
 ## Domain and Subdomain Routing

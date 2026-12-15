@@ -101,4 +101,59 @@ describe("DynamicRouteMatcher", () => {
             });
         });
     });
+
+    // Regression: a parameter, a wildcard or the start of a greedy capture
+    // once matched an empty segment, so a path beginning `//` matched a route
+    // whose first segments are dynamic, and the trailing-slash redirect sent
+    // the browser to `Location: //evil.example`, another site.
+    describe("an empty segment, from two slashes in a row, matches no route", () => {
+        test("two leading slashes do not match a route whose first two segments are parameters", () => {
+            expect(matchDynamicRoute(["/:owner/:project"], "//evil.example")).toBeNull();
+        });
+
+        test("two leading slashes do not start a greedy capture at the root", () => {
+            expect(matchDynamicRoute(["/**"], "//evil.example/anything")).toBeNull();
+        });
+
+        test("an empty segment in the middle does not fill a parameter, so no handler sees an empty id", () => {
+            expect(matchDynamicRoute(["/users/:id/edit"], "/users//edit")).toBeNull();
+        });
+
+        test("an empty segment does not fill a single-segment wildcard", () => {
+            expect(matchDynamicRoute(["/files/*/meta"], "/files//meta")).toBeNull();
+        });
+
+        test("an empty segment does not fill a constrained parameter whose pattern allows an empty value", () => {
+            expect(matchDynamicRoute(["/files/:kind(\\d*)/meta"], "/files//meta")).toBeNull();
+        });
+
+        test("an empty segment does not start a greedy capture after a static prefix", () => {
+            expect(matchDynamicRoute(["/files/**"], "/files//etc/passwd")).toBeNull();
+        });
+
+        test("the same routes still match their ordinary paths", () => {
+            expect(matchDynamicRoute(["/:owner/:project"], "/voltis/framework")).toEqual({
+                compiledPath: "/:owner/:project",
+                params: { owner: "voltis", project: "framework" },
+            });
+            expect(matchDynamicRoute(["/files/:kind(\\d*)/meta"], "/files/42/meta")).toEqual({
+                compiledPath: "/files/:kind(\\d*)/meta",
+                params: { kind: "42" },
+            });
+        });
+
+        test("a greedy capture that has started still takes the rest of the path, empty segments included", () => {
+            expect(matchDynamicRoute(["/files/**"], "/files/a//b")).toEqual({
+                compiledPath: "/files/**",
+                params: { greedyWildcard: "a//b" },
+            });
+        });
+
+        test("a greedy route at the root still matches the root itself, with an empty capture", () => {
+            expect(matchDynamicRoute(["/**"], "/")).toEqual({
+                compiledPath: "/**",
+                params: { greedyWildcard: "" },
+            });
+        });
+    });
 });

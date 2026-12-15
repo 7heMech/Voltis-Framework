@@ -28,6 +28,7 @@ import { RouteGroupRegistrar } from "#voltis/modules/Http/Routing/RouteGroupRegi
 import { DuplicateFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
 import { RegexRouteMatcher } from "#voltis/modules/Http/Routing/RegexRouteMatcher";
 import { StaticRouteTable } from "#voltis/modules/Http/Routing/StaticRouteTable";
+import { SameOriginPath } from "#voltis/modules/Http/Url/SameOriginPath";
 import { isControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
 import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { ServedRoute } from "#voltis/modules/Http/Routing/Types/ServedRoute";
@@ -958,9 +959,13 @@ export class Router
 
         if (options.shouldRedirectTrailingSlash)
         {
+            // The matcher never matches a path that starts with an empty
+            // segment, so this path cannot start with `//`. It still goes
+            // through SameOriginPath, as every other redirect the framework
+            // builds does, so no later change can make it another site's address.
             return {
                 status: "redirect",
-                location: options.pathWithQueryString,
+                location: SameOriginPath.coerce(options.pathWithQueryString),
                 statusCode: HttpStatus.PERMANENT_REDIRECT,
             };
         }

@@ -29,6 +29,9 @@ export type CompiledDynamicRouting = {
 
 export class DynamicRouteCompiler
 {
+    /** A greedy capture in the regex fallback: empty, or starting with a character other than `/`. */
+    private static readonly GREEDY_CAPTURE_PATTERN: string = "((?:[^/].*)?)";
+
     private readonly entries: readonly DynamicRouteCompileEntry[];
     private readonly rootNode: MutableDynamicRouteNode;
     private readonly regexRouteMatcherInputs: RegexRouteMatcherInput[];
@@ -247,6 +250,9 @@ export class DynamicRouteCompiler
         const patternSegments = hasGreedyTail ? segments.slice(0, -1) : segments;
         const routePattern = patternSegments.map((segment) => {
 
+            // As in the trie, no capture starts on an empty segment: a
+            // parameter or a wildcard takes at least one character, and a
+            // greedy capture is empty or starts with a character other than `/`.
             switch (segment.kind)
             {
                 case RoutePatternSegmentKind.STATIC:
@@ -254,14 +260,14 @@ export class DynamicRouteCompiler
                 case RoutePatternSegmentKind.PARAM:
                     if (segment.constraintSource !== null)
                     {
-                        return `((?:${segment.constraintSource}))`;
+                        return `((?=[^/])(?:${segment.constraintSource}))`;
                     }
 
                     return "([^/]+)";
                 case RoutePatternSegmentKind.WILDCARD:
                     return "([^/]+)";
                 case RoutePatternSegmentKind.GREEDY:
-                    return "(.*)";
+                    return DynamicRouteCompiler.GREEDY_CAPTURE_PATTERN;
                 default:
                     return "";
             }
@@ -270,7 +276,7 @@ export class DynamicRouteCompiler
 
         if (hasGreedyTail)
         {
-            return new RegExp(`^/${routePattern}(?:/(.*))?$`);
+            return new RegExp(`^/${routePattern}(?:/${DynamicRouteCompiler.GREEDY_CAPTURE_PATTERN})?$`);
         }
 
         return new RegExp(`^/${routePattern}$`);

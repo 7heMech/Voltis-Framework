@@ -28,7 +28,7 @@ export function registerOrdersRoutes(router: Router): void
 - **`HttpGroup.Auth`** refuses a visitor who is not signed in, and nothing else. It goes beside the web group, `[HttpGroup.Web, HttpGroup.Auth]`; alone it fails with `AuthNotStartedError`, a 500. **`HttpGroup.Api`** is for routes another program calls, with no session and no CSRF check. `shared/SharedModule.ts` fills all three; a feature module never registers them again.
 - **A group** takes `prefix`, `name` and `middleware`, and nests. A route names a bound action (`OrderController.index`) or a closure, which has no constructor, so nothing is injected into it.
 - **A Vue page reads from `/data/…` and changes through `/action/…`,** and its own address answers with the shell: `voltis-front-end.md` covers those routes.
-- **Name every route** with `.name('orders.index')`, and build links and redirects from the name. A parameter is `:id`, read as text from `context.request.params.id`; keep a constraint such as `'/orders/:id(\\d+)'` to one character class with one repetition, since a pattern that can backtrack lets any visitor slow the whole server.
+- **Name every route** with `.name('orders.index')`, and build links and redirects from the name. A parameter is `:id`, read as text from `context.request.params.id`, and never empty, since `/orders//edit` matches no parameter; keep a constraint such as `'/orders/:id(\\d+)'` to one character class with one repetition, since a pattern that can backtrack lets any visitor slow the whole server.
 
 ## Controllers
 
