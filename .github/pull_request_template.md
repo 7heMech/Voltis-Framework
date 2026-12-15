@@ -2,6 +2,10 @@
 
 <!-- What does this PR change and why? Keep it short — the diff covers the "what", focus on the "why". -->
 
+## Release notes
+
+<!-- One line for the GitHub release, in an app developer's words, or "None" for a change no app sees. A breaking change also says what an app changes. -->
+
 ## Checklist
 
 - [ ] Tests added or updated where appropriate
@@ -9,6 +13,9 @@
 - [ ] Documentation updated under `packages/voltis-framework/docs` (and `docs/README.md` index if structure changed)
 - [ ] `apps/example-app/` and `packages/create-voltis/template/` each take this PR's framework changes where they apply: a new setting, a renamed API or a changed convention. They are kept up to date with the framework, not made the same as each other
 - [ ] Claude rules under `.claude/rules/` updated if conventions or patterns changed
+- [ ] AI guidance under `packages/voltis-framework/agents/` updated if an API, a convention, a command or a default an app uses changed
+- [ ] Breaking change considered: a change that breaks something an app uses waits for the next minor release, and the release notes say what an app changes
+- [ ] A new or updated dependency follows `.claude/rules/voltis-versions-and-dependencies.md`: declared exactly (or patch releases only, `~`, for a console-drawing package), with `bun audit` reporting nothing
 - [ ] Security implications considered (input validation, auth, secrets, injection, minification safety)
 - [ ] Built with `bun voltis build --minify` if changes touch DI registration, module discovery, exception dispatch, controllers, routing, or any reflection-adjacent feature
 
@@ -20,6 +27,7 @@
 - [ ] `bun run test:all` — full framework unit + integration suite
   - [ ] `bun run test:all:slow` — the slow-gated cases (`/run-ci` always runs the `:slow` variants)
 - [ ] `bun run test:e2e:build` — e2e build smoke test
+- [ ] `bun run check:release` — builds both packages and checks an app `create-voltis` makes from them. Run it for a change to the starter, `create-voltis`, the framework's `files` list or anything an installed app reads. Needs the network.
 - [ ] `bun run test:feature:all` — feature test suite
   - [ ] `bun run test:feature:all:slow` — the slow-gated feature cases
 - [ ] `bun run test:live` — every module's live tier in one run, against the dev container's `voltis_test` database. CI does not run the live tiers, so run this by hand, or the tier of each module the PR touches:
