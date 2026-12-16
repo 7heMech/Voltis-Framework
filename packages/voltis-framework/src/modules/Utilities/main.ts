@@ -18,6 +18,7 @@ export { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
 // See `docs/utilities/string-leaf-walker.md`.
 export { StringLeafWalker } from "#voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 export type { StringLeafTransform } from "#voltis/modules/Utilities/StringLeafWalker/Types/StringLeafTransform";
+export type { StringLeafWalkOptions } from "#voltis/modules/Utilities/StringLeafWalker/Types/StringLeafWalkOptions";
 
 // `PromiseSettlement` — bounded waiting on a promise ("did it settle within this window?") with
 // leak-free timers and a deliberate choice of what a rejection means: `settledWithin` absorbs it,

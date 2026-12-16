@@ -11,6 +11,7 @@ import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/Forwa
 import type { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { TrustedHostNotConfiguredError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { HttpRequestBody } from "#voltis/modules/Http/HttpRequestBody";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
 import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
 import type { RequestBodyStream } from "#voltis/modules/Http/Streaming/RequestBodyStream";
@@ -102,6 +103,12 @@ export type RequestConnectionOptions = {
      * `http.requestId.enabled` is off. `null` when omitted (direct construction in tests).
      */
     readonly requestId?: string | null;
+    /**
+     * Holds a JSON body to the `http.jsonBody` limits, threaded by the
+     * server from the configured guard. The default limits when omitted
+     * (direct construction in tests), so a request is never without them.
+     */
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -207,7 +214,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
         const requestPathDetails = extractRequestPathDetails(bunRequest.url);
         const headers = bunRequest.headers;
-        const body = new HttpRequestBody(bunRequest);
+        const body = new HttpRequestBody(bunRequest, options.jsonBodyShapeGuard ?? JsonBodyShapeGuard.standard());
         const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
         const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();

@@ -185,6 +185,24 @@ export const httpConfig: HttpConfigShape = {
         maxFields: 1000,
     },
 
+    /**
+     * Limits on the shape of a JSON request body, checked as soon as it is parsed, before
+     * any input transform or handler reads it. A body under maxBodySize can still nest deeply
+     * or hold millions of values, and reading every one of them holds up the server. A body
+     * past either limit is refused with 400. OPTIONAL: omit the block (or a key) and these
+     * defaults apply; a value that is not a positive whole number fails the boot.
+     */
+    jsonBody: {
+        // The most arrays and objects nested one inside another ([[1]] is 2). Default 64.
+        maxDepth: 64,
+
+        /**
+         * The most values in a body, every array, object, string, number, boolean and null
+         * counted. Raise it for a route that takes large batches in one request. Default 100000.
+         */
+        maxValues: 100_000,
+    },
+
     // Response streaming (response.stream() / response.eventStream()).
     streaming: {
         /**

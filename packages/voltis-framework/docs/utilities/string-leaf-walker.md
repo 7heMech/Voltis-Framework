@@ -18,11 +18,16 @@ It exists because walking a parsed body to normalise its strings is fiddly to ge
 A single static method:
 
 ```typescript
-StringLeafWalker.walk(value: unknown, transformLeaf: (leaf: string, key: string | null, path: readonly string[]) => unknown): unknown
+StringLeafWalker.walk(
+    value: unknown,
+    transformLeaf: (leaf: string, key: string | null, path: readonly string[]) => unknown,
+    options?: { skipProperty?: (propertyName: string) => boolean },
+): unknown
 ```
 
-- **`value`** — any parsed value: an object, an array, a scalar, or `null`. Nested objects and arrays are recursed into to any depth.
-- **`transformLeaf`** — called once for every string leaf reached, with the string and its key. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change. The key is the name of the object property the string is the value of. A string inside an array has the key of the property that holds the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is the root value, or that sits in an array no property holds, has the key `null`. The third argument is the string's path: the names of the properties from the root down to it, the last of which is its key. An array's positions are not names, so the string in `{ user: { roles: ["admin"] } }` has the path `["user", "roles"]`, and a root string has an empty path. `TrimStrings` reads the path to leave a password field, and everything nested under one, untrimmed. The function's type is exported as `StringLeafTransform`.
+- **`value`** — any parsed value: an object, an array, a scalar, or `null`. Nested objects and arrays are walked into to any depth: the walk keeps its own stack, so a deep structure cannot overflow the call stack, and its time grows with the structure's size alone.
+- **`transformLeaf`** — called once for every string leaf reached, with the string and its key. Its return value replaces that leaf. It may return a non-string (`ConvertEmptyStringsToNull` returns `null` for `""`), so the leaf type can change. The key is the name of the object property the string is the value of. A string inside an array has the key of the property that holds the array, so every element of `tags: ["a", "b"]` has the key `tags`. A string that is the root value, or that sits in an array no property holds, has the key `null`. The third argument is the string's path: the names of the properties from the root down to it, the last of which is its key. An array's positions are not names, so the string in `{ user: { roles: ["admin"] } }` has the path `["user", "roles"]`, and a root string has an empty path. The path is one array the walk adds a name to as it enters a property and takes it off as it leaves, so it is valid during the call only: copy it (`[...path]`) to keep it. The function's type is exported as `StringLeafTransform`.
+- **`options.skipProperty`** — asked once about each object property the walk reaches, by name. A property it answers `true` for is left as it is, with everything nested under it, and none of its strings is passed to `transformLeaf`. `TrimStrings` uses it to leave a password field, and everything nested under one, untrimmed, judging each field's name once however many strings it holds. The options' type is exported as `StringLeafWalkOptions`.
 - **Returns** the root, transformed. For a container (object / array) that is the **same reference** you passed in, now mutated; for a bare string root it is the new value (strings are immutable, so there is nothing to mutate in place).
 
 ```typescript
@@ -48,15 +53,16 @@ export class UppercaseStrings implements InputTransform
 }
 ```
 
-Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is "do X to every string", one that leaves some fields alone included: the key and the path it passes say where each string sits, as `TrimStrings` uses them to leave a password field as it was typed. Reshape by hand only when the transform changes the structure itself (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
+Add the class to your kernel's `inputTransforms` list and it runs over every request body, before your handler. Reach for the walker whenever a transform is "do X to every string", one that leaves some fields alone included: `skipProperty` leaves a field and everything under it alone, as `TrimStrings` uses it to leave a password field as it was typed, and the key and the path say where each string sits. Reshape by hand only when the transform changes the structure itself (see [Writing your own transform](../core-concepts/http/input-transforms.md#writing-your-own-transform)).
 
 ## The safety contract
 
 `walk` is deliberately conservative about what counts as a structure to recurse into, and careful about how it writes back:
 
-- **Only plain objects and arrays are recursed into.** A value whose prototype is `Object.prototype` or `null` (a literal, a `JSON.parse` result, an `Object.create(null)` record) is treated as a record; **everything else is returned untouched.** A `File` part, a `Date`, or any class instance is never walked into and never has its string-bearing fields rewritten — so a multipart file passes through intact.
+- **Only plain objects and arrays are walked into.** A value whose prototype is `Object.prototype` or `null` (a literal, a `JSON.parse` result, an `Object.create(null)` record) is treated as a record; **everything else is returned untouched.** A `File` part, a `Date`, or any class instance is never walked into and never has its string-bearing fields rewritten — so a multipart file passes through intact.
 - **Prototype-pollution safe.** `JSON.parse` can surface `__proto__`, `constructor`, or `prototype` as *own, enumerable* data keys while leaving the real prototype in place. Writing those back with a bare `record[key] = …` could hit `Object.prototype`'s setter and pollute every object in the process. The walker writes the dangerous keys with `Object.defineProperty` instead, so the own value is still transformed but the prototype is never touched. A malicious body can never reach `Object.prototype`.
 - **Non-strings are left alone.** Numbers, booleans, `null`, `undefined`, `bigint` — only string leaves are passed to `transformLeaf`.
+- **Each container once.** A container reached twice is transformed once, and a structure that holds itself is walked once, so the walk always ends.
 
 ## The one sharp edge: it mutates in place
 

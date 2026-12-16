@@ -19,6 +19,7 @@ import type { ResolvedStreamingConfig } from "#voltis/modules/Http/Streaming/Con
 import type { RequestAuthBinding } from "#voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
 import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
@@ -60,6 +61,9 @@ export type HttpServerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded into each request at construction.
     readonly inputExpander: BracketKeyExpander;
+    // Holds each request's JSON body to the `http.jsonBody` limits; threaded
+    // into each request at construction. The default limits when omitted.
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard | undefined;
     // Resolved streaming settings (SSE heartbeat interval), threaded from the
     // merged config by SystemKernel like `globalMaxBodySize`. Omitted on
     // headless boots — the response helpers then use the framework default.
@@ -167,6 +171,7 @@ export class HttpServer
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly jsonBodyShapeGuard: JsonBodyShapeGuard;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly authBinding: RequestAuthBinding | undefined;
@@ -206,6 +211,7 @@ export class HttpServer
         this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.jsonBodyShapeGuard = options.jsonBodyShapeGuard ?? JsonBodyShapeGuard.standard();
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.authBinding = options.authBinding;
@@ -344,6 +350,7 @@ export class HttpServer
                         cookieResolver: this.cookieManager,
                         urlGenerator: this.urlGenerator,
                         inputExpander: this.inputExpander,
+                        jsonBodyShapeGuard: this.jsonBodyShapeGuard,
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,

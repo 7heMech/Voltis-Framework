@@ -340,11 +340,12 @@ Every transform is resolved through the service container from the class you lis
 
 ### The leaf walker
 
-The built-ins share one recursive traversal, [`StringLeafWalker`](../../utilities/string-leaf-walker.md) — a public `voltis/utilities` primitive your own transforms can use too (see [Writing your own transform](#writing-your-own-transform)). Its safety contract is worth knowing because it shapes what a transform sees:
+The built-ins share one traversal, [`StringLeafWalker`](../../utilities/string-leaf-walker.md) — a public `voltis/utilities` primitive your own transforms can use too (see [Writing your own transform](#writing-your-own-transform)). Its safety contract is worth knowing because it shapes what a transform sees:
 
 - **Only plain objects and arrays are recursed into.** A `File` part, a `Date`, or any other non-plain object is returned untouched — so a **multipart file is never walked**, and a class instance in a JSON-derived structure is left alone.
 - **Prototype-pollution safe.** `JSON.parse` can surface `__proto__` as an own key; the walker writes the dangerous keys (`__proto__`, `constructor`, `prototype`) with an own-property definition rather than a plain assignment, so a malicious body can never reach `Object.prototype`.
 - **Transformed in place, then frozen.** The parsed structure is mutated once during the build, then frozen, so every accessor that shares it sees the same transformed data.
+- **Time that grows with the body's size alone.** The walk keeps its own stack, so no depth overflows it, and `TrimStrings` judges each field's name once, as the walk reaches it, rather than once for every string under it. A JSON body is held to the [JSON body limits](./request-size-limits.md#the-shape-of-a-json-body) before any transform runs.
 
 If you write a transform that operates per-string (like the built-ins), this is the kind of walk you want — recurse plain objects and arrays, leave everything else alone.
 

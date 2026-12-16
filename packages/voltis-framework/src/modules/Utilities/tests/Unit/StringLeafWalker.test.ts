@@ -469,15 +469,123 @@ describe("StringLeafWalker.walk — the path each leaf is handed", () => {
         expect(pathsHandedOver(["bare", [{ deep: "d" }]])).toEqual([["bare", []], ["d", ["deep"]]]);
     });
 
-    test("each leaf is handed a path of its own: a sibling's walk never adds to it", () => {
+    // Regression: a path copied at every level cost time and memory that grew with the
+    // depth times the number of strings, which let one nested request body hold the
+    // server for seconds. The walk now shares one path, valid during the call.
+    test("every leaf is handed the walker's one path, which is valid during the call: a copy keeps it, the array itself moves on", () => {
         const handedPaths: (readonly string[])[] = [];
+        const copiedPaths: (readonly string[])[] = [];
 
         StringLeafWalker.walk({ a: { b: "1" }, c: "2" }, (leaf, _key, path) => {
             handedPaths.push(path);
+            copiedPaths.push([...path]);
 
             return leaf;
         });
 
-        expect(handedPaths).toEqual([["a", "b"], ["c"]]);
+        expect(copiedPaths).toEqual([["a", "b"], ["c"]]);
+        expect(handedPaths[0]).toBe(handedPaths[1]);
+        expect(handedPaths[0]).toEqual([]);
+    });
+
+    test("the path is the same length when a leaf is reached however many siblings came before it", () => {
+        const pathLengths: number[] = [];
+        const siblings = Object.fromEntries(Array.from({ length: 50 }, (_unused, index) => [`field${index}`, { inner: "x" }]));
+
+        StringLeafWalker.walk(siblings, (leaf, _key, path) => {
+            pathLengths.push(path.length);
+
+            return leaf;
+        });
+
+        expect(pathLengths).toEqual(Array.from({ length: 50 }, () => 2));
+    });
+});
+
+describe("StringLeafWalker.walk — properties a walk is told to skip", () => {
+    test("a property skipProperty answers true for is left as it is, with everything nested under it", () => {
+        const input = { name: " a ", password: { current: " b ", history: [" c "] }, user: { password_hint: " d " } };
+
+        StringLeafWalker.walk(input, (leaf) => leaf.trim(), { skipProperty: (propertyName) => propertyName.includes("password") });
+
+        expect(input).toEqual({ name: "a", password: { current: " b ", history: [" c "] }, user: { password_hint: " d " } });
+    });
+
+    // Regression: deciding whether to skip by reading the whole path at every
+    // string made the cost the depth times the number of strings.
+    test("each property is asked about once, however many strings sit under it", () => {
+        const askedAbout: string[] = [];
+        const input = { list: Array.from({ length: 1_000 }, () => "x"), nested: { inner: ["y", "z"] } };
+
+        StringLeafWalker.walk(input, (leaf) => leaf, {
+            skipProperty: (propertyName) => {
+                askedAbout.push(propertyName);
+
+                return false;
+            },
+        });
+
+        expect(askedAbout).toEqual(["list", "nested", "inner"]);
+    });
+
+    test("an array's elements are never asked about, since a position is not a name", () => {
+        const askedAbout: string[] = [];
+
+        StringLeafWalker.walk(["a", ["b"]], (leaf) => leaf, {
+            skipProperty: (propertyName) => {
+                askedAbout.push(propertyName);
+
+                return true;
+            },
+        });
+
+        expect(askedAbout).toEqual([]);
+    });
+});
+
+describe("StringLeafWalker.walk — any depth, and each container once", () => {
+    test("a structure nested 100,000 deep is walked without overflowing the call stack", () => {
+        const input = JSON.parse(`${"[".repeat(100_000)}" deep "${"]".repeat(100_000)}`) as unknown;
+
+        StringLeafWalker.walk(input, (leaf) => leaf.trim());
+
+        let innermost: unknown = input;
+
+        while (Array.isArray(innermost))
+        {
+            innermost = innermost[0];
+        }
+
+        expect(innermost).toBe("deep");
+    });
+
+    // Regression: the path was copied at every level of an object and every string
+    // read the whole of it, so a body 4,000 deep around 200,000 strings took over
+    // ten seconds. The walk now costs time that grows with the size alone.
+    test("4,000 nested objects around 200,000 strings are walked in well under two seconds", () => {
+        const input = JSON.parse(`${'{"a":'.repeat(4_000)}[${Array.from({ length: 200_000 }, () => '" x "').join(",")}]${"}".repeat(4_000)}`) as unknown;
+        const started = performance.now();
+
+        StringLeafWalker.walk(input, (leaf) => leaf.trim(), { skipProperty: (propertyName) => propertyName.includes("password") });
+
+        expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+    test("a container reached twice is transformed once", () => {
+        const shared = { label: "x" };
+
+        StringLeafWalker.walk({ first: shared, second: shared }, (leaf) => `${leaf}!`);
+
+        expect(shared.label).toBe("x!");
+    });
+
+    test("a structure that holds itself is walked once, and the walk ends", () => {
+        const looped: Record<string, unknown> = { label: "x" };
+
+        looped["self"] = looped;
+
+        StringLeafWalker.walk(looped, (leaf) => `${leaf}!`);
+
+        expect(looped["label"]).toBe("x!");
     });
 });

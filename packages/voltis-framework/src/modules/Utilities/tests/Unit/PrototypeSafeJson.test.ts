@@ -273,3 +273,43 @@ describe("PrototypeSafeJson", () => {
         });
     });
 });
+
+describe("PrototypeSafeJson — any depth JSON.parse reads", () => {
+    // Regression: the recursive walk overflowed the call stack on a document
+    // nested 100,000 deep, which JSON.parse reads, throwing RangeError.
+    test("parse() reads a document nested 100,000 deep without overflowing the call stack", () => {
+        const parsed = PrototypeSafeJson.parse<unknown[]>(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+
+        expect(Array.isArray(parsed)).toBe(true);
+    });
+
+    test("a dangerous key deep in such a document is still refused, naming where it sits", () => {
+        const failure = captureFailure(() => PrototypeSafeJson.parse(`${"[".repeat(5_000)}{"__proto__":{}}${"]".repeat(5_000)}`));
+
+        expect(failure).toBeInstanceOf(DangerousJsonKeyError);
+        expect((failure as DangerousJsonKeyError).jsonPath).toBe(`$${"[0]".repeat(5_000)}`);
+    });
+
+    test("the first dangerous key in the document's order is the one refused", () => {
+        const failure = captureFailure(() => PrototypeSafeJson.parse('{"a":[{"ok":1},{"__proto__":{}}],"b":{"__proto__":{}}}'));
+
+        expect((failure as DangerousJsonKeyError).jsonPath).toBe("$.a[1]");
+    });
+
+    test("the strip action takes a dangerous key out deep in such a document and keeps the rest", () => {
+        const parsed = PrototypeSafeJson.parse<unknown[]>(
+            `${"[".repeat(5_000)}{"__proto__":{"polluted":true},"kept":1}${"]".repeat(5_000)}`,
+            { dangerousKeys: "strip" }
+        );
+
+        let innermost: unknown = parsed;
+
+        while (Array.isArray(innermost))
+        {
+            innermost = innermost[0];
+        }
+
+        expect(Object.hasOwn(innermost as object, "__proto__")).toBe(false);
+        expect(innermost).toEqual({ kept: 1 });
+    });
+});

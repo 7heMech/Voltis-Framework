@@ -15,6 +15,7 @@ export { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
 export { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
 export { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
 export { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+export { InputLimitExceededException } from "#voltis/modules/Http/Exceptions/InputLimitExceededException";
 export { MalformedRouteParameterException } from "#voltis/modules/Http/Exceptions/MalformedRouteParameterException";
 export { UnsafeRouteParameterException } from "#voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 export { UnsafeInputKeyException } from "#voltis/modules/Http/Exceptions/UnsafeInputKeyException";

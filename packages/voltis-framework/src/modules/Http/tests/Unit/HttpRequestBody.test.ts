@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { HttpRequestBody } from "#voltis/modules/Http/HttpRequestBody";
 import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
@@ -395,6 +397,70 @@ describe("HttpRequestBody", () =>
 
             expect(await arrayBody.json<number[]>()).toEqual([1, 2, 3]);
             expect(await scalarBody.json<string>()).toBe("hello");
+        });
+    });
+
+    describe("json() holds a body to the JSON body limits before anything else walks it", () =>
+    {
+        // Regression: no limit on a JSON body's shape let one nested body inside the
+        // byte limit hold the server for seconds in the input transforms, and a body
+        // nested 100,000 deep overflow the call stack in a later walk and answer 500.
+        test("a body nested deeper than the limit is refused with MalformedInputException (400), and the input transforms never see it", async () =>
+        {
+            let transformRuns = 0;
+            const body = new HttpRequestBody(createJsonRequest("[[[[1]]]]"), new JsonBodyShapeGuard({ maxDepth: 3 }));
+
+            body.applyInputTransformRunner((input) =>
+            {
+                transformRuns += 1;
+
+                return input;
+            });
+
+            const caught = await captureRejection(body.json());
+
+            expect(caught).toBeInstanceOf(MalformedInputException);
+            expect((caught as MalformedInputException).statusCode).toBe(400);
+            expect(transformRuns).toBe(0);
+        });
+
+        test("the limit is checked before the prototype-key check: a body past it with a __proto__ key is refused for its shape", async () =>
+        {
+            const caught = await captureRejection(
+                new HttpRequestBody(createJsonRequest("{\"__proto__\":{\"a\":[1]}}"), new JsonBodyShapeGuard({ maxDepth: 2 })).json()
+            );
+
+            expect(caught).toBeInstanceOf(MalformedInputException);
+        });
+
+        test("a body nested 100,000 deep is refused with a 400 under the default limits, not a RangeError", async () =>
+        {
+            const caught = await captureRejection(new HttpRequestBody(createJsonRequest(`${"[".repeat(100_000)}${"]".repeat(100_000)}`)).json());
+
+            expect(caught).toBeInstanceOf(MalformedInputException);
+            expect((caught as MalformedInputException).clientMessage).toBe(
+                "The request body nests arrays and objects more deeply than this server accepts."
+            );
+        });
+
+        test("a body built with no guard is held to the default limits, and one inside them parses", async () =>
+        {
+            const insideLimits = `${"[".repeat(JsonBodyShapeGuard.DEFAULT_MAX_DEPTH)}${"]".repeat(JsonBodyShapeGuard.DEFAULT_MAX_DEPTH)}`;
+            const pastLimits = `[${insideLimits}]`;
+
+            expect(await new HttpRequestBody(createJsonRequest(insideLimits)).json()).toBeArray();
+            expect(await captureRejection(new HttpRequestBody(createJsonRequest(pastLimits)).json())).toBeInstanceOf(MalformedInputException);
+        });
+
+        test("a refused body is refused again on a second read, as every parse rejection is memoised", async () =>
+        {
+            const body = new HttpRequestBody(createJsonRequest("[1,2,3]"), new JsonBodyShapeGuard({ maxValues: 3 }));
+
+            const firstRefusal = await captureRejection(body.json());
+            const secondRefusal = await captureRejection(body.json());
+
+            expect(firstRefusal).toBeInstanceOf(MalformedInputException);
+            expect(secondRefusal).toBe(firstRefusal);
         });
     });
 

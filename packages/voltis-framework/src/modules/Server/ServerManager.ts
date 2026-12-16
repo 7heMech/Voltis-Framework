@@ -11,6 +11,7 @@ import type { ResolvedStreamingConfig } from "#voltis/modules/Http/Streaming/Con
 import type { RequestAuthBinding } from "#voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
 import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import type { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { Router } from "#voltis/modules/Http/main";
 import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -48,6 +49,9 @@ export type ServerManagerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded through to the server for request construction.
     readonly inputExpander: BracketKeyExpander;
+    // Holds each request's JSON body to the `http.jsonBody` limits; threaded
+    // through to the server. The server uses the default limits when omitted.
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard | undefined;
     // Resolved streaming settings (SSE heartbeat interval)
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     // The session system, threaded through to the kernel and each request's
@@ -100,6 +104,7 @@ export class ServerManager
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly jsonBodyShapeGuard: JsonBodyShapeGuard | undefined;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly authBinding: RequestAuthBinding | undefined;
@@ -126,6 +131,7 @@ export class ServerManager
         this.exceptionHandlers = options.exceptionHandlers ?? [];
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.jsonBodyShapeGuard = options.jsonBodyShapeGuard;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.authBinding = options.authBinding;
@@ -153,6 +159,7 @@ export class ServerManager
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
             inputExpander: this.inputExpander,
+            jsonBodyShapeGuard: this.jsonBodyShapeGuard,
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
             authBinding: this.authBinding,

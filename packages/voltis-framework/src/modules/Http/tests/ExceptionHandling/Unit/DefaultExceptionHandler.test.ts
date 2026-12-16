@@ -18,6 +18,8 @@ import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/Ser
 import { NotAcceptableException } from "#voltis/modules/Http/Exceptions/NotAcceptableException";
 import { ConflictingForwardedHeadersException } from "#voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
 import { UntrustedHostException } from "#voltis/modules/Http/Exceptions/UntrustedHostException";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { InputLimitExceededException } from "#voltis/modules/Http/Exceptions/InputLimitExceededException";
 import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeilingRejection";
 import { InvalidHttpDateError } from "#voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { EntityNotFoundError } from "#voltis/modules/Database/Errors/EntityNotFoundError";
@@ -1054,6 +1056,66 @@ describe("DefaultExceptionHandler", () => {
                 expect(records[0]?.level).toBe(LogLevel.DEBUG);
                 expect(records[0]?.message).toContain("'http.trustedHosts'");
                 expect(records[0]?.context["host"]).toBe("a".repeat(200));
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("an input limit's refusals are recorded for the server", () => {
+        test("a refusal by an input limit is recorded at debug level with the setting and its value, which the client is not told", async () => {
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+            // The refusals are recorded at debug level, which the
+            // capturing logger's default level leaves out.
+            getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+            const refusal = new InputLimitExceededException(
+                "The request body holds more than 100000 values, the 'http.jsonBody.maxValues' limit.",
+                "http.jsonBody.maxValues",
+                100_000,
+                { clientMessage: "The request body holds more values than this server accepts." }
+            );
+
+            try
+            {
+                const context = createContext("/test");
+
+                new DefaultExceptionHandler().report(refusal, context);
+                await log().flush();
+                await new DefaultExceptionHandler().render(refusal, context);
+
+                const records = transport.records().filter((record) => record.channel === "HTTP");
+
+                expect(records).toHaveLength(1);
+                expect(records[0]?.level).toBe(LogLevel.DEBUG);
+                expect(records[0]?.message).toContain("past one of the input limits in config/http.ts");
+                expect(records[0]?.context["code"]).toBe("malformed_input");
+                expect(records[0]?.context["setting"]).toBe("http.jsonBody.maxValues");
+                expect(records[0]?.context["limit"]).toBe(100_000);
+                expect(JSON.stringify(await readResponseBody(context))).not.toContain("http.jsonBody");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        // A MalformedInputException is public, so an application can throw it for input it
+        // cannot accept. Recording it as an input limit's refusal would send an operator to
+        // a setting that had nothing to do with it.
+        test("a MalformedInputException an application throws is not recorded, since no input limit refused it", async () => {
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+            getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                new DefaultExceptionHandler().report(new MalformedInputException("The import file names no columns."), createContext("/test"));
+                await log().flush();
+
+                expect(transport.records().filter((record) => record.channel === "HTTP")).toEqual([]);
             }
             finally
             {

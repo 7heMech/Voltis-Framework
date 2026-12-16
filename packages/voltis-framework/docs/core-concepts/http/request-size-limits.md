@@ -175,24 +175,61 @@ In practice, clients only see Bun's terse form for bodies more than 4 MiB beyond
 
 ---
 
+## The shape of a JSON body
+
+The byte cap bounds how large a body is, not how much work it takes to read. A JSON body well inside 16 MiB can nest thousands of levels deep or hold millions of values, and the framework walks every value of a JSON body more than once before your handler runs: the check for keys that could change an object's prototype, the [input transforms](./input-transforms.md), and the freeze that makes the parsed body read-only. Each walk runs on the server's one thread, so while it runs, no other request is answered.
+
+So a JSON body is held to two limits on its shape as soon as it is parsed, before anything else reads it:
+
+| Setting | Default | Counts |
+| --- | --- | --- |
+| `jsonBody.maxDepth` | 64 | Arrays and objects nested one inside another: `[[1]]` is 2, a lone string or number 0 |
+| `jsonBody.maxValues` | 100,000 | Every value in the body, each array, object, string, number, boolean and `null`, the outermost included |
+
+A body past either limit is refused with **`400 Bad Request`** and the code `malformed_input`, and the handler never runs. The client is told which limit its body broke, never the limit's value or its setting:
+
+```json
+{ "code": "malformed_input", "message": "400 The request body nests arrays and objects more deeply than this server accepts." }
+```
+
+A refusal is an `InputLimitExceededException`, a `MalformedInputException` that names the setting and its value (`limitSetting`, `limit`), so a handler mapped to either class claims it. The default handler records each one at debug level, with the setting and its value, so a request your application should accept, refused by a limit set too low, can be found in the log.
+
+The defaults sit well above what a form or an ordinary API call sends. A route that takes large batches in one request, such as an import of many thousands of rows, may need a higher `maxValues`:
+
+```typescript
+// config/http.ts
+export const httpConfig: HttpConfigShape = {
+    // …
+    jsonBody: {
+        maxDepth: 64,
+        maxValues: 500_000,
+    },
+};
+```
+
+The block is optional: leave it out, or leave a key out, and the default applies. The limits apply to every route, so raising one for a single route raises it for all; a route that takes a very large batch is often better served by streaming the body with [`request.bodyStream()`](./request-body-streaming.md). A form body and a query string have limits of their own, `http.bracketExpansion` (see [Input expansion](./input-expansion.md)), and an XML body's parser limits its nesting itself.
+
+---
+
 ## Caveats and current limits
 
 - **The buffered accessors materialise the full body before your handler reads it.** `json()`, `text()`, and friends buffer once and memoise; the cap bounds how large that buffer can be. For payloads that should never be buffered at all, [`request.bodyStream()`](./request-body-streaming.md) reads chunk by chunk under the same per-route limit, with memory bounded to the limit plus one in-flight chunk.
 - **On the buffered path, chunked or untruthfully-declared bodies transiently buffer up to the ceiling, not the route's limit.** The body-read check fires on actual bytes *after* they arrive, so a chunked body can occupy up to the transport ceiling (your largest limit plus 4 MiB) in memory before its `413` — parsing and validation are still fully protected by the route's effective limit. The streamed path does not share this gap: its per-chunk check rejects the moment the effective limit is crossed. Bringing the same mid-buffer rejection to the buffered accessors is planned.
 - **One generous route raises the transport ceiling for transient buffering everywhere.** Declaring `.maxBodySize(ByteSize.gibibytes(1))` on an upload route lifts the ceiling to 1 GiB plus the 4 MiB margin, server-wide — every other route still rejects at its own effective limit before parsing, but a chunked body aimed at any route can buffer up to the ceiling first. Keep the largest override as small as the feature genuinely needs.
 - **The limit is method-blind, but enforcement needs something to measure.** A request declaring a `Content-Length` over the effective limit is rejected regardless of method — `GET` included — and so is any body actually read by middleware or a handler. A chunked body that **no code ever reads** is never measured by the framework, and nothing in it is ever parsed. Bun still counts it at the transport: a response sent before the body crosses the ceiling goes out normally, but once the body crosses the ceiling Bun answers with its own terse `413` instead. A bodyless request can never trip the limit.
-- **`validation.maxArrayItems` and `validation.maxStringLength` are different guards, and all of them matter.** The body cap bounds *bytes buffered and parsed*; the validation guards bound what one field of the parsed body may hold before any rule reads it: the item cap the *items* of an array, the [string ceiling](../../validation/schemas-and-fields.md#framework-level-string-ceiling) the *characters* of a string (65,536 by default). A 50 MiB JSON object with a three-element array is the body cap's problem; a 100 KiB body with a million-element array is the item cap's; a 1 MiB body holding one 1 MiB string is the string ceiling's.
+- **`validation.maxArrayItems` and `validation.maxStringLength` are different guards, and all of them matter.** The body cap bounds *bytes buffered and parsed*, and the [JSON body limits](#the-shape-of-a-json-body) how deeply a JSON body nests and how many values it holds in all; the validation guards bound what one field of the parsed body may hold before any rule reads it: the item cap the *items* of an array, the [string ceiling](../../validation/schemas-and-fields.md#framework-level-string-ceiling) the *characters* of a string (65,536 by default). A 50 MiB JSON object with a three-element array is the body cap's problem; a 100 KiB body with a million-element array is the item cap's; a 1 MiB body holding one 1 MiB string is the string ceiling's.
 
 ---
 
 ## Boot validation
 
-`maxBodySize` is validated at boot, before the server accepts traffic:
+`maxBodySize` and the JSON body limits are validated at boot, before the server accepts traffic:
 
 | Problem | Error at boot |
 | --- | --- |
 | `config/http.ts` missing entirely | `HttpConfigMissingError` |
 | `maxBodySize` missing, zero, negative, fractional, `NaN`, or a numeric string | `InvalidBodySizeLimitError` |
+| `jsonBody.maxDepth` or `jsonBody.maxValues` present but not a positive whole number | `InvalidJsonBodyLimitError` |
 
 There is no framework-side fallback value: a missing or malformed cap stops the boot with a message naming the key and the fix, rather than silently starting the server on a number you did not choose.
 
@@ -202,7 +239,8 @@ There is no framework-side fallback value: a missing or malformed cap stops the 
 
 - [Request](./request.md) — the body accessors (`request.json()`, `request.body.*`, `request.validate(...)`) that the body-read layer protects.
 - [Request body streaming](./request-body-streaming.md) — `request.bodyStream()` and the per-chunk enforcement layer: the same effective limit, applied mid-stream with bounded memory.
-- [Input transforms](./input-transforms.md) — the other body-layer step: kernel-declared normalisation of the parsed body, applied after this `413` cap and before the handler.
+- [Input transforms](./input-transforms.md) — the other body-layer step: kernel-declared normalisation of the parsed body, applied after this `413` cap and the JSON body limits, and before the handler.
+- [Input expansion](./input-expansion.md) — the limits a form body and a query string have in place of the JSON body limits, `http.bracketExpansion`, and the same `400 malformed_input`.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — the other settings living in the same `config/http.ts`, and the same fail-loud boot posture.
 - [Form Requests](../../validation/form-requests.md) — whole-payload validation via `request.validate()`; oversized bodies are rejected `413` before any rule runs.
 - [Schemas and fields — framework-level string ceiling](../../validation/schemas-and-fields.md#framework-level-string-ceiling) — the per-field guard inside the body cap: how long one string may be before any rule reads it.

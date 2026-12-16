@@ -4,7 +4,7 @@ import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
 import { Result } from "#voltis/modules/Utilities/Result/Result";
 import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { KeyExpansionError } from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { KeyExpansionErrorTranslator } from "#voltis/modules/Http/Inputs/KeyExpansionErrorTranslator";
 import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
 import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
 import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
@@ -242,7 +242,7 @@ export class QueryInputs
             {
                 if (error instanceof KeyExpansionError)
                 {
-                    throw MalformedInputException.fromExpansionError(error, RequestInputSurface.Query);
+                    throw KeyExpansionErrorTranslator.toHttpException(error, RequestInputSurface.Query);
                 }
 
                 throw error;

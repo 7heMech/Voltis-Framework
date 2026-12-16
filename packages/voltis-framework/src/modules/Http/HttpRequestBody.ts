@@ -11,6 +11,7 @@ import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeiling
 import { XmlBodyParser } from "#voltis/modules/Http/Xml/XmlBodyParser";
 import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
 import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
 
 interface RequestWithBytes extends Request
@@ -45,7 +46,11 @@ type BodyConsumptionMode = "none" | "buffered" | "streamed";
  * the body is read. The body-size cap fires before any parse runs and
  * throws {@link PayloadTooLargeException} (HTTP 413), as does a read Bun
  * cuts off at its transport ceiling; neither is ever downgraded to a
- * 400 "malformed" wrap. A JSON body that parses but holds a key able to
+ * 400 "malformed" wrap. A JSON body that parses but nests deeper, or
+ * holds more values, than the `http.jsonBody` limits allow is refused
+ * with `MalformedInputException` (HTTP 400, through
+ * `JsonBodyShapeGuard`) before anything else walks it. A JSON body that
+ * parses but holds a key able to
  * change an object's prototype (an own `__proto__` key, or `constructor`
  * holding `prototype`) is refused with `UnsafeInputKeyException` (HTTP
  * 400, through `InputPrototypeKeyGuard`) before its input transforms
@@ -64,6 +69,7 @@ type BodyConsumptionMode = "none" | "buffered" | "streamed";
 export class HttpRequestBody
 {
     private readonly originalRequest: Request;
+    private readonly jsonBodyShapeGuard: JsonBodyShapeGuard;
     private readonly textDecoder: TextDecoder;
     private consumptionMode: BodyConsumptionMode;
     private maxBytes: number | null;
@@ -78,9 +84,15 @@ export class HttpRequestBody
     private xmlPromise: Promise<unknown> | null;
     private formDataPromise: Promise<FormData> | null;
 
-    public constructor(originalRequest: Request)
+    /**
+     * `jsonBodyShapeGuard` holds a JSON body to the `http.jsonBody`
+     * limits; the server passes the configured guard, and a body built
+     * with none, as a test builds one, is held to the default limits.
+     */
+    public constructor(originalRequest: Request, jsonBodyShapeGuard: JsonBodyShapeGuard = JsonBodyShapeGuard.standard())
     {
         this.originalRequest = originalRequest;
+        this.jsonBodyShapeGuard = jsonBodyShapeGuard;
         // Strict UTF-8. `fatal` makes `decode()` throw on any byte sequence
         // that is not well-formed UTF-8 instead of silently substituting
         // U+FFFD replacement characters — a malformed body is the client's
@@ -438,6 +450,12 @@ export class HttpRequestBody
         {
             throw new MalformedBodyException("The request body is not valid JSON.", { cause: error });
         }
+
+        // Refuse a body nested too deeply, or holding too many values, before
+        // anything else walks it: every walk after this one, the prototype-key
+        // check, the input transforms and the freeze, costs time that grows with
+        // the body's shape, not its size in bytes.
+        this.jsonBodyShapeGuard.refuseOversizedShape(parsed);
 
         // Refuse a key that would change an object's prototype once the body is
         // merged into another object (an own `__proto__` key, or `constructor`

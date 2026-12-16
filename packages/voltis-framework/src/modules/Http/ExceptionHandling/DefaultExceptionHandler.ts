@@ -13,6 +13,7 @@ import { ConflictingForwardedHeadersException } from "#voltis/modules/Http/Excep
 import { CsrfOriginException } from "#voltis/modules/Http/Exceptions/CsrfOriginException";
 import { CsrfTokenMismatchException } from "#voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
 import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { InputLimitExceededException } from "#voltis/modules/Http/Exceptions/InputLimitExceededException";
 import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { UntrustedHostException } from "#voltis/modules/Http/Exceptions/UntrustedHostException";
 import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
@@ -69,6 +70,17 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         if (error instanceof ConflictingForwardedHeadersException || error instanceof UntrustedHostException)
         {
             DefaultExceptionHandler.reportForwardedRequestRefusal(error, context);
+
+            return;
+        }
+
+        // A refusal by one of the input limits is recorded the same way: a
+        // request this application should accept, refused by a limit set
+        // too low, is found from it. Only a limit throws this class, so a
+        // MalformedInputException an application throws is not recorded.
+        if (error instanceof InputLimitExceededException)
+        {
+            DefaultExceptionHandler.reportInputLimitRefusal(error, context);
 
             return;
         }
@@ -378,6 +390,31 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             "A request was refused because its host is not in 'http.trustedHosts'. When the host is one this " +
             "application serves, add it to that setting.",
             { ...refusal, host: DefaultExceptionHandler.cutForLog(request.host()) }
+        );
+    }
+
+    /**
+     * Records a request refused for input past one of the input limits,
+     * with the limit's setting and value, which the client is not told
+     * for a JSON body. Nothing the client sent is recorded. At debug
+     * level, as the CSRF refusals are, since anyone can send such a
+     * request.
+     */
+    private static reportInputLimitRefusal(error: InputLimitExceededException, context: Context): void
+    {
+        const request = context.request;
+
+        log().channel("HTTP").debug(
+            "A request was refused because its input is past one of the input limits in config/http.ts. When it is a " +
+            "request this application should accept, raise the setting the record names.",
+            {
+                method: request.method,
+                path: request.path,
+                ...(request.id === null ? {} : { requestId: request.id }),
+                code: error.code,
+                setting: error.limitSetting,
+                limit: error.limit,
+            }
         );
     }
 

@@ -11,6 +11,7 @@ import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
 import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "#voltis/modules/Http/main";
@@ -295,6 +296,13 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(BracketKeyExpander)
             : new BracketKeyExpander();
 
+        // The JSON body guard, registered by HttpFrameworkModule from the
+        // http.jsonBody limits. A minimal kernel with no HttpFrameworkModule
+        // leaves it out, and the server holds bodies to the default limits.
+        const jsonBodyShapeGuard = this.serviceContainer.has(JsonBodyShapeGuard)
+            ? await this.serviceContainer.resolve(JsonBodyShapeGuard)
+            : undefined;
+
         // The session system, registered by SessionFrameworkModule and
         // threaded into the server like the cookie manager: the kernel
         // finalises each request's session through it, and each request's
@@ -366,6 +374,7 @@ export class SystemKernel
             errorViews: this.errorViews,
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
+            jsonBodyShapeGuard: jsonBodyShapeGuard,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
             authBinding: authBinding,

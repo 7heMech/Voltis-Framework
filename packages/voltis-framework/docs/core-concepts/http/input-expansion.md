@@ -131,7 +131,9 @@ A body or query string that breaches `maxDepth` or `maxFields` is rejected with 
 
 The message names the **surface** — "The request **body** could not be expanded" or "The request **query** could not be expanded" — so an over-complex query and an over-complex body are distinguishable in logs. The underlying `KeyExpansionError` is preserved on the exception's `cause` for diagnostics and never leaks into the response body.
 
-This is distinct from `MalformedBodyException` (`400`, code `malformed_body`), which fires when a body cannot be *parsed* at all (bad UTF-8, broken JSON): here the body parsed fine, but its *shape* exceeded a structural guard. Both are 4xx client errors and, like every 4xx, are not logged by the default handler.
+This is distinct from `MalformedBodyException` (`400`, code `malformed_body`), which fires when a body cannot be *parsed* at all (bad UTF-8, broken JSON): here the body parsed fine, but its *shape* exceeded a structural guard. A refusal by one of these limits is an `InputLimitExceededException`, a `MalformedInputException` that names the setting and its value (`limitSetting`, `limit`). The default handler records it at debug level, with the setting and its value, so a request refused by a limit set too low can be found. A `MalformedInputException` your own code throws is not recorded, and neither is `malformed_body`, like every other 4xx.
+
+A JSON body is never bracket-expanded, so these limits do not apply to it. It has limits of its own, `http.jsonBody`, which answer with the same `400 malformed_input`: see [The shape of a JSON body](./request-size-limits.md#the-shape-of-a-json-body).
 
 The exception class is `MalformedInputException`, exported from `voltis/http`. Map it to a custom handler if you want bespoke rendering or want to treat a too-complex payload as an abuse signal:
 

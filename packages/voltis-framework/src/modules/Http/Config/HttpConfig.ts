@@ -221,6 +221,23 @@ export type HttpConfigShape = {
     };
 
     /**
+     * Limits on the shape of a JSON request body, checked as soon as it is
+     * parsed, before any input transform, the prototype-key check or the
+     * handler walks it. A body inside `maxBodySize` can still nest deeply
+     * or hold millions of values, and every walk of it costs time on the
+     * server's one thread. OPTIONAL: when the block (or a key) is absent,
+     * the defaults apply (`maxDepth` 64, `maxValues` 100000). A body past
+     * either is refused with `400 malformed_input`. A value that is not a
+     * positive whole number fails the boot with `InvalidJsonBodyLimitError`.
+     */
+    readonly jsonBody?: {
+        /** The most arrays and objects nested one inside another (`[[1]]` is 2). Default 64. */
+        readonly maxDepth?: number;
+        /** The most values in the body, every array, object, string, number, boolean and null counted. Default 100000. */
+        readonly maxValues?: number;
+    };
+
+    /**
      * Response-streaming settings — currently the SSE heartbeat interval
      * for `response.eventStream()`. OPTIONAL: when absent, the framework
      * default applies (15000 ms, safely below Nginx's 60-second default

@@ -9,7 +9,7 @@ import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { KeyExpansionError } from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { KeyExpansionErrorTranslator } from "#voltis/modules/Http/Inputs/KeyExpansionErrorTranslator";
 import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
 import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototypeKeyGuard";
 
@@ -430,7 +430,7 @@ export class BodyInputs
         {
             if (error instanceof KeyExpansionError)
             {
-                throw MalformedInputException.fromExpansionError(error, RequestInputSurface.Body);
+                throw KeyExpansionErrorTranslator.toHttpException(error, RequestInputSurface.Body);
             }
 
             throw error;
