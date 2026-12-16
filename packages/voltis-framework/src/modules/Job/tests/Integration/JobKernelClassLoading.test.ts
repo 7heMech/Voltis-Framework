@@ -1,16 +1,16 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import type { JobAttemptRequestOverrides } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { JobClassNotFoundError } from "#voltis/modules/Job/Errors/JobClassNotFoundError";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import type { JobAttemptRequestOverrides } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { MappedJobExceptionHandler } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/Exceptions/MappedJobExceptionHandler";
 import { ProbeJob } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/ProbeJob";
 import { AttemptLedger } from "../fixtures/queued-work-app/modules/Reports/Application/Services/AttemptLedger";

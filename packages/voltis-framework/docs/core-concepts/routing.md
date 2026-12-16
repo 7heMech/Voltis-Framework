@@ -293,6 +293,8 @@ router.get("/articles/:slug([a-z0-9-]+)", (context) => {
 
 > **Static routes take priority.** A static path like `/users/settings` will always win over `/users/:id` or `/users/:id(\d+)`, regardless of registration order.
 
+> **An empty segment matches no parameter.** Two slashes in a row make an empty segment, and no parameter, constrained parameter or wildcard ever takes one: `/users//edit` does not match `/users/:id/edit`, so a handler never receives an empty value, and the request answers `404`. The same holds for a path that starts with two slashes, such as `//orders`.
+
 ### Single Wildcard
 
 The `*` wildcard matches exactly one path segment, regardless of its value. The captured value is available as `context.request.params.wildcard`.
@@ -322,6 +324,8 @@ router.get("/files/**", (context) => {
 The greedy wildcard must be the **last segment** of the route pattern. Only one `**` is permitted per route pattern.
 
 When the path ends immediately before the `**` segment (e.g. `/files` matching `/files/**`), the `greedyWildcard` value is an empty string.
+
+A `**` never starts on an empty segment, so `/files//etc` does not match `/files/**`. Once it has started, it takes the rest of the path as it is: `/files/a//b` gives `a//b`.
 
 ### Parameter Values Are URL-Decoded
 
@@ -438,7 +442,10 @@ The available options are:
 |---|---|---|
 | `prefix` | `string` | Path prefix applied to all routes in the group |
 | `name` | `string` | Name prefix for route naming (concatenated with `.` for nested groups) |
+| `middleware` | `readonly MiddlewareRouteReference[]` | Middleware run for every route in the group, groups such as `HttpGroup.Web` included, accumulated down nested groups (see [Group Middleware](#group-middleware) and [Middleware Groups and Aliases](./middleware-groups.md)) |
 | `produces` | `readonly string[]` | Producible media types inherited by every route in the group (see [Producible media types](#producible-media-types-and-the-406-gate)) |
+| `maxBodySize` | `number` | The request-body limit in bytes for every route in the group, over the global `http.maxBodySize`; a nested group or a route's own `.maxBodySize(...)` overrides it ([Request size limits](./http/request-size-limits.md)) |
+| `allowEncodedSlashes` | `boolean` | Allows `%2F` and `%5C` in the group's parameter values, which are refused by default; prefer a route's own `.allowEncodedSlashes()` |
 | `domain` | `string` | Domain constraint (planned — see below) |
 | `subdomain` | `string` | Subdomain constraint (planned — see below) |
 
@@ -566,6 +573,8 @@ The compiled router separates routes into three internal structures — a static
 Voltis normalises route paths by stripping trailing slashes at both registration and dispatch time. If an incoming request URL contains a trailing slash (e.g. `/users/42/`), Voltis automatically issues a **308 Permanent Redirect** to the canonical path without the trailing slash (`/users/42`).
 
 This redirect is applied transparently — your route handlers receive only normalised paths.
+
+The redirect always stays on the app's own origin. A path that starts with two slashes, such as `//evil.example/`, matches no route, so it answers `404` rather than a redirect: otherwise its `Location` would be `//evil.example`, which a browser reads as another site's address. The `Location` is also built through the same guard as every other redirect Voltis makes.
 
 ---
 

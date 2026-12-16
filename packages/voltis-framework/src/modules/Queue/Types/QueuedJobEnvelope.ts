@@ -1,8 +1,8 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { BackoffPlainData } from "@voltis/modules/Job/Types/BackoffPlainData";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { BackoffPlainData } from "#voltis/modules/Job/Types/BackoffPlainData";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
 
 /**
  * One queued job, as a driver stores or runs it. It holds data only, so a

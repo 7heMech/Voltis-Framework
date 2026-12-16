@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { StoreDisposalRecorder } from "#voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The recorder the kernel suites pin request outcomes with: it counts

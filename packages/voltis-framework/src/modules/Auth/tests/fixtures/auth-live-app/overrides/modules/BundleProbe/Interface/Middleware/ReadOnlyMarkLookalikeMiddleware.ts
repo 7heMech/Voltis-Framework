@@ -1,8 +1,8 @@
 // Composed over `queue-live-app` as `modules/BundleProbe/Interface/Middleware/ReadOnlyMarkLookalikeMiddleware.ts`.
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
  * A middleware of the app's own that carries the readable name of the

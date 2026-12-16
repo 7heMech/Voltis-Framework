@@ -1,5 +1,5 @@
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { KeyInputVerdict } from "@voltis/modules/Database/Schema/Types/KeyInputVerdict";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { KeyInputVerdict } from "#voltis/modules/Database/Schema/Types/KeyInputVerdict";
 
 /** A base the server's integer input reads: 16, 8 or 2 under a prefix, and 10 without one. */
 type IntegerInputRadix = 2 | 8 | 10 | 16;

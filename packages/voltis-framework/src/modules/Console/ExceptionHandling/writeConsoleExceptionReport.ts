@@ -1,6 +1,6 @@
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * Emit the log entry described by an `ExceptionReport` for the console

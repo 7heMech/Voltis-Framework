@@ -1,4 +1,4 @@
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * A column a relation names: the alias of the table it belongs to, its

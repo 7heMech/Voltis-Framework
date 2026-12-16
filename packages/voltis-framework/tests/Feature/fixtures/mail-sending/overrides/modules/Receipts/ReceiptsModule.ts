@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Receipts/ReceiptsModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { registerReceiptRoutes } from "./Interface/Routes/receipts.routes";
 
 /**

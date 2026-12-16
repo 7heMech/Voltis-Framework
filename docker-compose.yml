@@ -67,12 +67,18 @@ services:
         volumes:
             - ${HOST_PROJECTS_PATH:-..}:/projects
 
+        # PUBLISH_ADDRESS, from .env.docker, is the address each port is
+        # published on. Left unset, Docker listens on every network interface,
+        # so another device on the same network (a phone) can reach the dev
+        # server, and Postgres too, whose superuser's password is the local
+        # default `voltis`. Set it to 127.0.0.1 to keep the ports to this
+        # machine.
         ports:
-            - "${HTTP_PORT:-8080}:80"
-            - "${HTTPS_PORT:-8443}:443"
-            - "${VITE_PORT:-5173}:5173"
-            - "${VITE_HMR_PORT:-5174}:5174"
-            - "${POSTGRES_PORT:-5432}:5432"
+            - "${PUBLISH_ADDRESS:+${PUBLISH_ADDRESS}:}${HTTP_PORT:-8080}:80"
+            - "${PUBLISH_ADDRESS:+${PUBLISH_ADDRESS}:}${HTTPS_PORT:-8443}:443"
+            - "${PUBLISH_ADDRESS:+${PUBLISH_ADDRESS}:}${VITE_PORT:-5173}:5173"
+            - "${PUBLISH_ADDRESS:+${PUBLISH_ADDRESS}:}${VITE_HMR_PORT:-5174}:5174"
+            - "${PUBLISH_ADDRESS:+${PUBLISH_ADDRESS}:}${POSTGRES_PORT:-5432}:5432"
 
         # Keeps the container up across Docker Desktop restarts, so it behaves
         # like a server that is simply there. `docker compose stop` still stops

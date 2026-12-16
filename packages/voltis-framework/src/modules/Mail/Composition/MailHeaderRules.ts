@@ -1,6 +1,6 @@
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { InvalidMailHeaderError } from "@voltis/modules/Mail/Errors/InvalidMailHeaderError";
-import type { MailHeader } from "@voltis/modules/Mail/Types/MailHeader";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { InvalidMailHeaderError } from "#voltis/modules/Mail/Errors/InvalidMailHeaderError";
+import type { MailHeader } from "#voltis/modules/Mail/Types/MailHeader";
 
 /**
  * Checks the custom headers a mail asks for, such as `List-Unsubscribe`

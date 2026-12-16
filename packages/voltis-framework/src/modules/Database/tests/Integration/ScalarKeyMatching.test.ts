@@ -1,13 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { ImmutableColumnChangedError } from "#voltis/modules/Database/Errors/ImmutableColumnChangedError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 const rows = table("scalar_key_rows", { id: jsonb<string | number | boolean>().primaryKey(), body: text() });
 

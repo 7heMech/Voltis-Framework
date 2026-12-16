@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * The array family. Its operators bind the whole comparand as one

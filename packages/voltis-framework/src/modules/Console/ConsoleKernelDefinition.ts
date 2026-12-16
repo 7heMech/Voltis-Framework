@@ -1,7 +1,7 @@
-import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import type { Application } from "@voltis/modules/System/Application";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import type { ConsoleExceptionHandlerMapping } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import type { Application } from "#voltis/modules/System/Application";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
 
 /**
  * Userland-extension abstract base for the Console kernel definition.

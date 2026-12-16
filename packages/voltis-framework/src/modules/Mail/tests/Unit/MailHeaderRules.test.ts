@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailHeaderRules } from "@voltis/modules/Mail/Composition/MailHeaderRules";
-import { InvalidMailHeaderError } from "@voltis/modules/Mail/Errors/InvalidMailHeaderError";
+import { MailHeaderRules } from "#voltis/modules/Mail/Composition/MailHeaderRules";
+import { InvalidMailHeaderError } from "#voltis/modules/Mail/Errors/InvalidMailHeaderError";
 
 /**
  * The custom headers a mail asks for. A header's name and value are both

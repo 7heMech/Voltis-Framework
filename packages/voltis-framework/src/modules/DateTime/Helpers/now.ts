@@ -1,5 +1,5 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * Returns the current moment on the global UTC timeline via the

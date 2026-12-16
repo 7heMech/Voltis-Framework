@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { ShippedConfigFile } from "@voltis/modules/Testing/Internal/Config/ShippedConfigFile";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { ShippedConfigFile } from "#voltis/modules/Testing/Internal/Config/ShippedConfigFile";
 
 /**
  * Drift guard over the real shipped file a new app starts from: the

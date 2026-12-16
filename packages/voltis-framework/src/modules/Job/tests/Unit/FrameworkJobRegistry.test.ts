@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { FrameworkJobRegistrationError } from "@voltis/modules/Job/Errors/FrameworkJobRegistrationError";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobExceptionHandlerConstructor } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import type { FrameworkJobRegistrationReason } from "@voltis/modules/Job/Types/FrameworkJobRegistrationReason";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Job } from "#voltis/modules/Application/Job";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { FrameworkJobRegistrationError } from "#voltis/modules/Job/Errors/FrameworkJobRegistrationError";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobExceptionHandlerConstructor } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import type { FrameworkJobRegistrationReason } from "#voltis/modules/Job/Types/FrameworkJobRegistrationReason";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The framework's own jobs are not scanned, so a worker cannot find one

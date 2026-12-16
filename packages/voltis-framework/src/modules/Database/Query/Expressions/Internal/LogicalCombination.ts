@@ -1,6 +1,6 @@
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
 
 /** The n-ary `and` / `or` behind the combinators: one condition passes through, several flatten into one `logical` node. */
 export class LogicalCombination

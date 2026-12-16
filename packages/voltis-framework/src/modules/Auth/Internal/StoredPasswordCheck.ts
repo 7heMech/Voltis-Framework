@@ -1,8 +1,8 @@
-import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import type { DecoyPasswordHash } from "@voltis/modules/Auth/Internal/DecoyPasswordHash";
-import type { StoredPasswordCheckOutcome } from "@voltis/modules/Auth/Types/StoredPasswordCheckOutcome";
-import type { UserCredentials } from "@voltis/modules/Auth/Types/UserCredentials";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import type { DecoyPasswordHash } from "#voltis/modules/Auth/Internal/DecoyPasswordHash";
+import type { StoredPasswordCheckOutcome } from "#voltis/modules/Auth/Types/StoredPasswordCheckOutcome";
+import type { UserCredentials } from "#voltis/modules/Auth/Types/UserCredentials";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * Checks a password against a user's stored hash: for a sign-in, for a

@@ -1,16 +1,16 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
-import type { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import type { SessionDriverSource } from "@voltis/modules/Session/Internal/SessionDriverSource";
-import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
-import type { SessionRevocationReporter } from "@voltis/modules/Session/Internal/SessionRevocationReporter";
-import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionRevocation } from "@voltis/modules/Session/Types/SessionRevocation";
-import type { SessionSummary } from "@voltis/modules/Session/Types/SessionSummary";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { UserAgentDescriber } from "#voltis/modules/Session/Devices/UserAgentDescriber";
+import type { SessionTableInstaller } from "#voltis/modules/Session/Drivers/Database/SessionTableInstaller";
+import type { SessionDriverSource } from "#voltis/modules/Session/Internal/SessionDriverSource";
+import { SessionIdentifiers } from "#voltis/modules/Session/Internal/SessionIdentifiers";
+import type { SessionRevocationReporter } from "#voltis/modules/Session/Internal/SessionRevocationReporter";
+import type { SessionSettings } from "#voltis/modules/Session/SessionSettings";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionRevocation } from "#voltis/modules/Session/Types/SessionRevocation";
+import type { SessionSummary } from "#voltis/modules/Session/Types/SessionSummary";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The session store as code outside a request reaches it: a job, a

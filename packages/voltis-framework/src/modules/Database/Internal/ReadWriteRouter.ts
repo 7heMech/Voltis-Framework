@@ -1,9 +1,9 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /** The per-invocation state and the store it was resolved through — what a leak-net registration needs, as one value. */
 export type ResolvedRequestState = {

@@ -1,5 +1,5 @@
-import type { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import type { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
+import type { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import type { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
 
 /**
  * An element a template has opened inside SVG or MathML and not yet

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
+import { ChunkBoundary } from "#voltis/modules/Database/Types/ChunkBoundary";
 
 /**
  * How a chunked walk treats rows that appear beyond its cursor while

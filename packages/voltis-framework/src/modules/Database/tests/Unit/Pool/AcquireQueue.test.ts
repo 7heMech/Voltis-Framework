@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { AcquireQueue } from "@voltis/modules/Database/Pool/AcquireQueue";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { AcquireQueue } from "#voltis/modules/Database/Pool/AcquireQueue";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PoolClosedError } from "#voltis/modules/Database/Errors/PoolClosedError";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import type { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /** One enqueued caller with its settle history recorded. */
 type RecordedWaiter = {

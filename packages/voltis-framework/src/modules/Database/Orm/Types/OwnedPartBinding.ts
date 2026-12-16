@@ -1,6 +1,6 @@
-import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import type { PartDeclarations } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { PartDeclarations } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * One declared part, checked and bound for the repository that owns it:

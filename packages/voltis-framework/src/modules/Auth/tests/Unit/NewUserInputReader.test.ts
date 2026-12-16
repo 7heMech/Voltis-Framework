@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidNewUserError } from "@voltis/modules/Auth/Errors/InvalidNewUserError";
-import { ReservedUserColumnError } from "@voltis/modules/Auth/Errors/ReservedUserColumnError";
-import { UnknownUserColumnError } from "@voltis/modules/Auth/Errors/UnknownUserColumnError";
-import { NewUserInputReader } from "@voltis/modules/Auth/Internal/NewUserInputReader";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { InvalidNewUserError } from "#voltis/modules/Auth/Errors/InvalidNewUserError";
+import { ReservedUserColumnError } from "#voltis/modules/Auth/Errors/ReservedUserColumnError";
+import { UnknownUserColumnError } from "#voltis/modules/Auth/Errors/UnknownUserColumnError";
+import { NewUserInputReader } from "#voltis/modules/Auth/Internal/NewUserInputReader";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * What `Auth.createUser()` was given, judged before any SQL. An object

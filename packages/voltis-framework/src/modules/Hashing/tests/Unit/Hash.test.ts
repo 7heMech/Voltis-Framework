@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
-import { Hash } from "@voltis/modules/Hashing/Hash";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import { hash } from "@voltis/modules/Hashing/Helpers/hash";
-import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import { InvalidHashOptionError } from "#voltis/modules/Hashing/Errors/InvalidHashOptionError";
+import { Hash } from "#voltis/modules/Hashing/Hash";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import { hash } from "#voltis/modules/Hashing/Helpers/hash";
+import { resetGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The `Hash` facade and the `hash()` helper, the two ways application

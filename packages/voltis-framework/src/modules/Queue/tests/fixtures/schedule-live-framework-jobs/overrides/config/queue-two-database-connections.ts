@@ -6,10 +6,10 @@
  * framework's prune removed, and that each database queue connection gets
  * a prune entry of its own. Finished jobs are kept for seven days.
  */
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 export const queueConfig: QueueConfigShape = {
     default: "sync",

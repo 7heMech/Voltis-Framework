@@ -1,5 +1,5 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import type { SessionTokenHashing } from "@voltis/modules/Session/Types/SessionTokenHashing";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import type { SessionTokenHashing } from "#voltis/modules/Session/Types/SessionTokenHashing";
 
 /**
  * A session's ID: 256 random bits, which only the cookie carries. The

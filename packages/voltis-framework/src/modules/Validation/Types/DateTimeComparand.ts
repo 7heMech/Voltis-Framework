@@ -1,4 +1,4 @@
-import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+import type { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
 
 /**
  * A comparand for a datetime-style rule: either a parsed instance of

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
+import { EmbeddedContent } from "#voltis/modules/View/EmbeddedContent";
 
 /**
  * What a mail view's `embed()` returns: a file carried inside an email,

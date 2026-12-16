@@ -1,6 +1,6 @@
-import type { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { PasswordChangeReason } from "#voltis/modules/Auth/Enums/PasswordChangeReason";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A user's password was changed.

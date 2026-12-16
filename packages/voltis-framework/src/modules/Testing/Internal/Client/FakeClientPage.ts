@@ -1,4 +1,4 @@
-import type { ClientPage, ClientPageElement } from "@voltis/modules/Client/Types/ClientPage";
+import type { ClientPage, ClientPageElement } from "#voltis/modules/Client/Types/ClientPage";
 
 /**
  * The page `VoltisClient` reads and writes, for its `page` option: an

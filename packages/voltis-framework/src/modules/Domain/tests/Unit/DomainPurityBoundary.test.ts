@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The domain layer is pure: no IO, and nothing from the persistence
@@ -21,12 +21,12 @@ const DOMAIN_ROOT = join(graph.modulesRoot, "Domain");
 
 /** The specifiers a Domain file may import, as prefixes or whole. */
 const ALLOWED_SPECIFIER_PREFIXES = [
-    "@voltis/modules/Domain/",
-    "@voltis/modules/DateTime/",
+    "#voltis/modules/Domain/",
+    "#voltis/modules/DateTime/",
 ];
 const ALLOWED_SPECIFIERS = [
-    "@voltis/modules/Events/DispatchableEvent",
-    "@voltis/modules/ExceptionHandling/readConstructorName",
+    "#voltis/modules/Events/DispatchableEvent",
+    "#voltis/modules/ExceptionHandling/readConstructorName",
 ];
 
 const EVENT_ROOT_PATH = join(graph.modulesRoot, "Events/DispatchableEvent.ts");
@@ -55,10 +55,10 @@ describe("the domain layer's purity", () => {
         const importsOutsideDomain = graph.sourceFilesUnder(DOMAIN_ROOT)
             .flatMap((filePath) => graph.importsOf(filePath))
             .map((statement) => statement.specifier)
-            .filter((specifier) => specifier.startsWith("@voltis/modules/Domain/") === false);
+            .filter((specifier) => specifier.startsWith("#voltis/modules/Domain/") === false);
 
-        expect(importsOutsideDomain).toContain("@voltis/modules/Events/DispatchableEvent");
-        expect(importsOutsideDomain).toContain("@voltis/modules/ExceptionHandling/readConstructorName");
+        expect(importsOutsideDomain).toContain("#voltis/modules/Events/DispatchableEvent");
+        expect(importsOutsideDomain).toContain("#voltis/modules/ExceptionHandling/readConstructorName");
     });
 
     test("the event root a domain event extends imports only the DateTime module and the Events module's brand keys, which import nothing — so the domain stays pure through it", () => {
@@ -66,10 +66,10 @@ describe("the domain layer's purity", () => {
         // would reach every application's domain through DomainEvent.
         const rootImports = graph.importsOf(EVENT_ROOT_PATH).map((statement) => statement.specifier);
         const rootOffenders = rootImports.filter((specifier) =>
-            specifier.startsWith("@voltis/modules/DateTime/") === false && specifier !== "@voltis/modules/Events/EventProtocol");
+            specifier.startsWith("#voltis/modules/DateTime/") === false && specifier !== "#voltis/modules/Events/EventProtocol");
 
-        expect(rootImports).toContain("@voltis/modules/DateTime/Clock");
-        expect(rootImports).toContain("@voltis/modules/Events/EventProtocol");
+        expect(rootImports).toContain("#voltis/modules/DateTime/Clock");
+        expect(rootImports).toContain("#voltis/modules/Events/EventProtocol");
         expect(rootOffenders).toEqual([]);
         expect(graph.importsOf(EVENT_PROTOCOL_PATH)).toEqual([]);
     });

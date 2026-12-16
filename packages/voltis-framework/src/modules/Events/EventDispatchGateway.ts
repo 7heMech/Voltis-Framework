@@ -1,5 +1,5 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { getGlobalEventDispatcher, hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { getGlobalEventDispatcher, hasGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 /**
  * The seam a base class's `dispatch()` goes through. Not a facade: no

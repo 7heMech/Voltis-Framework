@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // A second `table("users", …)` call — the duplicate the validator
 // reports; the Billing module owns the table and Crm should import it.

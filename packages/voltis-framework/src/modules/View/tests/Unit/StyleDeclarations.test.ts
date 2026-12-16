@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
-import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
-import type { StyleMap } from "@voltis/modules/View/Types/StyleMap";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InvalidStyleDeclarationError } from "#voltis/modules/View/Errors/InvalidStyleDeclarationError";
+import { StyleDeclarations } from "#voltis/modules/View/StyleDeclarations";
+import type { StyleMap } from "#voltis/modules/View/Types/StyleMap";
 
 /**
  * What `styles()` makes: CSS declarations checked one by one, since

@@ -1,31 +1,31 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
-import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
-import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
-import { ShutdownCoordinator } from "@voltis/modules/System/Shutdown/ShutdownCoordinator";
-import { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { HttpServerStopOptions } from "#voltis/modules/Server/HttpServer";
+import type { ResolvedShutdownConfig } from "#voltis/modules/System/Config/ShutdownConfig";
+import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "#voltis/modules/System/Config/ShutdownConfig";
+import { ShutdownCoordinator } from "#voltis/modules/System/Shutdown/ShutdownCoordinator";
+import { ShutdownError } from "#voltis/modules/System/Shutdown/ShutdownError";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
 import type {
     ModuleShutdownFailure,
     ShutdownCallback,
     ShutdownReport,
     ShutdownStepName,
     ShutdownStepRecord,
-} from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
-import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
-import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownStepFailedError } from "#voltis/modules/System/Shutdown/ShutdownStepFailedError";
+import { ShutdownTimedOutError } from "#voltis/modules/System/Shutdown/ShutdownTimedOutError";
+import type { ShutdownBudget } from "#voltis/modules/System/Shutdown/ShutdownBudget";
+import type { SystemKernel } from "#voltis/modules/System/SystemKernel";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 // Real seconds of waiting (the watchdog's fixed 1s logger grace), so it
 // runs under the slow gate — `bun run test:all:slow` / CI executes it.

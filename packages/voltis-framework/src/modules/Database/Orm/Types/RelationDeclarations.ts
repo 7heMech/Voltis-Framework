@@ -1,6 +1,6 @@
-import type { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
+import type { Relation } from "#voltis/modules/Database/Orm/Relations/Relation";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationCardinality } from "#voltis/modules/Database/Orm/Types/RelationCardinality";
 
 /**
  * Any relation declaration, whatever it targets and whichever table it

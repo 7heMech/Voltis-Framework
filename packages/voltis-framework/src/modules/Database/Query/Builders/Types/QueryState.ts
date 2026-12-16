@@ -1,4 +1,4 @@
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
 
 /**
  * One selected cell as the query state records it: the value type the

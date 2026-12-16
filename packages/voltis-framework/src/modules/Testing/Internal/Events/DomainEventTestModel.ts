@@ -1,19 +1,19 @@
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
-import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { ownsMany } from "#voltis/modules/Database/Orm/Helpers/ownsMany";
+import { parts } from "#voltis/modules/Database/Orm/Helpers/parts";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * The aggregate the event suites commit: a basket that records a domain

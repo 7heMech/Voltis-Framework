@@ -1,5 +1,5 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
 
 /**
  * What the queue gives the event dispatcher, through

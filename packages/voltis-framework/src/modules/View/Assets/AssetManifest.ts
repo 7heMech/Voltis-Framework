@@ -1,13 +1,13 @@
 import { readFileSync, statSync } from "node:fs";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
-import { RelativeAssetPath } from "@voltis/modules/View/Assets/RelativeAssetPath";
-import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
-import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
-import { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
-import type { AssetManifestChunk } from "@voltis/modules/View/Types/AssetManifestChunk";
-import type { ResolvedAssetEntry } from "@voltis/modules/View/Types/ResolvedAssetEntry";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { RelativeAssetPath } from "#voltis/modules/View/Assets/RelativeAssetPath";
+import { AssetEntryNotFoundError } from "#voltis/modules/View/Errors/AssetEntryNotFoundError";
+import { AssetManifestInvalidError } from "#voltis/modules/View/Errors/AssetManifestInvalidError";
+import { AssetManifestMissingError } from "#voltis/modules/View/Errors/AssetManifestMissingError";
+import type { AssetManifestChunk } from "#voltis/modules/View/Types/AssetManifestChunk";
+import type { ResolvedAssetEntry } from "#voltis/modules/View/Types/ResolvedAssetEntry";
 
 /**
  * The manifest of the application's front-end build: which built file

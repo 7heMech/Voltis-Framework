@@ -1,5 +1,5 @@
-import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { OwnedChildren } from "#voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 
 /**
  * An owner whose parts a commit changes, with the parts it owns once the

@@ -1,8 +1,8 @@
-import type { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { AuthLifecycle } from "#voltis/modules/Auth/AuthLifecycle";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
  * Finds out who is signed in: `context.auth` and `context.user` work

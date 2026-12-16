@@ -614,6 +614,23 @@ Over the limit the field emits `The document field cannot be larger than 1048576
 
 `.max(n, { lengthUnit: LengthUnit.Bytes })` checks a byte budget too, as a rule in the chain with `.max`'s message; `maxBytes` checks it before any rule runs, as the ceiling does.
 
+#### `v.string({ allowNulCharacter })`: a NUL character
+
+A string field refuses a value holding a NUL character (`U+0000`), after the ceiling and before any rule runs. PostgreSQL stores no NUL in text or in a JSON document, so such a value would pass every rule and then fail at the database, answering the request with a `500` where a `422` belongs. A JSON body's `\u0000` escape and a form's `%00` both arrive as one. The field emits `The title field must not contain a NUL character.`, overridable via the `<path>.nulCharacter` custom-message key. Every other control character passes, so check for those with a rule when a field should refuse them.
+
+A field whose value never reaches the database as text can let a NUL through:
+
+```typescript
+import { v } from "voltis/validation";
+
+const schema = v.schema({
+    // Compared against a value held in memory, never stored.
+    signature: v.string({ allowNulCharacter: true }),
+});
+```
+
+Store a value that holds arbitrary bytes in a `bytea` column, as bytes, rather than as text.
+
 #### Over the ceiling, the ceiling's message wins
 
 A value over the ceiling in force gets the ceiling's message, whatever the field's `.max(n)` says. On `v.string().max(200_000)`, a value of 200,001 characters is refused by the raised ceiling with `cannot be longer than 200000 characters.`, so a `<path>.max` override does not reach it: write a `<path>.maxStringLength` override as well if the wording matters. Arrays behave the same way with `maxArrayItems`.

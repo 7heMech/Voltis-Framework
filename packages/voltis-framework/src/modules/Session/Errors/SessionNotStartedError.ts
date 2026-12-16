@@ -1,4 +1,4 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown by `context.session` when no session was started for the

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { archive, authors, books } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RecordingQueryTarget, driverResult } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { archive, authors, books } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { MergeQueryBuilder } from "#voltis/modules/Database/Query/Builders/MergeQueryBuilder";
 
 /**
  * A MERGE reads its source through ON, the one place a soft-delete

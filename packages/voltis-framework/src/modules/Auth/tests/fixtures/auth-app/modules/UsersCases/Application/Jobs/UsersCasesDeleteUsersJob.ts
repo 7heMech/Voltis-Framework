@@ -1,5 +1,5 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
+import { Job } from "#voltis/modules/Application/Job";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
 
 /**
  * A job that deletes each user its payload names, one after another,

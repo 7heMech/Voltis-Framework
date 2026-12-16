@@ -1,20 +1,20 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Listeners/AuthEventRecorder.ts`.
 import { appendFileSync } from "node:fs";
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
-import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
-import { SignInFailedEvent } from "@voltis/modules/Auth/Events/SignInFailedEvent";
-import { PasswordResetRequestedEvent } from "@voltis/modules/Auth/Events/PasswordResetRequestedEvent";
-import { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
-import { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
-import { EmailChangeRequestedEvent } from "@voltis/modules/Auth/Events/EmailChangeRequestedEvent";
-import { EmailChangedEvent } from "@voltis/modules/Auth/Events/EmailChangedEvent";
-import { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/ImpersonationStartedEvent";
-import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import { UserCreatedEvent } from "#voltis/modules/Auth/Events/UserCreatedEvent";
+import { UserDeletedEvent } from "#voltis/modules/Auth/Events/UserDeletedEvent";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { UserSignedOutEvent } from "#voltis/modules/Auth/Events/UserSignedOutEvent";
+import { SignInFailedEvent } from "#voltis/modules/Auth/Events/SignInFailedEvent";
+import { PasswordResetRequestedEvent } from "#voltis/modules/Auth/Events/PasswordResetRequestedEvent";
+import { PasswordChangedEvent } from "#voltis/modules/Auth/Events/PasswordChangedEvent";
+import { EmailVerifiedEvent } from "#voltis/modules/Auth/Events/EmailVerifiedEvent";
+import { EmailChangeRequestedEvent } from "#voltis/modules/Auth/Events/EmailChangeRequestedEvent";
+import { EmailChangedEvent } from "#voltis/modules/Auth/Events/EmailChangedEvent";
+import { ImpersonationStartedEvent } from "#voltis/modules/Auth/Events/ImpersonationStartedEvent";
+import { ImpersonationEndedEvent } from "#voltis/modules/Auth/Events/ImpersonationEndedEvent";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
 
 /**
  * The live fixture app's own listener for every auth event. Live cases

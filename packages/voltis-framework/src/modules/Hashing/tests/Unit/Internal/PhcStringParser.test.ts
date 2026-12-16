@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { PhcStringParser } from "#voltis/modules/Hashing/Internal/PhcStringParser";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 describe("PhcStringParser", () => {
     describe("parse() — Argon2id (the Bun.password.hash output format)", () => {

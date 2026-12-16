@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * A reserved job row holds values outside their domains, which only someone

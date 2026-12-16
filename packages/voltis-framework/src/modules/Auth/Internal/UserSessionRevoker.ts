@@ -1,11 +1,11 @@
-import type { SessionRevocationWithEvents } from "@voltis/modules/Auth/Types/SessionRevocationWithEvents";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionRevocationWithEvents } from "#voltis/modules/Auth/Types/SessionRevocationWithEvents";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Signs users out for the Auth module, and reports the change that

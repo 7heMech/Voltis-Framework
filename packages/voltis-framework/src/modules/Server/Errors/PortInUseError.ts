@@ -1,5 +1,5 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ServerError } from "#voltis/modules/Server/Errors/ServerError";
 
 export type PortInUseErrorOptions = {
     readonly hostname: string;

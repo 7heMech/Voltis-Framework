@@ -1,5 +1,5 @@
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The fixture app's own mail class for this auth email. Its text body

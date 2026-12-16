@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `config/auth.ts`.
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { Duration } from "@voltis/modules/DateTime/Duration";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
 
 /**
  * Each auth email is sent inside the call that asks for it, and open

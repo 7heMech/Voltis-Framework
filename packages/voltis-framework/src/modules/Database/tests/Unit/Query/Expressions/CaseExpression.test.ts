@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { caseWhen } from "#voltis/modules/Database/Query/Helpers/caseWhen";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * `caseWhen()` chooses its family from the first branch that is an

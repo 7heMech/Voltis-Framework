@@ -1,9 +1,9 @@
-import { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
+import { WriteOrderCycleError } from "#voltis/modules/Database/Errors/WriteOrderCycleError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { PlannedWrite } from "#voltis/modules/Database/Orm/Types/PlannedWrite";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
 
 /** Whether a cycle among the tables being ordered is refused or broken by name. */
 type CyclePolicy = "refuse" | "break-by-name";

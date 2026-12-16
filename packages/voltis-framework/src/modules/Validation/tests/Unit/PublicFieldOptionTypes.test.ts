@@ -26,7 +26,7 @@ import type {
     ZonedDateTimeFieldOptions,
 } from "voltis/validation";
 
-import { accounts, teams } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+import { accounts, teams } from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
 
 describe("Public API — datetime field option types are exported from voltis/validation", () =>
 {
@@ -43,7 +43,7 @@ describe("Public API — datetime field option types are exported from voltis/va
     //   }
     //
     // — had no public import path. The architecture explicitly forbids
-    // deep imports into `@voltis/modules/Validation/Fields/*`, so the
+    // deep imports into `#voltis/modules/Validation/Fields/*`, so the
     // type was effectively unreachable. The precedent for option-type
     // exports is already set by `EmailOptions` and `DeepEqualOptions`.
     //
@@ -57,7 +57,7 @@ describe("Public API — datetime field option types are exported from voltis/va
     // runs the test. The runtime assertions are belt-and-braces.
     //
     // The deliberate import-from-public-barrel style (rather than the
-    // usual `@voltis/modules/...` deep-import shortcut other tests
+    // usual `#voltis/modules/...` deep-import shortcut other tests
     // use) is what makes this test meaningful — it pins the *public
     // API surface*, not the implementation.
 

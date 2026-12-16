@@ -1,34 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
 
-import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import { InvalidJobRowError } from "@voltis/modules/Queue/Errors/InvalidJobRowError";
-import { LeaseKeeperMisuseError } from "@voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
-import { LeaseRenewalUnconfirmedError } from "@voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
-import { LeaseThreadBootRefusedError } from "@voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
-import { LeaseThreadStartError } from "@voltis/modules/Queue/Errors/LeaseThreadStartError";
-import { QueueClosedError } from "@voltis/modules/Queue/Errors/QueueClosedError";
-import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
-import { QueueConfigMissingError } from "@voltis/modules/Queue/Errors/QueueConfigMissingError";
-import { QueueDriverNotWorkableError } from "@voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import { QueueInstanceFileError } from "@voltis/modules/Queue/Errors/QueueInstanceFileError";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
-import { QueueStoreUnreachableError } from "@voltis/modules/Queue/Errors/QueueStoreUnreachableError";
-import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
-import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
-import { QueueWiringError } from "@voltis/modules/Queue/Errors/QueueWiringError";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { SyncJobDepthExceededError } from "@voltis/modules/Queue/Errors/SyncJobDepthExceededError";
-import { UnknownQueueConnectionError } from "@voltis/modules/Queue/Errors/UnknownQueueConnectionError";
-import type { ScheduleDefinitionReason } from "@voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
-import type { LeaseKeeperMisuse, LeaseKeeperMisuseReason } from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
-import type { QueueWiringReason } from "@voltis/modules/Queue/Types/QueueWiringReason";
+import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import { InvalidJobRowError } from "#voltis/modules/Queue/Errors/InvalidJobRowError";
+import { LeaseKeeperMisuseError } from "#voltis/modules/Queue/Errors/LeaseKeeperMisuseError";
+import { LeaseRenewalUnconfirmedError } from "#voltis/modules/Queue/Errors/LeaseRenewalUnconfirmedError";
+import { LeaseThreadBootRefusedError } from "#voltis/modules/Queue/Errors/LeaseThreadBootRefusedError";
+import { LeaseThreadStartError } from "#voltis/modules/Queue/Errors/LeaseThreadStartError";
+import { QueueClosedError } from "#voltis/modules/Queue/Errors/QueueClosedError";
+import { QueueConfigInvalidError } from "#voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueConfigMissingError } from "#voltis/modules/Queue/Errors/QueueConfigMissingError";
+import { QueueDriverNotWorkableError } from "#voltis/modules/Queue/Errors/QueueDriverNotWorkableError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import { QueueInstanceFileError } from "#voltis/modules/Queue/Errors/QueueInstanceFileError";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { QueuePushInManualTransactionError } from "#voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+import { QueueStoreUnreachableError } from "#voltis/modules/Queue/Errors/QueueStoreUnreachableError";
+import { QueueTableMismatchError } from "#voltis/modules/Queue/Errors/QueueTableMismatchError";
+import { QueueTablesMissingError } from "#voltis/modules/Queue/Errors/QueueTablesMissingError";
+import { QueueWiringError } from "#voltis/modules/Queue/Errors/QueueWiringError";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { SyncJobDepthExceededError } from "#voltis/modules/Queue/Errors/SyncJobDepthExceededError";
+import { UnknownQueueConnectionError } from "#voltis/modules/Queue/Errors/UnknownQueueConnectionError";
+import type { ScheduleDefinitionReason } from "#voltis/modules/Queue/Scheduling/Types/ScheduleDefinitionReason";
+import type { LeaseKeeperMisuse, LeaseKeeperMisuseReason } from "#voltis/modules/Queue/Types/LeaseKeeperMisuse";
+import type { QueueWiringReason } from "#voltis/modules/Queue/Types/QueueWiringReason";
 
 /**
  * The Queue module's errors, as one family: each concrete class carries
@@ -631,14 +632,14 @@ describe("Queue module errors", () =>
             expect(error.configKeyPath).toBe("queue.worker.lease");
         });
 
-        test("QueueConfigMissingError names the key, and where to copy the file from", () =>
+        test("QueueConfigMissingError names the key, and where a complete config/queue.ts is", () =>
         {
             const error = new QueueConfigMissingError("queue.connections");
 
             expect(error.message).toBe(
                 "Required Queue config key 'queue.connections' is not set. The Queue module needs a 'config/queue.ts' " +
-                "file in your app, exporting at least the default connection and the connection map. Copy the template " +
-                "at 'packages/create-voltis/template/config/queue.ts' into your app's 'config/' directory and reboot."
+                "file in your app, exporting at least the default connection and the connection map. " +
+                StarterConfigFile.whereToFind("queue.ts")
             );
             expect(error.missingKey).toBe("queue.connections");
         });

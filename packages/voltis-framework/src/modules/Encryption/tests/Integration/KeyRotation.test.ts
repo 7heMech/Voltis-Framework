@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { TEST_APP_KEY } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * End-to-end key rotation guard.

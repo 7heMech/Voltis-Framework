@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Interface/Routes/wiki.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { WikiController } from "../Controllers/WikiController";
 
 // The routes the ORM's assembled cases drive, each to a WikiController

@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Signals/Interface/Controllers/SignalsController.ts`.
-import { Controller, bindController } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
+import { Controller, bindController } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
 import { SignalRaisedEvent } from "../../Application/Events/SignalRaisedEvent";
 import { SignalTrail } from "../../Application/Services/SignalTrail";
 

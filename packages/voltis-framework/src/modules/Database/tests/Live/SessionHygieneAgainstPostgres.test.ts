@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * Session hygiene proven against a real server: `resetSession()`

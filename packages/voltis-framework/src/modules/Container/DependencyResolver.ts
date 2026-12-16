@@ -1,25 +1,25 @@
 import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
-import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
-import type { FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
-import { RequestScopedResolutionWithoutStoreError } from "@voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
-import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
-import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
-import { BindingKind } from "@voltis/modules/Container/Types/Binding";
-import { ClassExportKind, type ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
-import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { BindingRegistry } from "#voltis/modules/Container/BindingRegistry";
+import type { FrameworkFactoryRegistrationBook } from "#voltis/modules/Container/FrameworkFactoryRegistrationBook";
+import type { FrameworkFactoryEntry } from "#voltis/modules/Container/FrameworkFactoryRegistry";
+import { RequestScopedResolutionWithoutStoreError } from "#voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
+import type { FrameworkInstanceRegistry } from "#voltis/modules/Container/FrameworkInstanceRegistry";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { SingletonInstanceStore } from "#voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { ResolutionPath } from "#voltis/modules/Container/ResolutionPath";
+import type { Binding, FactoryBinding } from "#voltis/modules/Container/Types/Binding";
+import { BindingKind } from "#voltis/modules/Container/Types/Binding";
+import { ClassExportKind, type ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { DependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
+import type { InFlightResolution } from "#voltis/modules/Container/Types/InFlightResolution";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * Callback the DependencyResolver uses to invoke a user-supplied factory.

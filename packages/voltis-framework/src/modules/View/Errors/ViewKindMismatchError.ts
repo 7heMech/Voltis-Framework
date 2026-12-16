@@ -1,5 +1,5 @@
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown while a view renders when a view of one kind is met in a render

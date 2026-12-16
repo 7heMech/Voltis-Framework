@@ -1,6 +1,6 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
+import { Job } from "#voltis/modules/Application/Job";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
 import { ProbeNotes } from "../Services/ProbeNotes";
 import type { ProbeJobPayload } from "./ProbeJobPayload";
 

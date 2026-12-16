@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * Direct-connection mode — no trusted proxies.

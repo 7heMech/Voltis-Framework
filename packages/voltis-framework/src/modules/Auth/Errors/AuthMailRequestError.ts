@@ -1,5 +1,5 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import type { AuthMailRequestField } from "@voltis/modules/Auth/Types/AuthMailRequestField";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import type { AuthMailRequestField } from "#voltis/modules/Auth/Types/AuthMailRequestField";
 
 /**
  * Thrown by the job that sends a queued auth email when the row it was

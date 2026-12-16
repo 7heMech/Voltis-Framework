@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 import { HugeRetryJobExceptionHandler } from "./Exceptions/HugeRetryJobExceptionHandler";
 import { ProbeNotes } from "../Services/ProbeNotes";
 import type { ProbeJobPayload } from "./ProbeJobPayload";

@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 import { AccountEvent } from "./AccountEvent";
 
 // An application event of plain data and an Instant, which a queued

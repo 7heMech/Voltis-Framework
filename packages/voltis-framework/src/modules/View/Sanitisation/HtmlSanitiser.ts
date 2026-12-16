@@ -1,10 +1,10 @@
 import sanitizeHtml from "sanitize-html";
-import { TrustedHtmlSource } from "@voltis/modules/View/Enums/TrustedHtmlSource";
-import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
-import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
-import { UrlSchemeGuard } from "@voltis/modules/View/Escaping/UrlSchemeGuard";
-import { SanitisationPolicy } from "@voltis/modules/View/Sanitisation/SanitisationPolicy";
-import { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import { TrustedHtmlSource } from "#voltis/modules/View/Enums/TrustedHtmlSource";
+import { InvalidSanitisationPolicyError } from "#voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { InvalidSanitiserInputError } from "#voltis/modules/View/Errors/InvalidSanitiserInputError";
+import { UrlSchemeGuard } from "#voltis/modules/View/Escaping/UrlSchemeGuard";
+import { SanitisationPolicy } from "#voltis/modules/View/Sanitisation/SanitisationPolicy";
+import { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * Cleans HTML that someone outside the application wrote, such as a

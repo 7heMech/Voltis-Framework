@@ -1,19 +1,19 @@
-import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
-import { UnplaceableRootClassError } from "@voltis/modules/Container/Errors/UnplaceableRootClassError";
-import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
-import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
-import type { Binding } from "@voltis/modules/Container/Types/Binding";
-import { BindingKind } from "@voltis/modules/Container/Types/Binding";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
-import type { DependencyPathStep } from "@voltis/modules/Container/Types/DependencyPathStep";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { BindingRegistry } from "#voltis/modules/Container/BindingRegistry";
+import { CaptiveDependencyError } from "#voltis/modules/Container/Errors/CaptiveDependencyError";
+import { UnplaceableRootClassError } from "#voltis/modules/Container/Errors/UnplaceableRootClassError";
+import type { FrameworkFactoryRegistrationBook } from "#voltis/modules/Container/FrameworkFactoryRegistrationBook";
+import type { FrameworkInstanceRegistry } from "#voltis/modules/Container/FrameworkInstanceRegistry";
+import type { Binding } from "#voltis/modules/Container/Types/Binding";
+import { BindingKind } from "#voltis/modules/Container/Types/Binding";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { DependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
+import type { DependencyPathStep } from "#voltis/modules/Container/Types/DependencyPathStep";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 type VisitState = "visiting" | "visited";
 

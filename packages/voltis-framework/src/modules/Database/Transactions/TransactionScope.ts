@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE

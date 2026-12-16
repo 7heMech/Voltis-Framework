@@ -1,5 +1,5 @@
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 /**
  * What hands a mail over: to an SMTP server, to a mail provider's API, or

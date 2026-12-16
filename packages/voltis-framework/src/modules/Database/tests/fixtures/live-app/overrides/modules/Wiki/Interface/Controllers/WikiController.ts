@@ -1,8 +1,8 @@
 // Composed over `live-app` as `modules/Wiki/Interface/Controllers/WikiController.ts`.
-import { Controller, HttpStatus, bindController } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
-import { StaleEntityError, db } from "@voltis/modules/Database/main";
-import { app } from "@voltis/modules/System/main";
+import { Controller, HttpStatus, bindController } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
+import { StaleEntityError, db } from "#voltis/modules/Database/main";
+import { app } from "#voltis/modules/System/main";
 import { RewritePageAction } from "../../Application/Actions/RewritePage/RewritePageAction";
 import { RewritePageHandler } from "../../Application/Actions/RewritePage/RewritePageHandler";
 import { WritePageAction } from "../../Application/Actions/WritePage/WritePageAction";

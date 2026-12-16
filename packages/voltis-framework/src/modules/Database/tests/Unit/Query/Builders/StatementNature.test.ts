@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
-import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { StatementNature } from "#voltis/modules/Database/Query/Builders/Internal/StatementNature";
+import { archive, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * Where a statement routes is DERIVED from the node it was built

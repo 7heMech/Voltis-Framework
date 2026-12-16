@@ -1,4 +1,4 @@
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 /** What `WitnessedJob`'s `handle()` hands the step a case set: the job itself, its context and its payload. */
 export type WitnessedAttempt = {

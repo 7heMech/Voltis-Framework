@@ -1,4 +1,4 @@
-import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
+import type { SessionFinaliseReport } from "#voltis/modules/Session/Types/SessionFinaliseReport";
 
 /**
  * What another framework module registers with `SessionLifecycle` to be

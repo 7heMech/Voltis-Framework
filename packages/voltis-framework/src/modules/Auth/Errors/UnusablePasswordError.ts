@@ -1,4 +1,4 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown by a call that sets a password when the new password it was

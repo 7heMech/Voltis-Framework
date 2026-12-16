@@ -1,4 +1,4 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown at boot when an `auth.*` value is present but wrong: a page

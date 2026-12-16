@@ -1,7 +1,7 @@
-import type { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
-import type { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
-import type { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+import type { CheckConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+import type { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { IndexDefinition } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import type { UniqueConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
 
 /**
  * The table-level declarations `table()` takes beside its columns,

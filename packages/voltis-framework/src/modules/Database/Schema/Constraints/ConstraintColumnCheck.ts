@@ -1,7 +1,7 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * The checks every plain-column position of the constraint helpers

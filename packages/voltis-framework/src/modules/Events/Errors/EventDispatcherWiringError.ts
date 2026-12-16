@@ -1,5 +1,5 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
-import type { EventDispatcherWiringReason } from "@voltis/modules/Events/Types/EventDispatcherWiringReason";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
+import type { EventDispatcherWiringReason } from "#voltis/modules/Events/Types/EventDispatcherWiringReason";
 
 /**
  * Thrown when one of `EventDispatcher`'s framework seams is called when

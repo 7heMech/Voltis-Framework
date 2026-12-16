@@ -1,5 +1,5 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * What became of one mail, as the module reports it: the same facts for a

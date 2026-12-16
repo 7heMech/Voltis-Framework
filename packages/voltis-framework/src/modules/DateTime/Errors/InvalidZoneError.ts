@@ -1,4 +1,4 @@
-import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
+import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
  * Thrown when a string is supplied as an IANA time zone (e.g.

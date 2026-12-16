@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import { fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import { fixtureUserlandBasePath } from "#voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 
 const fixtureBasePath = fixtureUserlandBasePath();
 const fixtureCacheFilePath = joinPath(fixtureBasePath, "storage/framework/cache/dependency-map.json");

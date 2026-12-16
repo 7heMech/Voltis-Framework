@@ -1,4 +1,4 @@
-import type { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
+import type { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
 
 /**
  * What a prune of auth's expired links and codes came to: its outcome,

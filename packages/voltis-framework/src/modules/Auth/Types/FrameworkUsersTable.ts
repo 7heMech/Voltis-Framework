@@ -1,5 +1,5 @@
-import type { UserColumns } from "@voltis/modules/Auth/Types/UserColumns";
-import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
+import type { UserColumns } from "#voltis/modules/Auth/Types/UserColumns";
+import type { Table } from "#voltis/modules/Database/Schema/Types/Table";
 
 /**
  * The app's users table as the Auth module's own statements see it: the

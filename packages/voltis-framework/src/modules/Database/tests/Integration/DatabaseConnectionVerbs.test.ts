@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { EmptyResultError } from "#voltis/modules/Database/Errors/EmptyResultError";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
 import {
     CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 let capturedLogs: { transport: CapturingTransport; restore: () => void };
 

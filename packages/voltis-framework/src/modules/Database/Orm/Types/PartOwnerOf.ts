@@ -1,6 +1,6 @@
-import type { OwnedPart } from "@voltis/modules/Database/Orm/Parts/OwnedPart";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { PartCardinality } from "@voltis/modules/Database/Orm/Types/PartCardinality";
+import type { OwnedPart } from "#voltis/modules/Database/Orm/Parts/OwnedPart";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { PartCardinality } from "#voltis/modules/Database/Orm/Types/PartCardinality";
 
 /** The owner one declaration's `children` takes. */
 type OwnerOfPart<Declaration> = Declaration extends OwnedPart<infer OwnerType, AnyTable, object, PartCardinality>

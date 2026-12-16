@@ -1,5 +1,5 @@
-import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * Canonical `database.*` config payload for framework test fixtures.
@@ -16,7 +16,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  * Re-export this from each fixture's `config/database.ts`:
  *
  * ```ts
- * export { databaseConfig } from "@voltis/modules/Testing/Internal/Database/DatabaseFixtureDefaults";
+ * export { databaseConfig } from "#voltis/modules/Testing/Internal/Database/DatabaseFixtureDefaults";
  * ```
  *
  * Fixtures that genuinely need a real connection (the database test

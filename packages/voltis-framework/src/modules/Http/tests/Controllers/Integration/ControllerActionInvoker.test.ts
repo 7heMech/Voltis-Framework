@@ -1,35 +1,35 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { DependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { ControllerActionInvoker } from "#voltis/modules/Http/Controllers/ControllerActionInvoker";
 import {
     controllerActionReferenceBrand,
-} from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+} from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import type { ControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
 import {
     installCapturingLogger,
     ensureTestLoggerBootstrapped,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class FrameworkReportingService
 {

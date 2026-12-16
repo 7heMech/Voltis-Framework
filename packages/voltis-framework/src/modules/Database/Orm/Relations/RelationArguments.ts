@@ -1,6 +1,6 @@
-import type { RelationColumn } from "@voltis/modules/Database/Orm/Types/RelationColumn";
-import type { RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { RelationColumn } from "#voltis/modules/Database/Orm/Types/RelationColumn";
+import type { RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * Reads the arguments `hasOne()` and `hasMany()` take after the related

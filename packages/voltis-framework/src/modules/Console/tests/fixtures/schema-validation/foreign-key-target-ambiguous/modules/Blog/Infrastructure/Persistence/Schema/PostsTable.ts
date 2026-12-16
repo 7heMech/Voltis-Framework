@@ -1,4 +1,4 @@
-import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // An inline twin of `teams`: its column object belongs to no scanned
 // table, and two scanned tables answer to the name.

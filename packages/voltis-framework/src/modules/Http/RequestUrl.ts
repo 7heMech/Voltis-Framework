@@ -1,6 +1,6 @@
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { PathPattern } from "@voltis/modules/Http/Routing/PathPattern";
-import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { PathPattern } from "#voltis/modules/Http/Routing/PathPattern";
+import type { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 
 /**
  * The proxy-aware URL wrapper returned by `request.url` —

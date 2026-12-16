@@ -5,7 +5,7 @@ import {
     commandManifestSchemaVersion,
     type CommandManifestFile,
     type CommandManifestFileEntry,
-} from "@voltis/modules/Console/Manifest/CommandManifestEntry";
+} from "#voltis/modules/Console/Manifest/CommandManifestEntry";
 
 const defaultCacheRelativePath = "storage/framework/cache/command-manifest.json";
 

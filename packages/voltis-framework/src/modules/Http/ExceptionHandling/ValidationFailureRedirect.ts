@@ -1,9 +1,9 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { RefusedFormSubmission } from "@voltis/modules/Http/ExceptionHandling/Types/RefusedFormSubmission";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import type { Context } from "#voltis/modules/Http/Context";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { RefusedFormSubmission } from "#voltis/modules/Http/ExceptionHandling/Types/RefusedFormSubmission";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Answers a failed validation of a form a browser submitted by sending

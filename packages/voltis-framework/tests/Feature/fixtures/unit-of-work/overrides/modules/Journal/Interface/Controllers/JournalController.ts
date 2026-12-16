@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Journal/Interface/Controllers/JournalController.ts`.
-import { Controller, bindController } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
-import { log } from "@voltis/modules/Logging/main";
+import { Controller, bindController } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
+import { log } from "#voltis/modules/Logging/main";
 import { JournalEntryRepository } from "../../Infrastructure/Persistence/JournalEntryRepository";
 import { ScopeEndWitness } from "../../Infrastructure/Services/ScopeEndWitness";
 

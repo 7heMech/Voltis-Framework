@@ -1,6 +1,6 @@
-import type { DependencyMapCacheFile } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import type { CommandManifestFile } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import type { DependencyMapCacheFile } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import type { CommandManifestFile } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
 
 /**
  * The full set of artefacts a `voltis build` wrapper installs before the

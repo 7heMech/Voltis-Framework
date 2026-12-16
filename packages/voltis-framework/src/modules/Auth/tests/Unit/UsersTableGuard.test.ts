@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
-import { UsersTableGuard } from "@voltis/modules/Auth/Internal/UsersTableGuard";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { varchar } from "@voltis/modules/Database/Schema/Helpers/varchar";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthUsersTableError } from "#voltis/modules/Auth/Errors/AuthUsersTableError";
+import { UsersTableGuard } from "#voltis/modules/Auth/Internal/UsersTableGuard";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import { genRandomUuid } from "#voltis/modules/Database/Query/Helpers/genRandomUuid";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamp } from "#voltis/modules/Database/Schema/Helpers/timestamp";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { unique } from "#voltis/modules/Database/Schema/Helpers/unique";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { varchar } from "#voltis/modules/Database/Schema/Helpers/varchar";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The runtime check `Auth.configure()` makes of the table it is given.

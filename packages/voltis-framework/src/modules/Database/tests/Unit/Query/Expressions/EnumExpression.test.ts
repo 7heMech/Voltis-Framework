@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * An enum is a TYPE of its own, not text — so every value compared

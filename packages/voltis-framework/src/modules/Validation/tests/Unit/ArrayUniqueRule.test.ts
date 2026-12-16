@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { canonicalKey } from "@voltis/modules/Validation/Internal/canonicalKey";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { canonicalKey } from "#voltis/modules/Validation/Internal/canonicalKey";
 
 describe("ArrayField.unique() — deep structural equality (default)", () => {
     // Regression: the previous implementation always backed `.unique()`

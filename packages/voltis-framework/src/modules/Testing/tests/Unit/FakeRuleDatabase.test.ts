@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { FakeRuleDatabase } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { FakeRuleDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { DatabaseNotConfiguredError } from "#voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { FakeRuleDatabase } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { hasGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { FakeRuleDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
 
 /**
  * The fake the database validation rules run against: it answers a

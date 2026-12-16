@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/LateConfigure/Interface/Commands/LateConfigureCommand.ts`.
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 import { ConfigureAttempt } from "../../Application/Services/ConfigureAttempt";
 
 /**

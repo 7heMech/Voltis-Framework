@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { AbortSignalWaiter } from "@voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
+import { AbortSignalWaiter } from "#voltis/modules/Testing/Internal/Async/AbortSignalWaiter";
 
 /**
  * `AbortSignalWaiter` is what a fixture's stream producer waits on to

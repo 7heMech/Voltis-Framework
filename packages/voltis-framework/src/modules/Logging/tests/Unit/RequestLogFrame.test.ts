@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { RequestLogUserIds } from "@voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
-import { RequestLogFrame } from "@voltis/modules/Logging/Internal/RequestLogFrame";
+import type { RequestLogUserIds } from "#voltis/modules/Logging/Contracts/RequestLogUserIdsReader";
+import { RequestLogFrame } from "#voltis/modules/Logging/Internal/RequestLogFrame";
 
 /**
  * `RequestLogFrame`, the logger's record of the request, job attempt or

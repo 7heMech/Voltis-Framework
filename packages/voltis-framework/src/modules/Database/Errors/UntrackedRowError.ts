@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { UntrackedRowReason } from "#voltis/modules/Database/Types/UntrackedRowReason";
 
 /**
  * The unit of work refused an object it cannot place: a plain object,

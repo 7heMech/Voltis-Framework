@@ -1,5 +1,5 @@
-import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
-import type { ScheduleDraft } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
+import { Weekday } from "#voltis/modules/DateTime/Types/Weekday";
+import type { ScheduleDraft } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleDraft";
 
 /** A month, and the most days it can have: 29 for February. */
 type MonthLength = {

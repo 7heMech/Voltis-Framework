@@ -1,6 +1,6 @@
-import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
-import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { SourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import type { ColumnExpression } from "#voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { SourceFamilies } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { SourceNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * What `from()` and the joins accept: a table reference, an aliased

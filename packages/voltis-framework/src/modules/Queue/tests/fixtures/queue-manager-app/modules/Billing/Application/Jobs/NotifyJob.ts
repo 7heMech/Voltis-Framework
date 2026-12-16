@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 
 // Shares its name with the Accounts module's NotifyJob, so a worker
 // could not tell the two apart by name.

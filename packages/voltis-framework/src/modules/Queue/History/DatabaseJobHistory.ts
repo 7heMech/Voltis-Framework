@@ -1,20 +1,20 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
-import type { DeclaredQueueTables } from "@voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
-import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
-import type { FailedJobClassCount } from "@voltis/modules/Queue/History/Types/FailedJobClassCount";
-import type { FailedJobSelection } from "@voltis/modules/Queue/History/Types/FailedJobSelection";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { FailedJobList, FailedJobNameCount, JobRetryReport, NamedJobRetryReport } from "@voltis/modules/Queue/Types/FailedJobRow";
-import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
-import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { DeclaredQueueTables } from "#voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
+import type { ResolvedQueueTableNames } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import { QualifiedJobName } from "#voltis/modules/Queue/History/QualifiedJobName";
+import type { FailedJobClassCount } from "#voltis/modules/Queue/History/Types/FailedJobClassCount";
+import type { FailedJobSelection } from "#voltis/modules/Queue/History/Types/FailedJobSelection";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { FailedJobList, FailedJobNameCount, JobRetryReport, NamedJobRetryReport } from "#voltis/modules/Queue/Types/FailedJobRow";
+import type { HeldJobRow, QueueSizeRow, QueueStatsSnapshot } from "#voltis/modules/Queue/Types/QueueStatsSnapshot";
+import type { ScheduledRunRecord } from "#voltis/modules/Queue/Types/ScheduledRunRecord";
 
 /**
  * What became of a connection's jobs, read from the write side, since an

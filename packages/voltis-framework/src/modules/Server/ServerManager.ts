@@ -1,27 +1,28 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { HttpServer } from "@voltis/modules/Server/HttpServer";
-import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
-import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
-import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
-import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { Router } from "@voltis/modules/Http/main";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { HttpServer } from "#voltis/modules/Server/HttpServer";
+import type { HttpServerStopOptions } from "#voltis/modules/Server/HttpServer";
+import type { ServerInstanceRecorder } from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import type { ResolvedStreamingConfig } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestAuthBinding } from "#voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import type { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import { Router } from "#voltis/modules/Http/main";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -48,6 +49,9 @@ export type ServerManagerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded through to the server for request construction.
     readonly inputExpander: BracketKeyExpander;
+    // Holds each request's JSON body to the `http.jsonBody` limits; threaded
+    // through to the server. The server uses the default limits when omitted.
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard | undefined;
     // Resolved streaming settings (SSE heartbeat interval)
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
     // The session system, threaded through to the kernel and each request's
@@ -100,6 +104,7 @@ export class ServerManager
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly jsonBodyShapeGuard: JsonBodyShapeGuard | undefined;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly authBinding: RequestAuthBinding | undefined;
@@ -126,6 +131,7 @@ export class ServerManager
         this.exceptionHandlers = options.exceptionHandlers ?? [];
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.jsonBodyShapeGuard = options.jsonBodyShapeGuard;
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.authBinding = options.authBinding;
@@ -153,6 +159,7 @@ export class ServerManager
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
             inputExpander: this.inputExpander,
+            jsonBodyShapeGuard: this.jsonBodyShapeGuard,
             streamingConfig: this.streamingConfig,
             sessionBinding: this.sessionBinding,
             authBinding: this.authBinding,

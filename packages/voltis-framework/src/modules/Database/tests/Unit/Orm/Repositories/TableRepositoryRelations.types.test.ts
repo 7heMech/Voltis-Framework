@@ -15,14 +15,14 @@ import {
     TableRepository,
     text,
     timestamptz,
-} from "@voltis/modules/Database/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { HandleLoads, MutableRow, RelationHandleFrom, TableReference, WithRelations } from "@voltis/modules/Database/main";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+} from "#voltis/modules/Database/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { HandleLoads, MutableRow, RelationHandleFrom, TableReference, WithRelations } from "#voltis/modules/Database/main";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { NoSoftDeletesTable } from "#voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 
 /**
  * How a table repository's relations are typed. `with()`, `load()` and

@@ -1,4 +1,4 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when the mail history's table does not exist, on a statement

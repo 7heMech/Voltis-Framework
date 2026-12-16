@@ -1,14 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ClassPlacement } from "@voltis/modules/Container/Types/ClassPlacement";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledDependencyMapArtefacts } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ClassPlacement } from "#voltis/modules/Container/Types/ClassPlacement";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 import { WarmCacheJob } from "../fixtures/class-placement/bootstrap/WarmCacheJob";
 import { NotifyJob as BillingNotifyJob } from "../fixtures/class-placement/modules/Billing/Application/Jobs/NotifyJob";
 import { billingReconcileJobClass } from "../fixtures/class-placement/modules/Billing/Application/Jobs/ReconcileJob";

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { FeatureApp } from "./FeatureApp";
 import { FeatureTestHarness } from "./FeatureTestHarness";
 

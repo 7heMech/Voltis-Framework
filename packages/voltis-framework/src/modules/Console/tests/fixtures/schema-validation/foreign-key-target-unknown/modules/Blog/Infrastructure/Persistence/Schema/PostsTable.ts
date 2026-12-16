@@ -1,4 +1,4 @@
-import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // An inline, unexported target: no scanned file exports a table named
 // `authors`, so the reference cannot be resolved by identity or name.

@@ -1,5 +1,5 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { SeededRandom } from "#voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
 
 /** What a check is handed for one seed: its random choices, and where it records each step it takes. */
 type SeededRun = {

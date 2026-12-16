@@ -1,6 +1,6 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { SessionSaveOutcome } from "@voltis/modules/Session/Types/SessionSaveOutcome";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { SessionSaveOutcome } from "#voltis/modules/Session/Types/SessionSaveOutcome";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * What a finalise listener is told once a request's session has been

@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseQueryBuildCode } from "#voltis/modules/Database/Types/DatabaseQueryBuildCode";
 
 /**
  * A builder was asked for something it cannot compile, or that would

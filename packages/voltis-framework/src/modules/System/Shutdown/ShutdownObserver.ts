@@ -1,4 +1,4 @@
-import type { ShutdownReport, ShutdownStepName, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import type { ShutdownReport, ShutdownStepName, ShutdownStepRecord } from "#voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * Live progress feed for one graceful-shutdown run, registered via

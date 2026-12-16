@@ -1,4 +1,4 @@
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 /**
  * The request paths `logging.requests.exclude` leaves out of the request

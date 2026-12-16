@@ -1,13 +1,13 @@
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
-import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
-import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
-import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
-import type { EntityClaim } from "@voltis/modules/Domain/Internal/EntityOwnership";
-import type { DomainEventHolder } from "@voltis/modules/Domain/Types/DomainEventHolder";
-import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { DomainEventProtocol } from "#voltis/modules/Domain/Internal/DomainEventProtocol";
+import { EntityIdentityProtocol } from "#voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import { EntityOwnership } from "#voltis/modules/Domain/Internal/EntityOwnership";
+import { StructuralEquality } from "#voltis/modules/Domain/Internal/StructuralEquality";
+import type { EntityClaim } from "#voltis/modules/Domain/Internal/EntityOwnership";
+import type { DomainEventHolder } from "#voltis/modules/Domain/Types/DomainEventHolder";
+import type { EntityIdentityCarrier } from "#voltis/modules/Domain/Types/EntityIdentityCarrier";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * The one place the Database module reaches into the Domain module's

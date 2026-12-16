@@ -1,24 +1,24 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import type { Application } from "@voltis/modules/System/Application";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { ImpersonationProbeApp } from "@voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
-import type { ImpersonationProbeAppSettings } from "@voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import { CookieKeepingFetch } from "@voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LiveEventStream } from "@voltis/modules/Testing/Internal/Http/LiveEventStream";
-import type { LiveEventStreamEnding } from "@voltis/modules/Testing/Internal/Http/LiveEventStream";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import type { Application } from "#voltis/modules/System/Application";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { ImpersonationProbeApp } from "#voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
+import type { ImpersonationProbeAppSettings } from "#voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import { CookieKeepingFetch } from "#voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveEventStream } from "#voltis/modules/Testing/Internal/Http/LiveEventStream";
+import type { LiveEventStreamEnding } from "#voltis/modules/Testing/Internal/Http/LiveEventStream";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * Open streams ended with their session, over real sockets, against

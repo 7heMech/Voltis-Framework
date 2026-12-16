@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { ConsoleKernel, type ConsoleKernelOptions } from "@voltis/modules/Console/ConsoleKernel";
-import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
-import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { Application } from "@voltis/modules/System/Application";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Command } from "#voltis/modules/Console/Command";
+import { defaultConsoleConfig } from "#voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleKernel, type ConsoleKernelOptions } from "#voltis/modules/Console/ConsoleKernel";
+import { DuplicateCommandNameError } from "#voltis/modules/Console/Errors/DuplicateCommandNameError";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { CommandManifest } from "#voltis/modules/Console/Manifest/CommandManifest";
+import { FrameworkCommandRegistry } from "#voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { Application } from "#voltis/modules/System/Application";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Kernel routing and exit-code coverage — the dispatch behaviours

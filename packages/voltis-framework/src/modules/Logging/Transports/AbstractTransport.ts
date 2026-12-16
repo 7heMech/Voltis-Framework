@@ -1,9 +1,9 @@
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import type { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import type { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 export type AbstractTransportOptions = {
     readonly minimumLevel?: LogLevel;

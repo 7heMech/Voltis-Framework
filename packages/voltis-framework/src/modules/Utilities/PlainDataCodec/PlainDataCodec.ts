@@ -1,10 +1,10 @@
-import { PlainDataError } from "@voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
-import type { PlainDataCodecOptions } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataCodecOptions";
-import type { PlainDataEncodingWalk } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataEncodingWalk";
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
-import type { PlainDataRefusalReason } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
-import type { PlainDataRestoration } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { PlainDataError } from "#voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
+import type { PlainDataCodecOptions } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataCodecOptions";
+import type { PlainDataEncodingWalk } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataEncodingWalk";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import type { PlainDataRefusalReason } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
+import type { PlainDataRestoration } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * The boundary data crosses on its way into a JSON store and back: a

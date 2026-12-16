@@ -1,4 +1,4 @@
-import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { HttpStreamingError } from "#voltis/modules/Http/Streaming/Errors/HttpStreamingError";
 
 /**
  * Thrown when a `ServerSentEvent` is constructed with a field value the

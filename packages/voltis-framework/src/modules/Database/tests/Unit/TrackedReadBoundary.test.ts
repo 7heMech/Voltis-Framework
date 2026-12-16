@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * Only the unit-of-work engine begins a tracked read. A `TrackedRead` is

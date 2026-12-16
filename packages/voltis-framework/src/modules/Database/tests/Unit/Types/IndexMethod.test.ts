@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
+import { IndexMethod } from "#voltis/modules/Database/Types/IndexMethod";
 
 /**
  * The access method an index is built with. The members carry the

@@ -1,15 +1,15 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { SetCookieSerializer } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
-import type { SessionConfigShape, SessionCookieConfig } from "@voltis/modules/Session/Config/SessionConfig";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionSameSite } from "@voltis/modules/Session/Enums/SessionSameSite";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
-import { SessionValueDomain } from "@voltis/modules/Session/Internal/SessionValueDomain";
-import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookiePrefix } from "#voltis/modules/Http/Cookies/CookiePrefix";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { SetCookieSerializer } from "#voltis/modules/Http/Cookies/SetCookieSerializer";
+import type { SessionConfigShape, SessionCookieConfig } from "#voltis/modules/Session/Config/SessionConfig";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionSameSite } from "#voltis/modules/Session/Enums/SessionSameSite";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionConfigInvalidError } from "#voltis/modules/Session/Errors/SessionConfigInvalidError";
+import { SessionValueDomain } from "#voltis/modules/Session/Internal/SessionValueDomain";
+import { SessionSettings } from "#voltis/modules/Session/SessionSettings";
 
 /**
  * Checks the `session.*` tree at boot, so a mistake surfaces as a clear

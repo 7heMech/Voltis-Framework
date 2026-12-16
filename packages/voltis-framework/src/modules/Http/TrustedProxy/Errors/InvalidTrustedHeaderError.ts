@@ -1,5 +1,5 @@
-import { TRUSTED_HEADER_NAMES } from "@voltis/modules/Http/Config/HttpConfig";
-import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
+import { TRUSTED_HEADER_NAMES } from "#voltis/modules/Http/Config/HttpConfig";
+import { TrustedProxyError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
 
 /**
  * Thrown by `TrustedProxyConfiguration.fromConfig` at boot when

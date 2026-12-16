@@ -1,4 +1,4 @@
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { StreamingController } from "../Controllers/StreamingController";
 
 // Routes exercised by the streaming feature suites. Each maps to a

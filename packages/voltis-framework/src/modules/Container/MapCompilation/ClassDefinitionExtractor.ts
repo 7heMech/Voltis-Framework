@@ -1,4 +1,4 @@
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 import ts from "typescript";
 
 export type ExtractedClassDefinition = {

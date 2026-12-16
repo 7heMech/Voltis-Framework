@@ -1,9 +1,9 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { PublicFileNameRule } from "@voltis/modules/Http/PublicFiles/PublicFileNameRule";
-import type { PublicFile } from "@voltis/modules/Http/PublicFiles/Types/PublicFile";
-import { LocalFile } from "@voltis/modules/Storage/LocalFile";
-import type { LocalFileDescription } from "@voltis/modules/Storage/Types/LocalFileDescription";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { PublicFileNameRule } from "#voltis/modules/Http/PublicFiles/PublicFileNameRule";
+import type { PublicFile } from "#voltis/modules/Http/PublicFiles/Types/PublicFile";
+import { LocalFile } from "#voltis/modules/Storage/LocalFile";
+import type { LocalFileDescription } from "#voltis/modules/Storage/Types/LocalFileDescription";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * The files of the application's `public/` folder, by the URL path each

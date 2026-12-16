@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
 
 describe("AfterCommitHookFailureMode", () => {
     describe("as-const shape", () => {

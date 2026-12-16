@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The application's bases — `Controller` and `Middleware` in Http,
@@ -57,8 +57,8 @@ const GATEWAY_DATABASE_CLOSURE = [
 ];
 
 const ENGINE_SPECIFIERS = [
-    "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor",
-    "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine",
+    "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor",
+    "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine",
 ];
 
 describe("the unit-of-work gateway's boundary", () => {
@@ -72,7 +72,7 @@ describe("the unit-of-work gateway's boundary", () => {
 
     test("every base imports the gateway at run time, so the scans below see the seam", () => {
         const basesWithoutGateway = BASE_PATHS.filter((basePath) =>
-            graph.runtimeSpecifiersOf(join(graph.modulesRoot, basePath)).includes("@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway") === false);
+            graph.runtimeSpecifiersOf(join(graph.modulesRoot, basePath)).includes("#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway") === false);
 
         expect(basesWithoutGateway).toEqual([]);
     });

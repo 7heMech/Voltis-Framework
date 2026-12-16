@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { Application } from "@voltis/modules/System/Application";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { Application } from "#voltis/modules/System/Application";
 
 /**
  * Events through a genuinely booted application: a real

@@ -1,5 +1,5 @@
-import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { TrackedRead } from "#voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * How a repository hands out what one read finds, prepared before the

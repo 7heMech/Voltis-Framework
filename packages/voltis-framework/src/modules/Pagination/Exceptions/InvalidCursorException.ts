@@ -1,5 +1,5 @@
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
 
 /**
  * A pagination cursor a request carried could not be used — rendered

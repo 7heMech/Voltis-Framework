@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
 
 /**
  * A connection whose jobs run at once, inside the process that queued them.

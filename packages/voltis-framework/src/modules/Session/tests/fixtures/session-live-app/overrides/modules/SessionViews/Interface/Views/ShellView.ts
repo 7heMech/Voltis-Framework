@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/SessionViews/Interface/Views/ShellView.ts`.
-import { View, html } from "@voltis/modules/View/main";
-import type { Template } from "@voltis/modules/View/main";
+import { View, html } from "#voltis/modules/View/main";
+import type { Template } from "#voltis/modules/View/main";
 
 // The page a front end is loaded into: the session's CSRF token in a
 // meta tag, for the page's scripts to send back, and the element the

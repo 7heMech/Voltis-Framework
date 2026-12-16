@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConsoleConfigMissingError } from "@voltis/modules/Console/Config/ConsoleConfigMissingError";
-import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFrameworkModule";
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConsoleConfigMissingError } from "#voltis/modules/Console/Config/ConsoleConfigMissingError";
+import { ConsoleFrameworkModule } from "#voltis/modules/Console/ConsoleFrameworkModule";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The console channel's boot contract: `register()` eagerly validates

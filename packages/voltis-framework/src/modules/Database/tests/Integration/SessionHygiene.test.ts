@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabasePoolConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabasePoolConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
 

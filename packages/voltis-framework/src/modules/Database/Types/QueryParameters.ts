@@ -1,4 +1,4 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Parameters for a raw-SQL verb call, in one of two explicit modes

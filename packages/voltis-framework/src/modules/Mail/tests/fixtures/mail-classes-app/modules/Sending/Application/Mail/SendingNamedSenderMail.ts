@@ -1,5 +1,5 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import type { MailAddressInput } from "#voltis/modules/Mail/Types/MailAddressInput";
 
 /** A mail class that names its own sender, which goes over `mail.from` and under the call's `from()`. */
 export class SendingNamedSenderMail extends MailMessage

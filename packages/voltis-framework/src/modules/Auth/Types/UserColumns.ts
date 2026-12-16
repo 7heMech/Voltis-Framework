@@ -1,10 +1,10 @@
-import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
-import type { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
-import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import type { BigintColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
+import type { TemporalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import type { TextColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * What `userColumns()` returns, spread into a users table's column map:

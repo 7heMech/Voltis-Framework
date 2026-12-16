@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { InvalidCursorException } from "#voltis/modules/Pagination/Exceptions/InvalidCursorException";
 
 /**
  * The HTTP translation of a refused cursor: what a client is told (a

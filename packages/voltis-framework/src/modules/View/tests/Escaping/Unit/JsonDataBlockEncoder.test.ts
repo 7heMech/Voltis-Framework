@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
-import { JsonDataBlockEncoder } from "@voltis/modules/View/Escaping/JsonDataBlockEncoder";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { JsonDataBlockError } from "#voltis/modules/View/Errors/JsonDataBlockError";
+import { JsonDataBlockEncoder } from "#voltis/modules/View/Escaping/JsonDataBlockEncoder";
 
 /**
  * Data handed to a page's scripts is written inside a

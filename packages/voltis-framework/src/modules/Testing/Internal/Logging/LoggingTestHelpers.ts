@@ -4,20 +4,20 @@ import { join as joinPath } from "node:path";
 
 import { Instant } from "voltis/datetime";
 
-import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
-import type { Logger } from "@voltis/modules/Logging/Logger";
-import type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
+import { LoggerBootstrapper } from "#voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
+import type { Logger } from "#voltis/modules/Logging/Logger";
+import type { LogRecord, WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogLevel, logLevelName } from "#voltis/modules/Logging/LogLevel";
 import {
     getGlobalLogger,
     resetGlobalLogger,
     setGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { RequestIdProcessor } from "#voltis/modules/Logging/Processors/RequestIdProcessor";
 
 /**
  * Ensure a default Logger is published to the global slot, idempotently.

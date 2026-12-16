@@ -1,14 +1,14 @@
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthTableMismatchError } from "@voltis/modules/Auth/Errors/AuthTableMismatchError";
-import { AuthSchemaSql } from "@voltis/modules/Auth/Install/AuthSchemaSql";
-import { AuthTableInspector } from "@voltis/modules/Auth/Install/AuthTableInspector";
-import type { AuthTableInstallReport } from "@voltis/modules/Auth/Types/AuthTableInstallReport";
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableInstallStep } from "@voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthTableMismatchError } from "#voltis/modules/Auth/Errors/AuthTableMismatchError";
+import { AuthSchemaSql } from "#voltis/modules/Auth/Install/AuthSchemaSql";
+import { AuthTableInspector } from "#voltis/modules/Auth/Install/AuthTableInspector";
+import type { AuthTableInstallReport } from "#voltis/modules/Auth/Types/AuthTableInstallReport";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInstallStep } from "#voltis/modules/Database/Schema/Inspection/Types/TableInstallStep";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /** One of auth's tables, with what an install does with it. */
 type PlannedTable = {

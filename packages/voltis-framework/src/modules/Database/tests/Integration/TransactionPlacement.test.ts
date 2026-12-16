@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
-import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "#voltis/modules/Database/Types/TransactionPlacedWork";
+import type { TransactionPlacementOutcome } from "#voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
  * `DatabaseManager.transactionPlacementFor()` tells work that must stand

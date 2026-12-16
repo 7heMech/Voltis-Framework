@@ -1,7 +1,7 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 
 /**
  * A userland module that records the order of its own lifecycle hooks so a

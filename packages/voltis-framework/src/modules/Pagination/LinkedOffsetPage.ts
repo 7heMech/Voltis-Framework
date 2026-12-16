@@ -1,9 +1,9 @@
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import type { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { OffsetPageFields } from "@voltis/modules/Pagination/OffsetPage";
-import type { LinkedOffsetPageEnvelope } from "@voltis/modules/Pagination/Types/OffsetPageEnvelope";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import type { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { OffsetPageLinks } from "#voltis/modules/Pagination/Links/Types/OffsetPageLinks";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { OffsetPageFields } from "#voltis/modules/Pagination/OffsetPage";
+import type { LinkedOffsetPageEnvelope } from "#voltis/modules/Pagination/Types/OffsetPageEnvelope";
 
 /**
  * A numbered page that also carries first / previous / next / last

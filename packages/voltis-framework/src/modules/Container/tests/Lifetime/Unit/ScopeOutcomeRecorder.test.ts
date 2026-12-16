@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import type { ScopeFailureReason } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import type { ScopeFailureReason } from "#voltis/modules/Container/Types/ScopeOutcome";
 
 /**
  * How a request, command or job scope ends, as the parties that can see

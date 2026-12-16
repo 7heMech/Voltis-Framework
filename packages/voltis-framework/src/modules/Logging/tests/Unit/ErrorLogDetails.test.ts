@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
 
 /**
  * Which of an error's own properties a log writes. Every own property is

@@ -1,6 +1,6 @@
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { StagedOperation } from "@voltis/modules/Database/Orm/Types/StagedOperation";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { StagedOperation } from "#voltis/modules/Database/Orm/Types/StagedOperation";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * One staged object, where it is written, what the next commit does to

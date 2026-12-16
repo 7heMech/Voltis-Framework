@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
 
 /**
  * The lock strengths carry the SERVER's own words, so the clause a

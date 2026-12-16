@@ -1,5 +1,5 @@
 // Composed over `console-app` as `modules/Transfers/Infrastructure/Validation/Rules/DailyLimitRule.ts`.
-import type { RuleResult, ValidationContext, ValidationRule } from "@voltis/modules/Validation/main";
+import type { RuleResult, ValidationContext, ValidationRule } from "#voltis/modules/Validation/main";
 import { TransferBudget } from "../../../Application/Services/TransferBudget";
 
 // A named rule taking a request-scoped service in its constructor — the

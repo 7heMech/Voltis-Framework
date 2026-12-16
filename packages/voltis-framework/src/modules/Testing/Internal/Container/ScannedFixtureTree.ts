@@ -1,8 +1,8 @@
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { CompiledDependencyMapArtefacts } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * A committed userland tree scanned once by the real dependency map

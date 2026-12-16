@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Interface/Commands/OpenAccountCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
 
 import { AccountBook } from "../../Application/Services/AccountBook";
 

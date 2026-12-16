@@ -1,4 +1,4 @@
-import type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
+import type { CsrfComparedOrigins } from "#voltis/modules/Http/Types/CsrfComparedOrigins";
 
 /** What the CSRF middleware found when it refused a request's token. */
 export type CsrfTokenRefusalDetails = {

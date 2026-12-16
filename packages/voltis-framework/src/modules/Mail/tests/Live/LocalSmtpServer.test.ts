@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailClosedError } from "@voltis/modules/Mail/Errors/MailClosedError";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailClosedError } from "#voltis/modules/Mail/Errors/MailClosedError";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * The local mail server every SMTP test sends to: what it records of a

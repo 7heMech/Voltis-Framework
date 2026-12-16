@@ -1,17 +1,17 @@
 import { createTransport } from "nodemailer";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { SmtpMailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { SmtpMailerSettings } from "#voltis/modules/Mail/Types/MailerSettings";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 type SmtpTransport = ReturnType<typeof createTransport>;
 

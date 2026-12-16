@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
 
 /**
  * Global slot for the `QueueManager` the Queue module builds on every boot —

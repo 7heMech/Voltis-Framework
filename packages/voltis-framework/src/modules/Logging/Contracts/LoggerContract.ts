@@ -1,5 +1,5 @@
-import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
-import type { FatalOptions } from "@voltis/modules/Logging/Logger";
+import type { ChannelLogger } from "#voltis/modules/Logging/ChannelLogger";
+import type { FatalOptions } from "#voltis/modules/Logging/Logger";
 
 /**
  * Logger contract — narrow public surface every Logger implementation must

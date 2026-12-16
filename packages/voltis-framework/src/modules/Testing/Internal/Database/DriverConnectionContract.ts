@@ -1,11 +1,11 @@
 import { describe, expect } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * The minimal test-registration shape both suites can supply: the

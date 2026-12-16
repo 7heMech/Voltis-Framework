@@ -1,4 +1,4 @@
-import { HumanRelativeStyle, type HumanRelativeUnit } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
+import { HumanRelativeStyle, type HumanRelativeUnit } from "#voltis/modules/DateTime/Types/HumanRelativeOptions";
 
 const MILLISECONDS_PER_SECOND = 1_000;
 const SECONDS_PER_MINUTE = 60;

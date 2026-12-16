@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { CommandHelpRenderer } from "@voltis/modules/Console/Rendering/CommandHelpRenderer";
-import { ArgumentKind, type SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/SignatureUsageComposer";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { CommandHelpRenderer } from "#voltis/modules/Console/Rendering/CommandHelpRenderer";
+import { ArgumentKind, type SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { SignatureUsageComposer } from "#voltis/modules/Console/Signature/SignatureUsageComposer";
 
 type CapturedIo = {
     readonly io: ConsoleIo;

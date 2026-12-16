@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
-import { Mail } from "@voltis/modules/Mail/Mail";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { MailView } from "@voltis/modules/Mail/MailView";
-import * as mailBarrel from "@voltis/modules/Mail/main";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailSentEvent } from "#voltis/modules/Mail/Events/MailSentEvent";
+import { Mail } from "#voltis/modules/Mail/Mail";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { MailView } from "#voltis/modules/Mail/MailView";
+import * as mailBarrel from "#voltis/modules/Mail/main";
 import type {
     EmbeddedContent,
     InlineMail,
@@ -43,7 +43,7 @@ import type {
     StyleDeclarations,
     StyleMap,
     UnqueueableMailReason,
-} from "@voltis/modules/Mail/main";
+} from "#voltis/modules/Mail/main";
 
 /**
  * `voltis/mail`, the Mail module's public surface: the facade, the helper

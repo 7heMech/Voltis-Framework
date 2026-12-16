@@ -9,10 +9,10 @@
  * `HttpConfigMissingError`.
  */
 
-import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
-import type { HttpStreamingConfigShape } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import type { HttpSecurityHeadersConfigShape } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
-import type { HttpRequestIdConfigShape } from "@voltis/modules/Http/RequestId/Config/RequestIdConfig";
+import type { HttpCookieConfigShape } from "#voltis/modules/Http/Cookies/Config/CookieConfig";
+import type { HttpStreamingConfigShape } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { HttpSecurityHeadersConfigShape } from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import type { HttpRequestIdConfigShape } from "#voltis/modules/Http/RequestId/Config/RequestIdConfig";
 
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be
@@ -218,6 +218,23 @@ export type HttpConfigShape = {
         readonly maxDepth?: number;
         /** Maximum number of input entries (fields) processed. Default 1000. */
         readonly maxFields?: number;
+    };
+
+    /**
+     * Limits on the shape of a JSON request body, checked as soon as it is
+     * parsed, before any input transform, the prototype-key check or the
+     * handler walks it. A body inside `maxBodySize` can still nest deeply
+     * or hold millions of values, and every walk of it costs time on the
+     * server's one thread. OPTIONAL: when the block (or a key) is absent,
+     * the defaults apply (`maxDepth` 64, `maxValues` 100000). A body past
+     * either is refused with `400 malformed_input`. A value that is not a
+     * positive whole number fails the boot with `InvalidJsonBodyLimitError`.
+     */
+    readonly jsonBody?: {
+        /** The most arrays and objects nested one inside another (`[[1]]` is 2). Default 64. */
+        readonly maxDepth?: number;
+        /** The most values in the body, every array, object, string, number, boolean and null counted. Default 100000. */
+        readonly maxValues?: number;
     };
 
     /**

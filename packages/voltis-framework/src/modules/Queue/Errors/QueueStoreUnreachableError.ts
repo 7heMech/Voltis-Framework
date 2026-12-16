@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * `queue:work --check` could not reach the store a queue connection keeps

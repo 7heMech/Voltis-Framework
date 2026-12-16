@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { SignatureArgvParser } from "@voltis/modules/Console/Parsing/SignatureArgvParser";
-import { SignatureParseIssueKind } from "@voltis/modules/Console/Parsing/SignatureParseIssue";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { SignatureArgvParser } from "#voltis/modules/Console/Parsing/SignatureArgvParser";
+import { SignatureParseIssueKind } from "#voltis/modules/Console/Parsing/SignatureParseIssue";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Parse-level coverage for the schema-driven argv parser, including

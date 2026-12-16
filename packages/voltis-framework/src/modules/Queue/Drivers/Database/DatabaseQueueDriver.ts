@@ -1,36 +1,36 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { StandaloneConnectionTarget } from "@voltis/modules/Database/Types/StandaloneConnectionTarget";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { JobRowReader } from "@voltis/modules/Queue/Drivers/Database/JobRowReader";
-import { QueueTableInspector } from "@voltis/modules/Queue/Drivers/Database/QueueTableInspector";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
-import type { DeclaredQueueTables } from "@voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
-import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
-import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
-import { FailureText } from "@voltis/modules/Queue/Internal/FailureText";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { DatabaseLeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import type { FragmentInterpolation } from "#voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { StandaloneConnectionTarget } from "#voltis/modules/Database/Types/StandaloneConnectionTarget";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { JobRowReader } from "#voltis/modules/Queue/Drivers/Database/JobRowReader";
+import { QueueTableInspector } from "#voltis/modules/Queue/Drivers/Database/QueueTableInspector";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { DeclaredQueueTables } from "#voltis/modules/Queue/Drivers/Database/Types/DeclaredQueueTables";
+import type { ResolvedQueueTableNames } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import { QueueTableMismatchError } from "#voltis/modules/Queue/Errors/QueueTableMismatchError";
+import { QueueTablesMissingError } from "#voltis/modules/Queue/Errors/QueueTablesMissingError";
+import { FailureText } from "#voltis/modules/Queue/Internal/FailureText";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { DatabaseLeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
 import type {
     JobFailureRecord,
     JobFinishRecord,
     JobRelease,
     LeaseSettlement,
     StartClaim,
-} from "@voltis/modules/Queue/Types/JobSettlement";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
-import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
+} from "#voltis/modules/Queue/Types/JobSettlement";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
+import type { ScheduleBeginning, ScheduledRunPush } from "#voltis/modules/Queue/Types/ScheduledRunPush";
 
 /**
  * Keeps a connection's jobs in Postgres. A push is an ordinary insert, so it

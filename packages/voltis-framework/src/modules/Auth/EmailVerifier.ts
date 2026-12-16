@@ -1,22 +1,22 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { VerificationCodeFormat } from "@voltis/modules/Auth/Codes/VerificationCodeFormat";
-import type { VerificationCodeStore } from "@voltis/modules/Auth/Codes/VerificationCodeStore";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
-import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
-import { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
-import { UserNotFoundError } from "@voltis/modules/Auth/Errors/UserNotFoundError";
-import { EmailVerifiedEvent } from "@voltis/modules/Auth/Events/EmailVerifiedEvent";
-import { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
-import { AuthCallInput } from "@voltis/modules/Auth/Internal/AuthCallInput";
-import type { AuthMailOutbox } from "@voltis/modules/Auth/Internal/AuthMailOutbox";
-import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { VerificationCodeStatus } from "@voltis/modules/Auth/Types/VerificationCodeStatus";
-import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { VerificationCodeFormat } from "#voltis/modules/Auth/Codes/VerificationCodeFormat";
+import type { VerificationCodeStore } from "#voltis/modules/Auth/Codes/VerificationCodeStore";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthMailHandOverOutcome } from "#voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
+import { VerificationCodePurpose } from "#voltis/modules/Auth/Enums/VerificationCodePurpose";
+import { VerificationSendOutcome } from "#voltis/modules/Auth/Enums/VerificationSendOutcome";
+import { UserNotFoundError } from "#voltis/modules/Auth/Errors/UserNotFoundError";
+import { EmailVerifiedEvent } from "#voltis/modules/Auth/Events/EmailVerifiedEvent";
+import { InvalidVerificationCodeException } from "#voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
+import { AuthCallInput } from "#voltis/modules/Auth/Internal/AuthCallInput";
+import type { AuthMailOutbox } from "#voltis/modules/Auth/Internal/AuthMailOutbox";
+import type { AuthTransactionGate } from "#voltis/modules/Auth/Internal/AuthTransactionGate";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { VerificationCodeStatus } from "#voltis/modules/Auth/Types/VerificationCodeStatus";
+import type { VerificationSendReport } from "#voltis/modules/Auth/Types/VerificationSendReport";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /** What checking a typed code for a user came to, once the transaction that checked it has ended. */
 type VerificationAttempt =

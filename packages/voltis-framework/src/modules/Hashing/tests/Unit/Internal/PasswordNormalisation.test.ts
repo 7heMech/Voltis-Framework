@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
-import { PasswordNormalisation } from "@voltis/modules/Hashing/Internal/PasswordNormalisation";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { InvalidHashOptionError } from "#voltis/modules/Hashing/Errors/InvalidHashOptionError";
+import { PasswordNormalisation } from "#voltis/modules/Hashing/Internal/PasswordNormalisation";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `PasswordNormalisation` decides the text of a password that is hashed

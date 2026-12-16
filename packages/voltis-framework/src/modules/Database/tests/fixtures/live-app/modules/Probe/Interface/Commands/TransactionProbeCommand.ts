@@ -1,5 +1,5 @@
-import { Command, defineSignature } from "@voltis/modules/Console/main";
-import { db } from "@voltis/modules/Database/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
+import { db } from "#voltis/modules/Database/main";
 
 // The transaction-running probe command, dispatched two ways by the
 // channel tests. Spawned one-shot (`bun main.ts db:trx-probe`) it runs

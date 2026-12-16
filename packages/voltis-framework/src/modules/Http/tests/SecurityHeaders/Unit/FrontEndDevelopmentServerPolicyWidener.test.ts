@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { FrontEndDevelopmentServerPolicyWidener } from "@voltis/modules/Http/SecurityHeaders/FrontEndDevelopmentServerPolicyWidener";
+import { FrontEndDevelopmentServerPolicyWidener } from "#voltis/modules/Http/SecurityHeaders/FrontEndDevelopmentServerPolicyWidener";
 
 /**
  * In development a page loads its front end from a Vite development

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FieldErrorPath } from "@voltis/modules/Client/main";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { FieldErrorPath } from "#voltis/modules/Client/main";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 // Through the module's own entry, so the type-check fails if voltis/validation stops exporting it.
-import type { SchemaErrorPath } from "@voltis/modules/Validation/main";
+import type { SchemaErrorPath } from "#voltis/modules/Validation/main";
 
 /**
  * A failed validation's messages travel from the server's validator to

@@ -1,5 +1,5 @@
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
 
 /**
  * Thrown for a request that would change something, made while signed

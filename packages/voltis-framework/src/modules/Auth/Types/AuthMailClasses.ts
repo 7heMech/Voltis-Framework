@@ -1,11 +1,11 @@
-import type { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { EmailChangeCodeMailProps } from "@voltis/modules/Auth/Types/EmailChangeCodeMailProps";
-import type { EmailChangeNoticeMailProps } from "@voltis/modules/Auth/Types/EmailChangeNoticeMailProps";
-import type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";
-import type { FirstPasswordMailProps } from "@voltis/modules/Auth/Types/FirstPasswordMailProps";
-import type { MagicLinkMailProps } from "@voltis/modules/Auth/Types/MagicLinkMailProps";
-import type { PasswordResetMailProps } from "@voltis/modules/Auth/Types/PasswordResetMailProps";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
+import type { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { EmailChangeCodeMailProps } from "#voltis/modules/Auth/Types/EmailChangeCodeMailProps";
+import type { EmailChangeNoticeMailProps } from "#voltis/modules/Auth/Types/EmailChangeNoticeMailProps";
+import type { EmailVerificationMailProps } from "#voltis/modules/Auth/Types/EmailVerificationMailProps";
+import type { FirstPasswordMailProps } from "#voltis/modules/Auth/Types/FirstPasswordMailProps";
+import type { MagicLinkMailProps } from "#voltis/modules/Auth/Types/MagicLinkMailProps";
+import type { PasswordResetMailProps } from "#voltis/modules/Auth/Types/PasswordResetMailProps";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
 
 /**
  * The app's own mail classes for the emails auth sends, as

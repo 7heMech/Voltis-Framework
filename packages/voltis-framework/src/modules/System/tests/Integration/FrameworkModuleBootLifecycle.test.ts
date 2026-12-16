@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { Application } from "@voltis/modules/System/Application";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { SystemKernel } from "@voltis/modules/System/SystemKernel";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { Application } from "#voltis/modules/System/Application";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { SystemKernel } from "#voltis/modules/System/SystemKernel";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { resetCompiledArtefactsForTesting } from "#voltis/modules/System/CompiledArtefacts";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * Verifies the FrameworkModule side of the SystemKernel boot lifecycle: that

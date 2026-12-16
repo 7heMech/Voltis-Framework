@@ -1,6 +1,6 @@
-import type { OwnedPart } from "@voltis/modules/Database/Orm/Parts/OwnedPart";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { PartCardinality } from "@voltis/modules/Database/Orm/Types/PartCardinality";
+import type { OwnedPart } from "#voltis/modules/Database/Orm/Parts/OwnedPart";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { PartCardinality } from "#voltis/modules/Database/Orm/Types/PartCardinality";
 
 /**
  * Any `ownsMany()` / `ownsOne()` declaration, whatever owns it and

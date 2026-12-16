@@ -2,15 +2,15 @@ import { createHmac } from "node:crypto";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
-import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import { InvalidEncodingError } from "#voltis/modules/Hashing/Errors/InvalidEncodingError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
+import { DigestEncoding } from "#voltis/modules/Hashing/Types/DigestEncoding";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 // Canonical reference vectors — `sha256("hello")` is a well-known
 // fixed value, so we can assert against the byte-exact output.

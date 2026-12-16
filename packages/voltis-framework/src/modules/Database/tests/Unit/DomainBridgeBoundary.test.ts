@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The Database module reaches the Domain module's internals — value
@@ -18,14 +18,14 @@ import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/
 
 const graph = RuntimeImportGraph.ofFramework();
 const BRIDGE_PATH = join(graph.modulesRoot, "Database", "Orm", "Internal", "DomainBridge.ts");
-const DOMAIN_INTERNAL_PREFIX = "@voltis/modules/Domain/Internal/";
+const DOMAIN_INTERNAL_PREFIX = "#voltis/modules/Domain/Internal/";
 
 /** Each was checked to have no runtime path back into the Database module; the path test below keeps it so. */
 const BRIDGE_RUNTIME_DOMAIN_IMPORTS = [
-    "@voltis/modules/Domain/Internal/DomainEventProtocol",
-    "@voltis/modules/Domain/Internal/EntityIdentityProtocol",
-    "@voltis/modules/Domain/Internal/EntityOwnership",
-    "@voltis/modules/Domain/Internal/StructuralEquality",
+    "#voltis/modules/Domain/Internal/DomainEventProtocol",
+    "#voltis/modules/Domain/Internal/EntityIdentityProtocol",
+    "#voltis/modules/Domain/Internal/EntityOwnership",
+    "#voltis/modules/Domain/Internal/StructuralEquality",
 ];
 
 /** Every shipped file outside the Domain module. */
@@ -57,7 +57,7 @@ describe("the Database → Domain bridge", () => {
 
     test("the bridge's runtime Domain imports are exactly the vetted files", () => {
         const bridgeDomainImports = graph.runtimeSpecifiersOf(BRIDGE_PATH)
-            .filter((specifier) => specifier.startsWith("@voltis/modules/Domain/"))
+            .filter((specifier) => specifier.startsWith("#voltis/modules/Domain/"))
             .toSorted();
 
         // A new entry is a deliberate act: add it here once the path

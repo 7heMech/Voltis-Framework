@@ -1,9 +1,9 @@
-import { SessionSchemaError } from "@voltis/modules/Session/Errors/SessionSchemaError";
-import { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
-import { FormerSessionValueDeclaration } from "@voltis/modules/Session/Schema/FormerSessionValueDeclaration";
-import { SessionValueDeclaration } from "@voltis/modules/Session/Schema/SessionValueDeclaration";
-import { SessionKey } from "@voltis/modules/Session/SessionKey";
-import type { SessionSchemaEntries, SessionSchemaKeys } from "@voltis/modules/Session/Types/SessionSchemaEntries";
+import { SessionSchemaError } from "#voltis/modules/Session/Errors/SessionSchemaError";
+import { FormerSessionKey } from "#voltis/modules/Session/FormerSessionKey";
+import { FormerSessionValueDeclaration } from "#voltis/modules/Session/Schema/FormerSessionValueDeclaration";
+import { SessionValueDeclaration } from "#voltis/modules/Session/Schema/SessionValueDeclaration";
+import { SessionKey } from "#voltis/modules/Session/SessionKey";
+import type { SessionSchemaEntries, SessionSchemaKeys } from "#voltis/modules/Session/Types/SessionSchemaEntries";
 
 /**
  * Declares the values a module keeps in the session, and hands back the

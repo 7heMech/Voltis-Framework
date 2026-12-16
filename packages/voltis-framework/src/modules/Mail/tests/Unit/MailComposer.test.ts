@@ -1,30 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import { MailContentError } from "@voltis/modules/Mail/Errors/MailContentError";
-import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
-import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import { MailView } from "@voltis/modules/Mail/MailView";
-import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
-import type { MailHtmlBody } from "@voltis/modules/Mail/Types/MailHtmlBody";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
-import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { MailComposer } from "#voltis/modules/Mail/Composition/MailComposer";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailContentProblem } from "#voltis/modules/Mail/Enums/MailContentProblem";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import { MailContentError } from "#voltis/modules/Mail/Errors/MailContentError";
+import { MailHelperUnavailableError } from "#voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import { MailView } from "#voltis/modules/Mail/MailView";
+import type { InlineMail } from "#voltis/modules/Mail/Types/InlineMail";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import type { MailEnvelopeDraft } from "#voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { MailHtmlBody } from "#voltis/modules/Mail/Types/MailHtmlBody";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
+import type { PlacedMailClass } from "#voltis/modules/Mail/Types/PlacedMailClass";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ViewKindMismatchError } from "#voltis/modules/View/Errors/ViewKindMismatchError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * The composer turns an inline mail, or a mail class with its props,

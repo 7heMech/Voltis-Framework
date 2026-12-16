@@ -1,24 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { Application } from "@voltis/modules/System/Application";
-import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { SystemKernel } from "@voltis/modules/System/SystemKernel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { QueueFrameworkModule } from "#voltis/modules/Queue/QueueFrameworkModule";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { Application } from "#voltis/modules/System/Application";
+import type { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { SystemKernel } from "#voltis/modules/System/SystemKernel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Where a module's `schedule()` hook runs in a boot: after every

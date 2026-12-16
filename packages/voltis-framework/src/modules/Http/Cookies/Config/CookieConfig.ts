@@ -1,4 +1,4 @@
-import type { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import type { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
 
 /**
  * The optional `cookies` block of `config/http.ts` — read as `http.cookies.*`.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+import { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
 
 describe("BootCheckMode", () => {
     describe("as-const shape", () => {

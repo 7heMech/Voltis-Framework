@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/MailProbe/Application/Mail/TimingOutProbeMail.ts`.
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * A mail whose queued attempt may run for two seconds, so a mail server

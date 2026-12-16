@@ -1,7 +1,7 @@
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
-import type { KeptTableMarks } from "@voltis/modules/Database/Schema/Types/TableMarks";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { Table } from "#voltis/modules/Database/Schema/Types/Table";
+import type { KeptTableMarks } from "#voltis/modules/Database/Schema/Types/TableMarks";
 
 /**
  * A second reference to a declared table under another alias — the

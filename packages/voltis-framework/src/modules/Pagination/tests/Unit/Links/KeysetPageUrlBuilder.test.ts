@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { KeysetPageUrlBuilder } from "@voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
-import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { KeysetPageUrlBuilder } from "#voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
+import { testRequest, testRequestBehindTrustedProxy } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The links that continue a keyset walk: which parameter each direction

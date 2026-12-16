@@ -9,7 +9,6 @@
         "skipLibCheck": true,
         "types": ["vite/client"],
         "paths": {
-            "@voltis/*":  ["./node_modules/voltis/src/*"],
             "@modules/*": ["./modules/*"],
             "@shared/*":  ["./shared/*"],
             "voltis": ["./node_modules/voltis/src/modules/View/Vite/FrontEndTypeCheck/voltis-server-code-cannot-be-imported-by-browser-code.d.ts"],

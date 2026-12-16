@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { mergeAction } from "#voltis/modules/Database/Query/Helpers/mergeAction";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * `excluded()` names the row an upsert proposed; `mergeAction()` names

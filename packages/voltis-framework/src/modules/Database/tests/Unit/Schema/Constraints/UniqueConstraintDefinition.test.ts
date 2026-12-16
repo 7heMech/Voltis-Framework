@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { UniqueConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { unique } from "#voltis/modules/Database/Schema/Helpers/unique";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * `unique(...)` records column nodes and two settings, nothing more.

@@ -1,7 +1,7 @@
 import type { Ora } from "ora";
 
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * The Voltis-defined spinner surface handed back by `io.spinner()` —

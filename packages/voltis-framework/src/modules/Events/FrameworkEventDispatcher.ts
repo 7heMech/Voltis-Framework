@@ -1,9 +1,9 @@
-import type { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { FrameworkEventDelivery } from "@voltis/modules/Events/Types/FrameworkEventDelivery";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { FrameworkEventDelivery } from "#voltis/modules/Events/Types/FrameworkEventDelivery";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * How a framework module dispatches its own events. A module takes one

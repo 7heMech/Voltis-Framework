@@ -1,6 +1,6 @@
-import type { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
-import { PendingMail } from "@voltis/modules/Mail/PendingMail";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
+import type { MailDispatcher } from "#voltis/modules/Mail/Internal/MailDispatcher";
+import { PendingMail } from "#voltis/modules/Mail/PendingMail";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
 
 /**
  * One mailer of `config/mail.ts`, by name: what `Mail.mailer("smtp")`

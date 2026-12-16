@@ -1,8 +1,8 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { formatMessage, humaniseAttribute } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { formatMessage, humaniseAttribute } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "#voltis/modules/Validation/Helpers/wildcardMatcher";
 
 /**
  * One rule plus the chain-time decoration that goes with it: an optional

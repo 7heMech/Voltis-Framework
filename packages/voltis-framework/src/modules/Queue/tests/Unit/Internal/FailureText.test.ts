@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureText } from "@voltis/modules/Queue/Internal/FailureText";
+import { FailureText } from "#voltis/modules/Queue/Internal/FailureText";
 
 /**
  * `FailureText.prepare()` makes an error's text safe to store in a

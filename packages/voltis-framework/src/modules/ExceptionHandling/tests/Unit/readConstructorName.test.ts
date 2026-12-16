@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 describe("readConstructorName", () => {
     describe("priority: displayName > name > '<anonymous>'", () => {

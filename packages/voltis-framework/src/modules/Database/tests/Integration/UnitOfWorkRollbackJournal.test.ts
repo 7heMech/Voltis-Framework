@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { SeededModelCheck } from "@voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
-import type { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestOwnedObjectError } from "#voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { SeededModelCheck } from "#voltis/modules/Testing/Internal/ModelCheck/SeededModelCheck";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { MutableRow } from "#voltis/modules/Database/Orm/Types/MutableRow";
+import type { SeededRandom } from "#voltis/modules/Testing/Internal/ModelCheck/SeededRandom";
 
 /**
  * How the unit of work keeps memory in step with a transaction that

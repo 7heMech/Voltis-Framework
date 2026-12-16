@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
-import type { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { IdentityMap } from "#voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE

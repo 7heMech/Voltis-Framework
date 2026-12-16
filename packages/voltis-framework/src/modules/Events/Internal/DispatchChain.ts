@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
 
 /**
  * The storage box lives on `globalThis` so every bundle copy shares ONE

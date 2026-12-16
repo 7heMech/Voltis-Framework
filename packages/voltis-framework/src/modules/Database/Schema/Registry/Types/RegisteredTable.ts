@@ -1,7 +1,7 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ExportSite } from "#voltis/modules/Database/Schema/Registry/Types/ExportSite";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * One declared table as the registry holds it: its definition, the

@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `config/session.ts`.
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { SessionConfigShape } from "#voltis/modules/Session/Config/SessionConfig";
 
 /**
  * Sessions on, in the app's own database, with a lock short enough for a

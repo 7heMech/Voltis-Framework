@@ -1,12 +1,12 @@
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
-import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
-import { MailProtocol } from "@voltis/modules/Mail/MailProtocol";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { InvalidMailClassReason } from "#voltis/modules/Mail/Enums/InvalidMailClassReason";
+import { InvalidMailClassError } from "#voltis/modules/Mail/Errors/InvalidMailClassError";
+import { MailProtocol } from "#voltis/modules/Mail/MailProtocol";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import type { PlacedMailClass } from "#voltis/modules/Mail/Types/PlacedMailClass";
 
 /**
  * The checks a class passes before it is built and sent as a mail.

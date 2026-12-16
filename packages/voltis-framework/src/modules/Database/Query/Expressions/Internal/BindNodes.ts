@@ -1,7 +1,7 @@
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { BindNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { BindNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The bind boundary for the positions the comparison funnel does not

@@ -1,8 +1,8 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import type { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import type { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
 
 /**
  * Bridges the `RuleRegistry` (name → class) and the `ServiceContainer`

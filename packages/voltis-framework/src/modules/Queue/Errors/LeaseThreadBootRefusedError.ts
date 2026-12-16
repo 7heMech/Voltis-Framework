@@ -1,4 +1,4 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * Thrown by `Application.boot()` when it is called on a queue worker's lease

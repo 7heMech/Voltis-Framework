@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { TrustedHostMatcher } from "@voltis/modules/Http/TrustedProxy/TrustedHostMatcher";
+import { TrustedHostMatcher } from "#voltis/modules/Http/TrustedProxy/TrustedHostMatcher";
 
 function matches(patterns: readonly string[], candidate: string): boolean
 {

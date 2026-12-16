@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { NormalisedLogRecord, SerialisedException } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { SecretTextMasker } from "@voltis/modules/Logging/Masking/SecretTextMasker";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { NormalisedLogRecord, SerialisedException } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { SecretTextMasker } from "#voltis/modules/Logging/Masking/SecretTextMasker";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * What a log hides in a record's written values. A field logged by

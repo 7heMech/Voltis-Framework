@@ -1,5 +1,5 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * What `select()` and `returning()` accept, given the aliases in scope:

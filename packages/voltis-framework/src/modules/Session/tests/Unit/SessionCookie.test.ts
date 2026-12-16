@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import type { SessionCookieConfig } from "@voltis/modules/Session/Config/SessionConfig";
-import { SessionCookie } from "@voltis/modules/Session/Cookies/SessionCookie";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import type { SessionCookieConfig } from "#voltis/modules/Session/Config/SessionConfig";
+import { SessionCookie } from "#voltis/modules/Session/Cookies/SessionCookie";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * The session's cookie sets every attribute itself, so the cookie jar's

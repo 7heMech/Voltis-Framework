@@ -1,4 +1,4 @@
-import type { QuerySource, QueryState, Selection } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { QuerySource, QueryState, Selection } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
 
 /** Whether the source under this alias was made nullable by a join. */
 export type IsNullableSource<Sources extends readonly QuerySource[], Alias extends string> =

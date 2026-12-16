@@ -1,5 +1,5 @@
-import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 import { RenderingFilesMailView } from "./Views/RenderingFilesMailView";
 
 export type RenderingFilesMailProps = {

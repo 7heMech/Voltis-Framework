@@ -1,4 +1,4 @@
-import type { SearchPathPlacement } from "@voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
+import type { SearchPathPlacement } from "#voltis/modules/Database/Schema/Inspection/Types/SearchPathPlacement";
 
 /**
  * What a table name reaches on a connection's search path, as a statement

@@ -1,27 +1,27 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { ManualDatabaseTransaction } from "#voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * Rollback listeners undo in-memory state built on a transaction's

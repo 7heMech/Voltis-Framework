@@ -1,4 +1,4 @@
-import type { NamedParameterOccurrence, PositionalPlaceholderOccurrence, SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
+import type { NamedParameterOccurrence, PositionalPlaceholderOccurrence, SqlScanResult } from "#voltis/modules/Database/Types/SqlScanResult";
 
 /**
  * A single-pass scanner over one SQL statement's text — the shared

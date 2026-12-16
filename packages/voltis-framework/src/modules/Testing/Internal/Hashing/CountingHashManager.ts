@@ -1,13 +1,13 @@
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import { hashingConfig } from "@voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import { hashingConfig } from "#voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
 
 /** One `verify()` call: the password it was given, and the stored hash it was checked against. */
 export type RecordedVerification = {

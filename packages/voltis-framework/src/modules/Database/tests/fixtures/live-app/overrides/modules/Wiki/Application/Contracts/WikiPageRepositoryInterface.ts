@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Application/Contracts/WikiPageRepositoryInterface.ts`.
-import type { AggregateRepositoryContract } from "@voltis/modules/Application/main";
+import type { AggregateRepositoryContract } from "#voltis/modules/Application/main";
 
 import type { WikiPage } from "../../Domain/Entities/WikiPage";
 

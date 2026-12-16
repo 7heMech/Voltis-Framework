@@ -1,4 +1,4 @@
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * The `null` transport produces no console or file output — console

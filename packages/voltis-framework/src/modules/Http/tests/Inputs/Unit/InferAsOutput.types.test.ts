@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
-import type { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
-import type { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
-import type { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
-import type { StringField } from "@voltis/modules/Validation/Fields/StringField";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
-import type { Result } from "@voltis/modules/Utilities/Result/Result";
-import type { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { InferAsOutput } from "#voltis/modules/Http/Inputs/InferAsOutput";
+import type { QueryInputs } from "#voltis/modules/Http/Inputs/QueryInputs";
+import type { BooleanField } from "#voltis/modules/Validation/Fields/BooleanField";
+import type { NumberField } from "#voltis/modules/Validation/Fields/NumberField";
+import type { StringField } from "#voltis/modules/Validation/Fields/StringField";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import type { Result } from "#voltis/modules/Utilities/Result/Result";
+import type { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 // Type-level regression guard for the inferred return types of the
 // typed input accessors (`query.as`, `body.as`, `paramAs`, and their

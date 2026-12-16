@@ -1,4 +1,4 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 import { SendingScopeMarker } from "../Services/SendingScopeMarker";
 
 /**

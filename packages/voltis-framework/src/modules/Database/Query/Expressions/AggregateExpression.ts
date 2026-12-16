@@ -1,11 +1,11 @@
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
-import type { AggregateNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { WindowSpec } from "@voltis/modules/Database/Query/Expressions/Types/WindowSpec";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { WindowExpression } from "#voltis/modules/Database/Query/Expressions/WindowExpression";
+import type { AggregateNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { WindowSpec } from "#voltis/modules/Database/Query/Expressions/Types/WindowSpec";
 
 /**
  * An aggregate call. Extends the numeric family at runtime — `count`,

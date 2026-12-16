@@ -167,11 +167,17 @@ export default tseslint.config(
         /**
          * Writing to the terminal is the whole job of these files: the
          * report a failed boot prints, which may come before any logger
-         * exists, and the output of the command that creates a new app.
+         * exists, the output of the command that creates a new app, and
+         * the report of a release command the repository runs.
          */
         files: [
             '**/System/FatalBootErrorReporter.ts',
-            'packages/create-voltis/src/cli.ts',
+            'packages/create-voltis/src/ConsoleOutput.ts',
+            'packages/voltis-framework/release/check-declarations.ts',
+            'packages/voltis-framework/release/build-package.ts',
+            'packages/voltis-framework/release/check-release.ts',
+            'packages/voltis-framework/release/clean-package.ts',
+            'packages/voltis-framework/release/release-status.ts',
         ],
         rules: {
             'no-console': 'off',

@@ -1,8 +1,8 @@
-import { JsonLeafExpression } from "@voltis/modules/Database/Query/Expressions/JsonLeafExpression";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { JsonLeafExpression } from "#voltis/modules/Database/Query/Expressions/JsonLeafExpression";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "#voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The runtime column reference of the JSON-leaf family: its family

@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { Application } from "@voltis/modules/System/Application";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { Application } from "#voltis/modules/System/Application";
 
 /**
  * Global slot for the `Application` singleton behind the `app()`

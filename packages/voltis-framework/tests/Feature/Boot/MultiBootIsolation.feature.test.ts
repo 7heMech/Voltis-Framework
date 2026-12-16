@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { app } from "@voltis/modules/System/Helpers/app";
-import { Application } from "@voltis/modules/System/main";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { app } from "#voltis/modules/System/Helpers/app";
+import { Application } from "#voltis/modules/System/main";
 import { ConfigBootAppFixture } from "../Support/ConfigBootAppFixture";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

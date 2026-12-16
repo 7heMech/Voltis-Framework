@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
-import type { ConnectionPoolOptions } from "@voltis/modules/Database/Pool/ConnectionPool";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
+import { ConnectionAcquireTimeoutError } from "#voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PoolClosedError } from "#voltis/modules/Database/Errors/PoolClosedError";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import type { ConnectionFactory } from "#voltis/modules/Database/Types/ConnectionFactory";
+import type { ConnectionPoolOptions } from "#voltis/modules/Database/Pool/ConnectionPool";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { ResolvedPoolConfig } from "#voltis/modules/Database/Types/ResolvedPoolConfig";
 
 const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     min: 0,

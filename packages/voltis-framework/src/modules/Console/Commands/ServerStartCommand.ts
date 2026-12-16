@@ -1,8 +1,8 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DetachedServerLauncher } from "#voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import { LaunchReportRenderer } from "#voltis/modules/Console/ServerControl/LaunchReportRenderer";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Implements `voltis server:start` — spawn the app entry as a detached

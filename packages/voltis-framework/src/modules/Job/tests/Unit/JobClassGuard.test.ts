@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import { Listener } from "@voltis/modules/Application/Listener";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { JobClassGuard } from "@voltis/modules/Job/JobClassGuard";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Job } from "#voltis/modules/Application/Job";
+import { Listener } from "#voltis/modules/Application/Listener";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { JobClassGuard } from "#voltis/modules/Job/JobClassGuard";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * `JobClassGuard.requireRunnable()` is what the queue asks before it

@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
-import { QueuedListenerInvoker, type QueuedListenerInvocation } from "@voltis/modules/Job/Invocation/QueuedListenerInvoker";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
+import { QueuedListenerInvoker, type QueuedListenerInvocation } from "#voltis/modules/Job/Invocation/QueuedListenerInvoker";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * `QueuedListenerInvoker` runs one delivery of a queued listener on a

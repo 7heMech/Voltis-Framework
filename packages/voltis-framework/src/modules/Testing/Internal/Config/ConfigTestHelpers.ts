@@ -1,12 +1,12 @@
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { EnvReader } from "@voltis/modules/Config/Env/EnvReader";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { EnvReader } from "#voltis/modules/Config/Env/EnvReader";
 import {
     endConfigFileLoadingPhase,
     resetGlobalConfigState,
     setGlobalConfigRepository,
     setGlobalValidatedEnv,
     startConfigFileLoadingPhase,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
 
 /**
  * Install a fresh ConfigRepository (or a pre-populated one) as the current

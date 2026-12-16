@@ -1,7 +1,7 @@
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
-import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { StagedEntry } from "#voltis/modules/Database/Orm/Types/StagedEntry";
+import type { TransactionCommitOutcome } from "#voltis/modules/Database/Types/TransactionCommitListener";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * What the unit of work reports when a transaction's COMMIT is sent

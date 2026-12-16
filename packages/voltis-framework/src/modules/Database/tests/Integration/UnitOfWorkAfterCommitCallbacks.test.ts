@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import type { DatabaseTransactionsConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { CommitIntegrityError } from "#voltis/modules/Database/Errors/CommitIntegrityError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import type { UnitOfWorkEngine } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import type { DatabaseTransactionsConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * A callback queued with the unit of work's `afterCommit()` inside a

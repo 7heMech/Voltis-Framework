@@ -1,40 +1,40 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { RolledBackTransaction } from "@voltis/modules/Testing/Internal/Database/RolledBackTransaction";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { WiredLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { QueuePushInManualTransactionError } from "#voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { RolledBackTransaction } from "#voltis/modules/Testing/Internal/Database/RolledBackTransaction";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { WiredLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
     recordsCapturedOnChannel,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { RecordShipmentJob } from "../fixtures/placement-app/modules/Shipping/Application/Jobs/RecordShipmentJob";
 
 /**

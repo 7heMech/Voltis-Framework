@@ -1,10 +1,10 @@
-import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
+import { BindNodes } from "#voltis/modules/Database/Query/Expressions/Internal/BindNodes";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { FamilyExpressionFactory } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { LensCast } from "#voltis/modules/Database/Query/Expressions/Internal/LensCast";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { OperatorsForFamily } from "#voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /** `nullif(expression, value)` — NULL when the two are equal; the expression's own family surface, nullable. */
 export function nullif<Source extends Expression<unknown, string, boolean>, OtherRefs extends string = never>(

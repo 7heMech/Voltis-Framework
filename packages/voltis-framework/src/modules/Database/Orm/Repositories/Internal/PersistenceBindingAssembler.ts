@@ -1,10 +1,10 @@
-import type { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
-import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
-import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { DuplicateTranslator } from "#voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import type { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
+import type { ObjectBinding } from "#voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
 
 /**
  * Puts together the binding the unit of work tracks and writes one kind

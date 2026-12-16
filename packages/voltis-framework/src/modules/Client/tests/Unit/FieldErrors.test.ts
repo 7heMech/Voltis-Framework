@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
-import type { FieldErrorPath } from "@voltis/modules/Client/Types/FieldErrorPath";
-import type { FieldErrors } from "@voltis/modules/Client/Types/FieldErrors";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedFetch";
+import { ValidationFailedError } from "#voltis/modules/Client/Errors/ValidationFailedError";
+import type { FieldErrorPath } from "#voltis/modules/Client/Types/FieldErrorPath";
+import type { FieldErrors } from "#voltis/modules/Client/Types/FieldErrors";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { ScriptedFetch } from "#voltis/modules/Testing/Internal/Client/ScriptedFetch";
 
 /**
  * The paths a page reads a failed validation's messages by, read from

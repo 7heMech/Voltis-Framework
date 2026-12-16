@@ -1,4 +1,4 @@
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /** A queued mail's options, merged and judged: what the queue is told, and which delivery job carries the mail. */
 export type ResolvedMailQueueOptions = {

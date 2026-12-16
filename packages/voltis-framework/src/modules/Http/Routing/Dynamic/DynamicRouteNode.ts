@@ -1,7 +1,7 @@
 import type {
     CompiledRouteBucket,
     MutableCompiledRouteBucket,
-} from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+} from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
 
 export type MutableDynamicRouteConstrainedChild = {
     constraint: RegExp;

@@ -1,5 +1,5 @@
 // Composed over `detached-server-app` as `modules/DevProbe/Interface/Routes/dev-probe.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 
 /**
  * `GET /slow?ms=<n>` writes a marker line, then sleeps before it

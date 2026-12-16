@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function buildLogger(): { logger: Logger; transport: CapturingTransport }
 {

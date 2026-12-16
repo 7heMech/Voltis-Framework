@@ -1,11 +1,11 @@
-import { ConstraintColumnCheck } from "@voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
-import { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import { ReferentialActions } from "@voltis/modules/Database/Schema/Constraints/ReferentialActions";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
-import type { ForeignKeyTargetThunk } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+import { ConstraintColumnCheck } from "#voltis/modules/Database/Schema/Constraints/ConstraintColumnCheck";
+import { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import { ReferentialActions } from "#voltis/modules/Database/Schema/Constraints/ReferentialActions";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import type { ForeignKeyTargetThunk } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
 
 /**
  * What `foreignKey(...columns)` returns: the referencing columns,

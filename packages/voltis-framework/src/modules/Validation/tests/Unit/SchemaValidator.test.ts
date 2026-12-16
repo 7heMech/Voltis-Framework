@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { LocalDate } from "voltis/datetime";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 describe("SchemaValidator", () => {
     describe("happy paths", () => {

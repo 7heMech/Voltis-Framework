@@ -1,8 +1,8 @@
 // Composed over `live-app` as `modules/CsrfProbe/Interface/Routes/csrf-probe.routes.ts`.
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { Router } from "@voltis/modules/Http/main";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionMiddleware, SessionSchema, VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/main";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { Router } from "#voltis/modules/Http/main";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionMiddleware, SessionSchema, VerifyCsrfTokenMiddleware } from "#voltis/modules/Session/main";
 
 const CsrfProbeSession = SessionSchema.define("csrfprobe", { note: SessionSchema.value<string>() });
 

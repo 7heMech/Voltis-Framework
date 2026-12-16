@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { EncryptedPlaintextKind } from "#voltis/modules/Database/Types/ColumnEncryption";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * The two crossings of an encrypted column's value, and only that

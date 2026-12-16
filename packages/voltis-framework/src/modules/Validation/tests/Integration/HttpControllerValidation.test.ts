@@ -1,11 +1,11 @@
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { Instant } from "voltis/datetime";
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * Integration coverage for the controller-context flow:

@@ -1,6 +1,6 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
 
 // Purpose label for the HKDF-derived signing key. Isolates URL signatures from
 // every other signing/encryption use of APP_KEY (cookies, etc.).

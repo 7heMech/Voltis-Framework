@@ -1,12 +1,12 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { MailClassGuard } from "@voltis/modules/Mail/MailClassGuard";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { MailClassGuard } from "#voltis/modules/Mail/MailClassGuard";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 /**
  * Checks, as the HTTP server starts, that the auth emails the app

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
 
 /**
  * The two kinds of check the stub checker gained for the view layer's

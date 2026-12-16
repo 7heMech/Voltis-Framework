@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { FieldReference, isFieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * The `voltisFieldReference` brand discriminator must read OWN

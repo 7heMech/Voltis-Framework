@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { HttpDateParser } from "@voltis/modules/DateTime/Internal/HttpDateParser";
+import { InvalidHttpDateError } from "#voltis/modules/DateTime/Errors/InvalidHttpDateError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { HttpDateParser } from "#voltis/modules/DateTime/Internal/HttpDateParser";
 
 /**
  * RFC 7231 §7.1.1.1 enumerates three accepted HTTP-date wire formats.

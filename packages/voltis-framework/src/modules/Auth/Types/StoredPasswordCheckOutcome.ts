@@ -1,4 +1,4 @@
-import type { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
+import type { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
 
 /**
  * What checking a password against a user's stored hash came to:

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveSessionStore } from "#voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
 /**
  * Rows edited by hand, or written by other code, read through the

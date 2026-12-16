@@ -1,4 +1,4 @@
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * HTTP config for the streaming feature fixture. Direct-connection mode (no

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CronCanonicalForm } from "@voltis/modules/Queue/Scheduling/Internal/CronCanonicalForm";
+import { CronCanonicalForm } from "#voltis/modules/Queue/Scheduling/Internal/CronCanonicalForm";
 
 /**
  * `CronCanonicalForm` gives one text to every cron expression that comes

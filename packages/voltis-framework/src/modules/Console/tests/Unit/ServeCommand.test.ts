@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
-import type { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import type { Application } from "@voltis/modules/System/Application";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ServeCommand } from "#voltis/modules/Console/Commands/ServeCommand";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ShutdownConsoleReporter } from "#voltis/modules/Console/Rendering/ShutdownConsoleReporter";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { BootCheckReport } from "#voltis/modules/Database/Types/BootCheckReport";
+import type { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { Application } from "#voltis/modules/System/Application";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
 
 /**
  * `ServeCommand`'s observable wiring: the shutdown progress reporter it

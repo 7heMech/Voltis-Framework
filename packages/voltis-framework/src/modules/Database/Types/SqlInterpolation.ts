@@ -1,9 +1,9 @@
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { IdentifierFragment } from "#voltis/modules/Database/Sql/IdentifierFragment";
+import type { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import type { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * Everything a `${...}` in a tagged SQL template may hold. A plain

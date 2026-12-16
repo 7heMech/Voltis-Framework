@@ -1,4 +1,4 @@
-import type { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import type { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 /**
  * Thrown by a slot's `forFacade` when the facade's declared lifetime

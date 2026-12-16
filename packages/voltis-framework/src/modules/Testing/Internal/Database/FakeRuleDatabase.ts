@@ -1,9 +1,9 @@
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import type { RecordedStatement } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
+import type { RecordedStatement } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ScriptableQueryResult } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 export type FakeRuleDatabaseOptions = {
     /** Gives the `primary` connection a replica, so a test can see which side a check reads. */

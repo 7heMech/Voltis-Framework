@@ -2,7 +2,7 @@ import { createSecretKey } from "node:crypto";
 
 import { describe, expect, test } from "bun:test";
 
-import { CryptoUtilities } from "@voltis/modules/Hashing/Internal/CryptoUtilities";
+import { CryptoUtilities } from "#voltis/modules/Hashing/Internal/CryptoUtilities";
 
 describe("CryptoUtilities", () => {
     describe("randomBytesAsync", () => {

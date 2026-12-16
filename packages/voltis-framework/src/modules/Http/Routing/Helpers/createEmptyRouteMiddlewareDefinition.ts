@@ -1,4 +1,4 @@
-import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 /**
  * A fresh per-route middleware holder in the starting state: nothing added

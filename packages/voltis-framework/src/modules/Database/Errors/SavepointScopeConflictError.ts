@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import type { SavepointScopeConflictDetails, SavepointScopeWork } from "@voltis/modules/Database/Types/SavepointScopeConflictDetails";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import type { SavepointScopeConflictDetails, SavepointScopeWork } from "#voltis/modules/Database/Types/SavepointScopeConflictDetails";
 
 /**
  * Work broke the order savepoint scopes run in. A transaction is one

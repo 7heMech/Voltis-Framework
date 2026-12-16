@@ -5,31 +5,31 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Mock } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
-import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { RotationLockSetAsideError } from "#voltis/modules/Logging/Errors/RotationLockSetAsideError";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { RotatingFileTransport } from "#voltis/modules/Logging/Transports/RotatingFileTransport";
+import { DailyRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { RotationLock } from "#voltis/modules/Logging/Transports/Rotation/RotationLock";
 import type {
     RotationContext,
     RotationDecision,
     RotationStrategy,
-} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
-import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
-import { SharedLogControl } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
-import { SharedLogLine } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogLine";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
+} from "#voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { SizeRotationStrategy } from "#voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
+import { SharedLogControl } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
+import { SharedLogLine } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogLine";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FileStamps } from "#voltis/modules/Testing/Internal/FileSystem/FileStamps";
 import {
     createTempLogDirectory,
     createWrittenTestLogRecord,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock, Instant } from "@voltis/modules/DateTime/main";
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
+import { Clock, Instant } from "#voltis/modules/DateTime/main";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
 
 /**
  * `InstanceHeartbeat` judges the heartbeat a detached process writes into

@@ -1,4 +1,4 @@
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
 
 // The entry of a lease thread a live case starts itself, with
 // `new Worker(<this file>, { workerData })` and a `LeaseThreadStart` as the

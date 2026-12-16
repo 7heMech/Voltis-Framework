@@ -4,13 +4,13 @@ import {
     finaliseCompiledRouteBucket,
     type CompiledRouteBucket,
     type MutableCompiledRouteBucket,
-} from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+} from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
 import {
     emptyRouteCaptureSpans,
     emptyRouteParameters,
     type CompiledRouteMatch,
-} from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+} from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
 
 export type RegexRouteMatcherInput = {
     readonly signature: string;

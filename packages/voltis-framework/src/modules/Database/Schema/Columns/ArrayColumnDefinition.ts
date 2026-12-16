@@ -1,7 +1,7 @@
-import { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /** The array family over an element declaration (one dimension); the SQL type is the element's with `[]`. */
 export class ArrayColumnDefinition<State extends ColumnState>

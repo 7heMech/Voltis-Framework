@@ -1,19 +1,19 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareContract } from "#voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
 import type {
     BoundMiddlewareReference,
     MiddlewareClass,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 // Drops the first element of a tuple type.
 type DropFirst<Tuple extends readonly unknown[]> =

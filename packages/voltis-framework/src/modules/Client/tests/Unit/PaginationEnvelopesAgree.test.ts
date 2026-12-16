@@ -9,10 +9,10 @@ import type {
     OffsetPageMeta,
     PageEnvelope,
     PageMeta,
-} from "@voltis/modules/Client/main";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+} from "#voltis/modules/Client/main";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
 // Through the module's own entry, so the type-check fails if voltis/pagination stops exporting one.
 import type {
     KeysetPageLinks as ServerKeysetPageLinks,
@@ -23,11 +23,11 @@ import type {
     OffsetPageMeta as ServerOffsetPageMeta,
     PageEnvelope as ServerPageEnvelope,
     PageMeta as ServerPageMeta,
-} from "@voltis/modules/Pagination/main";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+} from "#voltis/modules/Pagination/main";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * `voltis/client` declares the shape of a page of rows for the browser,

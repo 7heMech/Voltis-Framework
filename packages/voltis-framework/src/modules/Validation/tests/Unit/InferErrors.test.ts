@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
 import type {
     InferErrors,
     InferRequestErrors,
     SchemaErrorPath,
-} from "@voltis/modules/Validation/Types/InferErrors";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Validation/Types/InferErrors";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /*
  * The tests in this file are type-level — they assert via assignment

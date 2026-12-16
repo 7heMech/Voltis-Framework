@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { CsrfTokenCarrier } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
-import type { CarriedRequest } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import { CsrfTokenCarrier } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import type { CarriedRequest } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
 
 /**
  * The CSRF token handling both signed-in clients share. Every auth case

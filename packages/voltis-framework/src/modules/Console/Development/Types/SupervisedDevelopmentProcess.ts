@@ -1,5 +1,5 @@
-import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
-import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+import type { DevelopmentProcessExit } from "#voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { SpawnedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
 
 /** One process the `dev` supervisor started, with what the supervisor has done to it since. */
 export type SupervisedDevelopmentProcess = {

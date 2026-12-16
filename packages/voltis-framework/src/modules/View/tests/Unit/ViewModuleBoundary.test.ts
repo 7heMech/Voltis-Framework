@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The View module renders HTML for any channel, mail among them, so it
@@ -21,7 +21,7 @@ const HTTP_VIEW_ROOT = join(graph.modulesRoot, "Http", "View");
 const MAIL_ROOT = join(graph.modulesRoot, "Mail");
 
 /** The modules View must never import, as an internal path and as a public entry point. */
-const BOUNDARY_SPECIFIER_PREFIXES: readonly string[] = ["@voltis/modules/Http/", "@voltis/modules/Session/", "@voltis/modules/Mail/", "@voltis/modules/Auth/"];
+const BOUNDARY_SPECIFIER_PREFIXES: readonly string[] = ["#voltis/modules/Http/", "#voltis/modules/Session/", "#voltis/modules/Mail/", "#voltis/modules/Auth/"];
 const BOUNDARY_ENTRY_POINTS: readonly string[] = ["voltis/http", "voltis/session", "voltis/mail", "voltis/auth"];
 
 /** The files of a folder the scan covers: source only, not its tests. */

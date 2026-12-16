@@ -1,7 +1,7 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { ArgvSchemaCoercer } from "@voltis/modules/Console/Validation/ArgvSchemaCoercer";
-import type { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { ArgvSchemaCoercer } from "#voltis/modules/Console/Validation/ArgvSchemaCoercer";
+import type { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
 
 export type MissingInputCollectionOptions = {
     /** Names of the missing required arguments, in signature order. */

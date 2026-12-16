@@ -1,4 +1,4 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * A mail class the scan finds once and its file exports, so the

@@ -1,4 +1,4 @@
-import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
+import type { CookieResolver } from "#voltis/modules/Http/Cookies/CookieResolver";
 
 /**
  * The no-crypto cookie resolver used when an `HttpRequest` is constructed

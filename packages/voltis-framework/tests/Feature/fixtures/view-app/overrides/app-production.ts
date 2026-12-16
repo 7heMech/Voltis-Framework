@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/app.ts`.
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 /**
  * The minimal app's config in the production environment, where no

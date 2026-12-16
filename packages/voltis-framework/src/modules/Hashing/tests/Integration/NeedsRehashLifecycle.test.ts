@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import type { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import { ScryptDriver } from "#voltis/modules/Hashing/Drivers/ScryptDriver";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import type { HashingConfigShape } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 function buildManager(overrides: Partial<HashingConfigShape> = {}): HashManager
 {

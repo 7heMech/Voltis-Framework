@@ -1,11 +1,11 @@
-import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { QueryExecutor } from "@voltis/modules/Database/Types/QueryExecutor";
-import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { SingleValueExtractor } from "#voltis/modules/Database/Internal/SingleValueExtractor";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { QueryExecutor } from "#voltis/modules/Database/Types/QueryExecutor";
+import type { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import type { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
 
 /**
  * The handle a tagged SQL template returns: LAZY (nothing executes

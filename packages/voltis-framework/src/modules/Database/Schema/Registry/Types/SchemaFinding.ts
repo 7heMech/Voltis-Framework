@@ -1,5 +1,5 @@
-import type { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import type { SchemaSource } from "@voltis/modules/Database/Schema/Registry/Types/SchemaSource";
+import type { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import type { SchemaSource } from "#voltis/modules/Database/Schema/Registry/Types/SchemaSource";
 
 /**
  * One problem `schema:validate` reports: its kind, the file it is

@@ -1,4 +1,4 @@
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
 
 /**
  * Thrown by the Argon2id calibrator when it cannot find parameters

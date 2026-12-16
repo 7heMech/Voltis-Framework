@@ -1,8 +1,8 @@
-import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
-import type { CsrfTokenRefusalDetails } from "@voltis/modules/Http/Types/CsrfTokenRefusalDetails";
+import { CsrfRequestNames } from "#voltis/modules/Http/Csrf/CsrfRequestNames";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import type { CsrfComparedOrigins } from "#voltis/modules/Http/Types/CsrfComparedOrigins";
+import type { CsrfTokenRefusalDetails } from "#voltis/modules/Http/Types/CsrfTokenRefusalDetails";
 
 /**
  * Thrown by the CSRF middleware when a request that would change

@@ -1,12 +1,12 @@
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import type { MailFileContent } from "@voltis/modules/Mail/Types/MailFileContent";
-import { LocalFile } from "@voltis/modules/Storage/LocalFile";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { MailAttachmentRules } from "#voltis/modules/Mail/Composition/MailAttachmentRules";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import type { MailFileContent } from "#voltis/modules/Mail/Types/MailFileContent";
+import { LocalFile } from "#voltis/modules/Storage/LocalFile";
 
 /**
  * Reads a file an email carries from the local disk: an attachment named

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { ProjectionMap } from "@voltis/modules/Database/Query/Execution/ProjectionMap";
-import { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/ProjectionShape";
-import type { ProjectionEntry } from "@voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { ProjectionMap } from "#voltis/modules/Database/Query/Execution/ProjectionMap";
+import { ProjectionShape } from "#voltis/modules/Database/Query/Execution/Types/ProjectionShape";
+import type { ProjectionEntry } from "#voltis/modules/Database/Query/Execution/Types/ProjectionEntry";
 
 /**
  * What the grammar emits beside a statement's text. The driver returns

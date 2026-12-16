@@ -1,20 +1,20 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join as joinPath } from "node:path";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { QueueInstanceFileGuard } from "@voltis/modules/Queue/Supervisor/QueueInstanceFileGuard";
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
-import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { QueueInstanceFileGuard } from "#voltis/modules/Queue/Supervisor/QueueInstanceFileGuard";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { QueueStatusFileReading } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
 import type {
     QueueStatusSnapshot,
     WorkerExitRecord,
     WorkerSlotSnapshot,
-} from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+} from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 
 /**
  * A value read from the file that was refused. `reason` names the field

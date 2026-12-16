@@ -1,10 +1,10 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
-import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
-import { ScalarColumnDefinition } from "@voltis/modules/Database/Schema/ScalarColumnDefinition";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { EncryptedColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
+import { EncryptedPlaintextKind } from "#voltis/modules/Database/Types/ColumnEncryption";
+import { ScalarColumnDefinition } from "#voltis/modules/Database/Schema/ScalarColumnDefinition";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { EncryptedColumnOptions } from "#voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 
 /**
  * The jsonb family, over a declared shape (the shape is the declared

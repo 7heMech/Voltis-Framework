@@ -1,5 +1,5 @@
-import { WorkerSpawner } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
-import { ReporterProbeFiles } from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { WorkerSpawner } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { ReporterProbeFiles } from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
 
 // A stand-in for a queue supervisor that is about to be killed. It starts
 // one script, given with its scenario and result directory as this file's

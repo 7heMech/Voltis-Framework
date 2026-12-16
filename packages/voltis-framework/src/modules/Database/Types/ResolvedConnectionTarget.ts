@@ -1,5 +1,5 @@
-import type { DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 
 /**
  * Everything a driver needs to open ONE physical connection —

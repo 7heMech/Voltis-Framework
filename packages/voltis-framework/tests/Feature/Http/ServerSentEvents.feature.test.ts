@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 

@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import type { SessionAbsenceReason } from "@voltis/modules/Session/Types/SessionLoading";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import type { SessionAbsenceReason } from "#voltis/modules/Session/Types/SessionLoading";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * Starting a request's session, through the real kernel: which cookie

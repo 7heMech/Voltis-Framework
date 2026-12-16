@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
+import { join as joinPath, resolve as resolvePath } from "node:path";
 
 import ts from "typescript";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
-import { BrowserImportGuard } from "@voltis/modules/View/Vite/BrowserImportGuard";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import { BrowserImportGuard } from "#voltis/modules/View/Vite/BrowserImportGuard";
 
 /**
  * An import written `import type` never reaches Vite, so the browser
@@ -74,6 +74,15 @@ function packageExports(): Readonly<Record<string, string>>
     return (JSON.parse(readFileSync(joinPath(FRAMEWORK_ROOT, "package.json"), "utf-8")) as { readonly exports: Record<string, string> }).exports;
 }
 
+/** The source file a `#voltis/*` path names, as the package's `imports` map it, written as the `exports` map writes one. */
+function sourceFileOfPrivatePath(privateImportPath: string): string
+{
+    const privateImports = (JSON.parse(readFileSync(joinPath(FRAMEWORK_ROOT, "package.json"), "utf-8")) as { readonly imports: Record<string, string> }).imports;
+    const privatePattern = "#voltis/*";
+
+    return (privateImports[privatePattern] ?? "").replace("*", privateImportPath.slice(privatePattern.length - 1));
+}
+
 describe("the front-end type-check's mapping", () =>
 {
     describe.each(SHIPPED_RESOURCES_CONFIGS)("in %s's tsconfig.resources.json", (_label, tsconfigPath) =>
@@ -116,7 +125,20 @@ describe("the front-end type-check's mapping", () =>
 
             expect(reExport).toBeDefined();
             expect(exportedTarget).toBeDefined();
-            expect(`${resolvePath(dirnamePath(typeCheckFile), reExport ?? "")}.ts`).toBe(resolvePath(FRAMEWORK_ROOT, exportedTarget ?? ""));
+            expect(sourceFileOfPrivatePath(reExport ?? "")).toBe(exportedTarget ?? "");
+        });
+
+        test.each([...["voltis/client"], "voltis/vite"])("%s re-exports through the package's own #voltis path, never a relative one, so an installed package answers it with a declaration", (frameworkPath) =>
+        {
+            const typeCheckFile = joinPath(TYPE_CHECK_FOLDER, `${frameworkPath.slice("voltis/".length)}.d.ts`);
+            const importedPaths = [...readFileSync(typeCheckFile, "utf-8").matchAll(/^(?:export|import)\b[^"']*["']([^"']+)["'];$/gmu)]
+                .map((match) => match[1] ?? "");
+
+            // A relative path names the source file itself, whatever the
+            // package holds, so a front-end type-check would read the
+            // framework's source through it.
+            expect(importedPaths.length).toBeGreaterThan(0);
+            expect(importedPaths.filter((importedPath) => importedPath.startsWith("#voltis/") === false)).toEqual([]);
         });
 
         test("every other path the package exports has no file there, so it reaches the stub", () =>

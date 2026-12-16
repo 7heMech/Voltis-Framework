@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendCount, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { AmbiguousColumnError } from "#voltis/modules/Database/Errors/AmbiguousColumnError";
+import { DB } from "#voltis/modules/Database/DB";
+import { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * The whole boot-wired stack against real backends: a genuine

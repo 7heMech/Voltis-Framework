@@ -1,4 +1,4 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
 
 /**
  * How one attempt ended, every outcome named:

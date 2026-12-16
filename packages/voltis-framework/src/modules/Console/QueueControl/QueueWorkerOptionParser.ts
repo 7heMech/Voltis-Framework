@@ -1,6 +1,6 @@
-import { QueueNameCharacterEscaper } from "@voltis/modules/Queue/Internal/QueueNameCharacterEscaper";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
+import { QueueNameCharacterEscaper } from "#voltis/modules/Queue/Internal/QueueNameCharacterEscaper";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
 
 /**
  * The rules for the options a queue worker is started with, shared by

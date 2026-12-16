@@ -1,19 +1,19 @@
 import { existsSync } from "node:fs";
 
-import { Command } from "@voltis/modules/Console/Command";
-import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
-import { DetachedQueueStopper } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import { InstanceTimeDescriber } from "@voltis/modules/Console/ServerControl/InstanceTimeDescriber";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import type { QueueStatusFileReading } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
-import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { Command } from "#voltis/modules/Console/Command";
+import type { BoxLine } from "#voltis/modules/Console/Io/BoxRenderer";
+import { DetachedQueueStopper } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import { InstanceTimeDescriber } from "#voltis/modules/Console/ServerControl/InstanceTimeDescriber";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusFileReading } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusFileReading";
+import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * Implements `voltis queue:status` — read-only: it reports and never

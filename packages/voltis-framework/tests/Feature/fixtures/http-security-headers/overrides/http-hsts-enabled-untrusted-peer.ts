@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * HTTP config for the HSTS spoof-canary scenario: HSTS is ENABLED (it is

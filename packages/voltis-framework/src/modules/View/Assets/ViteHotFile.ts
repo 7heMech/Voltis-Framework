@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { FrontEndDevelopmentServerOrigin } from "@voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { FrontEndDevelopmentServerOrigin } from "#voltis/modules/View/Assets/FrontEndDevelopmentServerOrigin";
 
 /**
  * The file a running Vite development server writes its origin to, as

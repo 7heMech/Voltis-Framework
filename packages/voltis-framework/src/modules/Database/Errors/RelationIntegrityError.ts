@@ -1,4 +1,4 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * Loading a `belongsTo()` relation found a row whose foreign key points

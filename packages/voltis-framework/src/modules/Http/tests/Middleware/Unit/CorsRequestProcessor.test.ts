@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Router } from "@voltis/modules/Http/Routing/Router";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Router } from "#voltis/modules/Http/Routing/Router";
 import {
     createRequestContext,
-} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("CorsRequestProcessor", () => {
     describe("handle", () => {

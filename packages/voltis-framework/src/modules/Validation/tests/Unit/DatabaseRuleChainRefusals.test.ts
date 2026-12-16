@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FakeRuleDatabase } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
+import { FakeRuleDatabase } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { valuesSource } from "#voltis/modules/Database/Schema/Helpers/valuesSource";
 import {
     accounts,
     auditEntries,
@@ -17,7 +17,7 @@ import {
     ledgerEntries,
     memberships,
     teams,
-} from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+} from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
 
 /**
  * Misuse of `.unique()` / `.exists()` fails loud when the chain is
@@ -255,7 +255,9 @@ describe("database rule chain refusals", () => {
 
         test("a refused call adds nothing to the field — no value check is left behind to fail later values", async () => {
             database = FakeRuleDatabase.bind();
-            const field = v.string();
+            // Built to let a NUL through, which the field refuses by default
+            // before any rule, so only a value check pushed here could fail it.
+            const field = v.string({ allowNulCharacter: true });
 
             captureChainRefusal(() => field.unique(accounts.balance as never));
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { QualifiedJobName } from "#voltis/modules/Queue/History/QualifiedJobName";
 
 /**
  * `QualifiedJobName` is how an operator names a job class to

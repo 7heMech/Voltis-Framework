@@ -1,4 +1,4 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /** The boolean family's operators — the combinators plus the three-valued tests. */
 export interface BooleanOperators<Refs extends string>

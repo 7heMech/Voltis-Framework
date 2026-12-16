@@ -1,5 +1,5 @@
-import type { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import type { UnqueueableMailReason } from "#voltis/modules/Mail/Enums/UnqueueableMailReason";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown by `queue()` for a mail that `send()` would take but the queue

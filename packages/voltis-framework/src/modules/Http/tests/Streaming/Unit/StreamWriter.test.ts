@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { StreamWriter } from "@voltis/modules/Http/Streaming/StreamWriter";
-import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
-import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
-import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { StreamWriter } from "#voltis/modules/Http/Streaming/StreamWriter";
+import { HttpStreamingError } from "#voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { StreamClosedError } from "#voltis/modules/Http/Streaming/Errors/StreamClosedError";
+import { EventStreamClosedError } from "#voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // The stream engine logs through log() on producer-failure paths; bootstrap
 // a default logger so an unexpected callback failure surfaces as a test

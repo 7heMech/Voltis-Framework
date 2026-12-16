@@ -3,15 +3,15 @@ import { describe, expect, test } from "bun:test";
 import {
     MissingInputPrompter,
     type MissingInputCollectionOptions,
-} from "@voltis/modules/Console/AutoPrompt/MissingInputPrompter";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+} from "#voltis/modules/Console/AutoPrompt/MissingInputPrompter";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
 import {
     ArgumentKind,
     type ArgumentDefinition,
     type SignatureGrammarView,
-} from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * MissingInputPrompter coverage: question-text precedence, the inline

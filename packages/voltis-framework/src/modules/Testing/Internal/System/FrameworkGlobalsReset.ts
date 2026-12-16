@@ -1,23 +1,23 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { resetGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { resetGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { resetGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
-import { resetGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
-import { resetGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
-import { resetGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
-import { resetGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
-import { resetGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
-import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
-import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
-import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { resetGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { resetGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { resetGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { resetGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { resetGlobalAuthManager } from "#voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import { resetGlobalEmailVerifier } from "#voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import { resetGlobalMagicLinkManager } from "#voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import { resetGlobalPasswordManager } from "#voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
+import { resetGlobalMailManager } from "#voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
+import { resetGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import { resetCompiledArtefactsForTesting } from "#voltis/modules/System/CompiledArtefacts";
+import { resetGlobalApplication } from "#voltis/modules/System/GlobalApplicationAccessor";
+import { clearGlobalConfigState } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { resetGlobalRuleRegistry } from "#voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import { resetGlobalNamedRuleResolver } from "#voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+import { resetGlobalValidationConfig } from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Reset every framework global a real `Application` boot mutates — the

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import { SingletonInstanceStore } from "#voltis/modules/Container/Lifetime/SingletonInstanceStore";
 
 describe("SingletonInstanceStore", () => {
     test("set then get returns the same reference", () => {

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
-import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { CalibrationFailedError } from "#voltis/modules/Hashing/Errors/CalibrationFailedError";
+import { Calibrator } from "#voltis/modules/Hashing/Internal/Calibrator";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 // Convergence tests run real Argon2id calibration loops (multiple
 // iterations × 2 sample hashes each). Cumulative time per file is

@@ -1,25 +1,25 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
-import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
-import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
-import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
-import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendWaitingOnLock } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { StaleEntityError } from "#voltis/modules/Database/Errors/StaleEntityError";
+import { duplicateOf } from "#voltis/modules/Database/Orm/Helpers/duplicateOf";
+import { hasMany } from "#voltis/modules/Database/Orm/Helpers/hasMany";
+import { relations } from "#voltis/modules/Database/Orm/Helpers/relations";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { uuidPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendWaitingOnLock } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveUnitOfWork } from "#voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * The unit of work under concurrency, on the keys most applications use

@@ -1,8 +1,8 @@
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import type { KeysetPageUrlBuilder } from "@voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
-import type { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import type { KeysetPageUrlBuilder } from "#voltis/modules/Pagination/Links/KeysetPageUrlBuilder";
+import type { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
 
 /** What a `KeysetPageRequest` is built from — the values a request resolved to. */
 export type KeysetPageRequestFields = {

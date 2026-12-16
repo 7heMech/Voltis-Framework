@@ -1,14 +1,14 @@
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
 
 /**
  * The base of a listener: application-layer code that reacts to one

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
 import {
     isControllerActionReference,
-} from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+} from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 
 class SampleController extends Controller
 {

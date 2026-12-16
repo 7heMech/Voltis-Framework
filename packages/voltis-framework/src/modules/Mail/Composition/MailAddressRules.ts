@@ -1,7 +1,7 @@
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { InvalidMailAddressError } from "#voltis/modules/Mail/Errors/InvalidMailAddressError";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import { StringPatterns } from "#voltis/modules/Validation/Internal/StringPatterns";
 
 /**
  * Turns what application code gives as an address into one the Mail

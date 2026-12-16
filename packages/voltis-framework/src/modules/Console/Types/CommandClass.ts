@@ -1,7 +1,7 @@
-import type { Command } from "@voltis/modules/Console/Command";
-import type { ConsoleExceptionHandlerConstructor } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { CommandValidationClass } from "@voltis/modules/Console/Validation/CommandValidation";
+import type { Command } from "#voltis/modules/Console/Command";
+import type { ConsoleExceptionHandlerConstructor } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import type { AnyCommandSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { CommandValidationClass } from "#voltis/modules/Console/Validation/CommandValidation";
 
 /**
  * The constructor-with-statics shape of a concrete command class as

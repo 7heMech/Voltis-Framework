@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
 
 /**
  * Global slot for the `EncryptionManager` singleton owned by the

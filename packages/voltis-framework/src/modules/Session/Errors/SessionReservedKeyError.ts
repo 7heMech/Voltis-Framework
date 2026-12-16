@@ -1,4 +1,4 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown when application code hands `context.session` a key whose

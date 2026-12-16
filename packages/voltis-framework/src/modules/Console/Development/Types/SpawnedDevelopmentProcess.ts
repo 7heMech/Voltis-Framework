@@ -1,4 +1,4 @@
-import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { DevelopmentProcessExit } from "#voltis/modules/Console/Development/Types/DevelopmentProcessExit";
 
 /** A process the `dev` command started: the Voltis server or the Vite development server. */
 export type SpawnedDevelopmentProcess = {

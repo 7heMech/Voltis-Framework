@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { MailConfigMissingError } from "@voltis/modules/Mail/Errors/MailConfigMissingError";
-import { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueueUnavailableError";
-import { DeliverQueuedMailJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
-import { Mail } from "@voltis/modules/Mail/Mail";
-import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { MailModuleBoot } from "@voltis/modules/Testing/Internal/Mail/MailModuleBoot";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { MailConfigMissingError } from "#voltis/modules/Mail/Errors/MailConfigMissingError";
+import { MailQueueUnavailableError } from "#voltis/modules/Mail/Errors/MailQueueUnavailableError";
+import { DeliverQueuedMailJob } from "#voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
+import { Mail } from "#voltis/modules/Mail/Mail";
+import { MailFrameworkModule } from "#voltis/modules/Mail/MailFrameworkModule";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { MailModuleBoot } from "#voltis/modules/Testing/Internal/Mail/MailModuleBoot";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * `MailModuleBoot` runs the real Mail framework module for the suites

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import { LeaseKeeper } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import type { LeaseKeeperEvents } from "@voltis/modules/Queue/Worker/LeaseKeeper";
-import type { ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import type { LabelledReference } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessLeaseThreads } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import { LeaseKeeper } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import type { LeaseKeeperEvents } from "#voltis/modules/Queue/Worker/LeaseKeeper";
+import type { ThreadDeadline } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import type { LabelledReference } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessLeaseThreads } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThreads";
 
 /**
  * A worker keeps one `LeaseKeeper` for its whole life and passes it every

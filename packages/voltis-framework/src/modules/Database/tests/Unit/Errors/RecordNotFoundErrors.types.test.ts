@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { EntityNotFoundError, RecordNotFoundError } from "@voltis/modules/Database/main";
-import type { DatabaseRecordNotFoundCode, EntityNotFoundOperation } from "@voltis/modules/Database/main";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { EntityNotFoundError, RecordNotFoundError } from "#voltis/modules/Database/main";
+import type { DatabaseRecordNotFoundCode, EntityNotFoundOperation } from "#voltis/modules/Database/main";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The typed fields of the not-found errors. `EntityNotFoundError` is a

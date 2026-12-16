@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Mail/ProbeEmailVerificationMail.ts`.
-import { EmailVerificationMail } from "@voltis/modules/Auth/Mail/EmailVerificationMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailVerificationMail } from "#voltis/modules/Auth/Mail/EmailVerificationMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The live fixture app's own mail class for the email verification code's email, as an

@@ -4,12 +4,12 @@ import { dirname as dirnamePath, join as joinPath, relative as relativePath, res
 
 /**
  * The client runs in a browser: an application's Vite bundles this
- * source into its pages, and its front-end type-check reads it. Neither
- * knows the framework's `@voltis` alias, and no browser has Bun's or
- * Node's modules, so every file of the client imports relatively, and
- * nothing from outside the module. The runtime closure of
- * `Client/main.ts`, what a page's bundle would hold, is pinned to the
- * client's own files.
+ * source into its pages, and its front-end type-check reads it. The
+ * framework's `#voltis/*` imports lead to server code, and no browser
+ * has Bun's or Node's modules, so every file of the client imports
+ * relatively, and nothing from outside the module. The runtime closure
+ * of `Client/main.ts`, what a page's bundle would hold, is pinned to
+ * the client's own files.
  */
 
 const CLIENT_FOLDER = resolvePath(new URL("../../", import.meta.url).pathname);
@@ -71,7 +71,7 @@ describe("the client module's boundary", () =>
         expect(clientSourceFiles().length).toBeGreaterThanOrEqual(10);
     });
 
-    test("no file of the client imports through @voltis/, a bare package, bun or node:", () =>
+    test("no file of the client imports through #voltis/, a bare package, bun or node:", () =>
     {
         const nonRelativeImports = clientSourceFiles().flatMap((file) =>
             specifiersIn(readFileSync(file, "utf-8"))

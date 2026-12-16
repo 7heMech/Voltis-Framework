@@ -3,15 +3,15 @@ import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { Application } from "@voltis/modules/System/Application";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { Application } from "#voltis/modules/System/Application";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
  * A committed fixture app a live case composes over: the directory that
@@ -22,6 +22,14 @@ import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures
 export type LiveAppBase = {
     readonly fixturesRootPath: string;
     readonly fixtureName: string;
+
+    /**
+     * Files every composition of the base adds, ahead of the generated
+     * database config and a case's own overrides: a file the app needs
+     * at its root that the committed tree cannot hold, such as its
+     * `package.json`.
+     */
+    readonly filesEveryCompositionAdds?: FixtureOverrides;
 };
 
 /**
@@ -64,6 +72,9 @@ export class LiveApp
     /** The bundle `voltis build` writes, as a path from the app's root: the entry a built app is run from. */
     public static readonly BUNDLE_ENTRY: string = "dist/main.compiled.js";
 
+    /** Where `voltis build --compile` writes the app's single executable, as a path from the app's root. */
+    public static readonly EXECUTABLE_PATH: string = "dist/app";
+
     /** How long `buildMinified()` lets the build run when a case names no limit. */
     private static readonly DEFAULT_BUILD_TIMEOUT_MS: number = 30_000;
 
@@ -87,9 +98,10 @@ export class LiveApp
     }
 
     /**
-     * Composes `base` as `compose()` composes `live-app`: its
-     * `config/database.ts` generated from `databaseConfig`, or kept for
-     * `null`, then the scenario's own overrides.
+     * Composes `base` as `compose()` composes `live-app`: the files the
+     * base says every composition adds, its `config/database.ts`
+     * generated from `databaseConfig`, or kept for `null`, then the
+     * scenario's own overrides.
      */
     public static composeFrom(
         base: LiveAppBase,
@@ -98,6 +110,7 @@ export class LiveApp
     ): Promise<string>
     {
         return LiveApp.composerFor(base).compose(base.fixtureName, {
+            ...base.filesEveryCompositionAdds,
             ...(databaseConfig === null
                 ? {}
                 : { "config/database.ts": { inlineSource: LiveApp.databaseConfigSource(base, databaseConfig) } }),
@@ -168,17 +181,43 @@ export class LiveApp
      */
     public static async buildMinified(composedRoot: string, buildTimeoutMs: number = LiveApp.DEFAULT_BUILD_TIMEOUT_MS): Promise<void>
     {
+        await LiveApp.runVoltisBuild(composedRoot, ["build", "--minify"], LiveApp.BUNDLE_ENTRY, buildTimeoutMs);
+    }
+
+    /**
+     * Builds the app at `composedRoot` with `voltis build --minify
+     * --compile`, into the single executable at {@link EXECUTABLE_PATH},
+     * and fails as {@link buildMinified} does. A case then runs it
+     * through `SubprocessApp` with `executable: LiveApp.EXECUTABLE_PATH`.
+     */
+    public static async buildExecutable(composedRoot: string, buildTimeoutMs: number = LiveApp.DEFAULT_BUILD_TIMEOUT_MS): Promise<void>
+    {
+        await LiveApp.runVoltisBuild(composedRoot, ["build", "--minify", "--compile"], LiveApp.EXECUTABLE_PATH, buildTimeoutMs);
+    }
+
+    /**
+     * Runs one `voltis build` of the app at `composedRoot` and fails,
+     * showing what the build wrote, when it exits with another code than
+     * 0 or leaves nothing at `builtFilePath`.
+     */
+    private static async runVoltisBuild(
+        composedRoot: string,
+        buildArguments: readonly string[],
+        builtFilePath: string,
+        buildTimeoutMs: number
+    ): Promise<void>
+    {
         mkdirSync(joinPath(composedRoot, "node_modules"), { recursive: true });
         symlinkSync(LiveApp.FRAMEWORK_PACKAGE_PATH, joinPath(composedRoot, "node_modules", "voltis"));
 
-        const build = await SubprocessApp.runToExit(composedRoot, { arguments: ["build", "--minify"], exitTimeoutMs: buildTimeoutMs });
+        const build = await SubprocessApp.runToExit(composedRoot, { arguments: buildArguments, exitTimeoutMs: buildTimeoutMs });
 
         build.expectExitCode(0);
 
-        if (existsSync(joinPath(composedRoot, LiveApp.BUNDLE_ENTRY)) === false)
+        if (existsSync(joinPath(composedRoot, builtFilePath)) === false)
         {
             throw new Error(
-                `The build of ${composedRoot} exited with code 0 but wrote no ${LiveApp.BUNDLE_ENTRY}.\n` +
+                `The build of ${composedRoot} exited with code 0 but wrote no ${builtFilePath}.\n` +
                 `--- stdout ---\n${build.standardOutput}\n--- stderr ---\n${build.standardError}`
             );
         }
@@ -292,7 +331,7 @@ export class LiveApp
     private static databaseConfigSource(base: LiveAppBase, databaseConfig: DatabaseConfigShape): string
     {
         return `// Composed over \`${base.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
-            + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+            + "import type { DatabaseConfigShape } from \"#voltis/modules/Database/Config/DatabaseConfig\";\n\n"
             + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
     }
 }

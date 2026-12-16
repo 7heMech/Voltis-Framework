@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * What a `LocalFile` found on disk when it was asked: a regular file, with

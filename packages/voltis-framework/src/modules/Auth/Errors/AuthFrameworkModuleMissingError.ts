@@ -1,4 +1,4 @@
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown when a framework module the Auth module relies on is not in the

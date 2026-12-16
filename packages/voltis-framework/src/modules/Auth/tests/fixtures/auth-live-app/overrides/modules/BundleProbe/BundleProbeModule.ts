@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `modules/BundleProbe/BundleProbeModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { registerBundleProbeRoutes } from "./Interface/Routes/bundle-probe.routes";
 
 /**

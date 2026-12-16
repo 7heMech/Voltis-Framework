@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { flushTestLogger, installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ReferringPagePolicy } from "#voltis/modules/Http/ReferringPagePolicy";
+import { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { flushTestLogger, installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `context.redirect.back()` through a real kernel, with the application's

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The Validation module reaches the Database module through ONE seam,
@@ -24,15 +24,15 @@ const VALIDATION_ROOT = join(graph.modulesRoot, "Validation");
 
 const SEAM_PATH = join(VALIDATION_ROOT, "Internal", "DatabaseRowProbe.ts");
 
-const DATABASE_SPECIFIER_PREFIX = "@voltis/modules/Database/";
+const DATABASE_SPECIFIER_PREFIX = "#voltis/modules/Database/";
 
 /** Each of these files was checked to have no runtime path back into Validation; the path test below keeps it so. */
 const SEAM_DATABASE_IMPORTS = [
-    "@voltis/modules/Database/Errors/QueryBuildError",
-    "@voltis/modules/Database/Helpers/db",
-    "@voltis/modules/Database/Query/Expressions/Expression",
-    "@voltis/modules/Database/Schema/ColumnOwnership",
-    "@voltis/modules/Database/Schema/ColumnValueDomain",
+    "#voltis/modules/Database/Errors/QueryBuildError",
+    "#voltis/modules/Database/Helpers/db",
+    "#voltis/modules/Database/Query/Expressions/Expression",
+    "#voltis/modules/Database/Schema/ColumnOwnership",
+    "#voltis/modules/Database/Schema/ColumnValueDomain",
 ];
 
 /** The shortest runtime import chain from `startFile` into the Validation module, or `null` when there is none. */
@@ -64,8 +64,8 @@ describe("Validation → Database boundary", () => {
         const offenders = graph.sourceFilesUnder(VALIDATION_ROOT).flatMap((filePath) => graph.importsOf(filePath)
             .filter((statement) =>
                 statement.specifier === "voltis/database"
-                || statement.specifier === "@voltis/modules/Database/main"
-                || statement.specifier.startsWith("@voltis/modules/Database/Internal/"))
+                || statement.specifier === "#voltis/modules/Database/main"
+                || statement.specifier.startsWith("#voltis/modules/Database/Internal/"))
             .map((statement) => `${relative(VALIDATION_ROOT, filePath)} imports ${statement.specifier}`));
 
         expect(offenders).toEqual([]);

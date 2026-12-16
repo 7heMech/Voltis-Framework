@@ -1,15 +1,15 @@
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
-import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
-import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
-import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import type { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { CommitPlan } from "#voltis/modules/Database/Orm/Types/CommitPlan";
+import type { ExecutedWrite } from "#voltis/modules/Database/Orm/Types/ExecutedWrite";
+import type { OwnedChildren } from "#voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import { ManagedCellReader } from "#voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
+import type { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import type { RollbackJournal } from "#voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { WriteShapeSnapshot } from "#voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /** A plan with writes, the only kind there is anything to apply for. */
 type WritesCommitPlan = Extract<CommitPlan, { readonly outcome: "writes" }>;

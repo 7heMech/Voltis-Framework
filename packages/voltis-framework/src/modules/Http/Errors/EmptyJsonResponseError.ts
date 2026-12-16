@@ -1,4 +1,4 @@
-import type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+import type { EmptyJsonValueKind } from "#voltis/modules/Http/Json/Types/EmptyJsonValueKind";
 
 /**
  * Thrown by `response.json()` when `JSON.stringify` writes nothing for

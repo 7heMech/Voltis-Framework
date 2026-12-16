@@ -1,4 +1,4 @@
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 
 /**
  * Callback middleware uses to advance the request to the next middleware (or to the

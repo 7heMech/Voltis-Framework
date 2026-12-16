@@ -1,9 +1,9 @@
 // Composed over `minimal-app` as `modules/CrashProbe/CrashProbeModule.ts`.
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Router } from "@voltis/modules/Http/main";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { HandedLaterFileTransport } from "./Infrastructure/Logging/HandedLaterFileTransport";
 import { registerCrashProbeRoutes } from "./Interface/Routes/crash-probe.routes";
 

@@ -1,12 +1,12 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { FrameBoundNode, FrameNode, WindowFunctionNode, WindowNameNode, WindowSpecNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { FrameBoundSpec, FrameSpec } from "@voltis/modules/Database/Query/Expressions/Types/FrameSpec";
-import type { WindowSpec } from "@voltis/modules/Database/Query/Expressions/Types/WindowSpec";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { FrameBoundNode, FrameNode, WindowFunctionNode, WindowNameNode, WindowSpecNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { FrameBoundSpec, FrameSpec } from "#voltis/modules/Database/Query/Expressions/Types/FrameSpec";
+import type { WindowSpec } from "#voltis/modules/Database/Query/Expressions/Types/WindowSpec";
 
 /**
  * A window call — `rowNumber()`, `lag(...)`, or an aggregate `.over(...)`.

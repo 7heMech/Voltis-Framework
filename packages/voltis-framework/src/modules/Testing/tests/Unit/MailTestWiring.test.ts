@@ -1,17 +1,17 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
-import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
-import { MailInTransactionError } from "@voltis/modules/Mail/Errors/MailInTransactionError";
-import { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueueUnavailableError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { MailSentEvent } from "#voltis/modules/Mail/Events/MailSentEvent";
+import { MailConfigInvalidError } from "#voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailInTransactionError } from "#voltis/modules/Mail/Errors/MailInTransactionError";
+import { MailQueueUnavailableError } from "#voltis/modules/Mail/Errors/MailQueueUnavailableError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { MailTestWiring } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
 import { GreetingWording } from "../../../Mail/tests/fixtures/mail-classes-app/modules/Greetings/Application/Services/GreetingWording";
 import { WelcomeMail } from "../../../Mail/tests/fixtures/mail-classes-app/modules/Greetings/Application/Mail/WelcomeMail";
 

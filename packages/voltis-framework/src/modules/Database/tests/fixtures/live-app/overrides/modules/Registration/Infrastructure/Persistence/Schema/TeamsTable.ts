@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Registration/Infrastructure/Persistence/Schema/TeamsTable.ts`.
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // The team a registering member joins — the table `exists()` checks.
 // The dispatching test owns creating and seeding it: a fixture

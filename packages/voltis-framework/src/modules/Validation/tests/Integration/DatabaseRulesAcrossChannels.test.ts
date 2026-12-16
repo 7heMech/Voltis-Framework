@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
-import { FakeRuleDatabase } from "@voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { MissingInputPrompter } from "@voltis/modules/Console/AutoPrompt/MissingInputPrompter";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { accounts, teams } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
-import { ArgumentKind, type SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { CommandValidation } from "#voltis/modules/Console/Validation/CommandValidation";
+import { FakeRuleDatabase } from "#voltis/modules/Testing/Internal/Database/FakeRuleDatabase";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { MissingInputPrompter } from "#voltis/modules/Console/AutoPrompt/MissingInputPrompter";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { accounts, teams } from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+import { ArgumentKind, type SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
 
 /**
  * The database rules run the same on both channels: an HTTP form

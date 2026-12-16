@@ -1,4 +1,5 @@
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
 
 /**
  * Thrown at boot when a required `console.*` config key is absent.
@@ -19,7 +20,7 @@ export class ConsoleConfigMissingError extends ConsoleError
         super(
             `Required Console config key '${missingKey}' is not set. ` +
             `The Console module reads from the userland 'config/console.ts' file (the 'console.*' namespace). ` +
-            `Create the file (copy it from a fresh create-voltis app if needed), add the missing key, and reboot.`,
+            StarterConfigFile.whereToFind("console.ts"),
             options
         );
         this.name = "ConsoleConfigMissingError";

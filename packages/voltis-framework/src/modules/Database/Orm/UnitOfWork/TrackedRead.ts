@@ -1,11 +1,11 @@
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { UnitOfWorkUnavailableError } from "#voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { TableConnection } from "#voltis/modules/Database/Orm/Internal/TableConnection";
+import type { RepositoryReadOperation } from "#voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * One tracked read — a repository read, or an upsert — and the request

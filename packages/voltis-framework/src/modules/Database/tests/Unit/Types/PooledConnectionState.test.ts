@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
 
 describe("PooledConnectionState", () => {
     describe("as-const shape", () => {

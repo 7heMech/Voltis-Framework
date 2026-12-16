@@ -1,4 +1,4 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 
 /**
  * The channel whose kernel opened the current request scope. `HTTP`

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthSchemaSql } from "@voltis/modules/Auth/Install/AuthSchemaSql";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthSchemaSql } from "#voltis/modules/Auth/Install/AuthSchemaSql";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The SQL `auth:install-tables` runs and `--print` shows: the users table

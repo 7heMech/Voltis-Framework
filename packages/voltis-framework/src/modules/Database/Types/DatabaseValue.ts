@@ -1,7 +1,7 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
 
 /**
  * Every value that can cross the SQL boundary, in either direction —

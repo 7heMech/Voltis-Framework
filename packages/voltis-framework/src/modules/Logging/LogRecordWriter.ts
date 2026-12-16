@@ -1,6 +1,6 @@
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { LogRecord, WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { LogRecord, WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
 
 /** The fields of a written record that hold what the log call passed. */
 type WrittenFields = Pick<WrittenLogRecord, "message" | "context" | "extra">;

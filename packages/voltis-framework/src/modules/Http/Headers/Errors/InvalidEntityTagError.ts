@@ -1,4 +1,4 @@
-import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
+import { HttpHeaderError } from "#voltis/modules/Http/Headers/Errors/HttpHeaderError";
 
 /**
  * Thrown when a string cannot be represented as an RFC 9110 §8.8.3

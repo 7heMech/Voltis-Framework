@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import type { DatabaseOrmConfig } from "@voltis/modules/Database/main";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import type { DatabaseOrmConfig } from "#voltis/modules/Database/main";
 
 /**
  * Drift guard over the REAL shipped artefacts, not a fixture: the

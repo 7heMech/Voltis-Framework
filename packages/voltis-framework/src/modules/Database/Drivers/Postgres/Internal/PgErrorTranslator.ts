@@ -1,13 +1,13 @@
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { LockNotAvailableError } from "#voltis/modules/Database/Errors/LockNotAvailableError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { StatementTimeoutError } from "#voltis/modules/Database/Errors/StatementTimeoutError";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
 
 /**
  * Translates every failure the pg library can produce into the

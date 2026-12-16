@@ -1,10 +1,10 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { Hash } from "@voltis/modules/Hashing/Hash";
-import { Queue } from "@voltis/modules/Queue/Queue";
+import { Job } from "#voltis/modules/Application/Job";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { Hash } from "#voltis/modules/Hashing/Hash";
+import { Queue } from "#voltis/modules/Queue/Queue";
 import { ProbeNotes } from "../Services/ProbeNotes";
 import type { ProbeJobPayload } from "./ProbeJobPayload";
 

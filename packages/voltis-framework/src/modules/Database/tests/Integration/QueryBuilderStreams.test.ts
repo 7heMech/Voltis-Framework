@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
-import { archive, notes, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { StreamIdleTimeoutError } from "#voltis/modules/Database/Errors/StreamIdleTimeoutError";
+import { archive, notes, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { ResultStream } from "#voltis/modules/Database/Query/Execution/ResultStream";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * A pooled stream, wired through a real manager. Its defining

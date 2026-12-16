@@ -1,8 +1,8 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { SessionSameSite } from "@voltis/modules/Session/Enums/SessionSameSite";
-import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { SessionSameSite } from "#voltis/modules/Session/Enums/SessionSameSite";
+import type { SessionSettings } from "#voltis/modules/Session/SessionSettings";
 
 /**
  * Builds the session's cookie from `session.cookie.*`.

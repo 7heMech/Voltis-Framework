@@ -3,11 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { MailFileReader } from "@voltis/modules/Mail/Composition/MailFileReader";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { MailFileReader } from "#voltis/modules/Mail/Composition/MailFileReader";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /** The ellipsis (…) an error message writes before a long path, to show the path's start was cut off. */
 const ELLIPSIS: string = "\u2026";

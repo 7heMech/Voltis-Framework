@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import { ManualDatabaseTransaction } from "#voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 
 /**
  * Connection members that deliberately have NO handle twin: pins and

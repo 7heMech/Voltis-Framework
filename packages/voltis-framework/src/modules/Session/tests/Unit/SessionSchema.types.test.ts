@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import type { Redirector } from "@voltis/modules/Http/Redirector";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
+import type { Redirector } from "#voltis/modules/Http/Redirector";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
 
 /**
  * How a schema's keys are typed: a value's key reads and writes its

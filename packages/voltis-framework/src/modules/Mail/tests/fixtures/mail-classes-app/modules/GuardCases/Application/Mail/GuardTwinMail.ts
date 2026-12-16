@@ -1,4 +1,4 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * One of two mail classes of the same name in the tree, the other being

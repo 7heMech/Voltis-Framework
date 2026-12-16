@@ -1,20 +1,20 @@
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import type { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
-import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import type { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import type { ReadWriteRouter } from "#voltis/modules/Database/Internal/ReadWriteRouter";
+import type { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 export type PooledStreamLeaseDependencies = {
     readonly connectionName: string;

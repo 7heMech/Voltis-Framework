@@ -1,4 +1,4 @@
-import type { AuthInstallationGapReport } from "@voltis/modules/Auth/Types/AuthInstallationGapReport";
+import type { AuthInstallationGapReport } from "#voltis/modules/Auth/Types/AuthInstallationGapReport";
 
 /**
  * What `Auth.installationStatus()` answers: that everything signing in

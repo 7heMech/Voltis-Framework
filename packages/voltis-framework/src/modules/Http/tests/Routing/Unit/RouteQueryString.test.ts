@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RouteQueryString } from "@voltis/modules/Http/Routing/RouteQueryString";
+import { RouteQueryString } from "#voltis/modules/Http/Routing/RouteQueryString";
 
 /**
  * RouteQueryString.fromEntries is the single canonical query-string serialiser

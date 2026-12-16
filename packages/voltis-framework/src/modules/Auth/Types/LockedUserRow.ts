@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A user's row, read under a row lock that lasts until the transaction

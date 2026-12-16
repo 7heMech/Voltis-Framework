@@ -6,11 +6,12 @@
 # =============================================================================
 #
 # The SecretsUsedInArgOrEnv check is skipped deliberately. POSTGRES_PASSWORD is
-# a local development credential for a database reachable only through a port
-# published on your own machine — it is not a secret, and treating it as one
-# (build secrets, or a runtime bootstrap) would buy nothing but complexity. If
-# this image ever grows a credential that genuinely matters, remove the skip
-# above rather than adding to the exception.
+# a local development credential for a database that holds no real data,
+# reached through the ports your machine publishes (on every network interface
+# unless PUBLISH_ADDRESS in .env.docker limits them) — it is not a secret, and
+# treating it as one (build secrets, or a runtime bootstrap) would buy nothing
+# but complexity. If this image ever grows a credential that genuinely matters,
+# remove the skip above rather than adding to the exception.
 #
 # A single, VPS-style container: shell in with `docker exec` and treat it like
 # an ordinary server. PostgreSQL runs inside this same container rather than

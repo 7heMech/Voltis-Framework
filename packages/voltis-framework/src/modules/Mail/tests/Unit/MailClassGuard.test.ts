@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
-import { InvalidMailClassError } from "@voltis/modules/Mail/Errors/InvalidMailClassError";
-import { MailClassGuard } from "@voltis/modules/Mail/MailClassGuard";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { InvalidMailClassReason } from "#voltis/modules/Mail/Enums/InvalidMailClassReason";
+import { InvalidMailClassError } from "#voltis/modules/Mail/Errors/InvalidMailClassError";
+import { MailClassGuard } from "#voltis/modules/Mail/MailClassGuard";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { GuardPlacedMail } from "../fixtures/mail-classes-app/modules/GuardCases/Application/Mail/GuardPlacedMail";
 import { GuardTwinMail } from "../fixtures/mail-classes-app/modules/GuardCases/Application/Mail/GuardTwinMail";
 import { GuardTwinMail as SecondGuardTwinMail } from "../fixtures/mail-classes-app/modules/GuardCases/Application/Mail/Twins/GuardTwinMail";

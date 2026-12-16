@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
+import { ExitSignalName } from "#voltis/modules/Server/Instance/ExitSignalName";
 
 /**
  * How a child process's ending signal is written. Bun reports a signal

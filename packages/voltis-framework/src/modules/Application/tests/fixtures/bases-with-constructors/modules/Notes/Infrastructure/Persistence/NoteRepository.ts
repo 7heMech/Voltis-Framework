@@ -1,4 +1,4 @@
-import type { InferInsert, InferRow } from "@voltis/modules/Database/main";
+import type { InferInsert, InferRow } from "#voltis/modules/Database/main";
 
 import { AggregateRepository } from "../../../../shared/Infrastructure/Persistence/AggregateRepository";
 import type { NoteRepositoryInterface } from "../../Application/Contracts/NoteRepositoryInterface";

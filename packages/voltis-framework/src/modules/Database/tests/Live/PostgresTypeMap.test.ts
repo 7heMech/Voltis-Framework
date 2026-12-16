@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { UnrepresentableTemporalValueError } from "#voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
 /**
  * The pinned type map proven over the real wire, in both directions:

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Job } from "@voltis/modules/Application/Job";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Job } from "#voltis/modules/Application/Job";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
 
 /**
  * The queue options a job class and a queued listener declare as

@@ -1,4 +1,4 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 /**
  * App config for the streaming feature fixture, which boots a real server and

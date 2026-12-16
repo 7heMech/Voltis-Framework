@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
-import { FormatTokens, type FormatSegment } from "@voltis/modules/DateTime/Internal/FormatTokens";
+import { InvalidFormatError } from "#voltis/modules/DateTime/Errors/InvalidFormatError";
+import { FormatTokens, type FormatSegment } from "#voltis/modules/DateTime/Internal/FormatTokens";
 
 describe("FormatTokens.validate — accepted token grammar", () =>
 {

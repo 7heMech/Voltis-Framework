@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { NamedQueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { RawSqlCompiler } from "#voltis/modules/Database/Sql/RawSqlCompiler";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { NamedQueryParameters } from "#voltis/modules/Database/Types/QueryParameters";
 
 const compiler = new RawSqlCompiler(new PostgresDialect());
 

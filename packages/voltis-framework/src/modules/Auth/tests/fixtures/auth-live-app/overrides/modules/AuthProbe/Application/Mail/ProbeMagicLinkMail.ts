@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Mail/ProbeMagicLinkMail.ts`.
-import { MagicLinkMail } from "@voltis/modules/Auth/Mail/MagicLinkMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { MagicLinkMail } from "#voltis/modules/Auth/Mail/MagicLinkMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The live fixture app's own mail class for the magic link email, as an

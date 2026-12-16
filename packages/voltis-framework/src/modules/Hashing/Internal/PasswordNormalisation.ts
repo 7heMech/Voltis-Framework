@@ -1,6 +1,6 @@
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { InvalidHashOptionError } from "@voltis/modules/Hashing/Errors/InvalidHashOptionError";
-import type { PasswordHashOptions } from "@voltis/modules/Hashing/Types/PasswordHashOptions";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { InvalidHashOptionError } from "#voltis/modules/Hashing/Errors/InvalidHashOptionError";
+import type { PasswordHashOptions } from "#voltis/modules/Hashing/Types/PasswordHashOptions";
 
 /**
  * Decides the text of a password that is hashed or checked: the

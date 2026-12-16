@@ -1,11 +1,11 @@
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
-import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { InvalidShutdownTimeoutError } from "#voltis/modules/System/Config/InvalidShutdownTimeoutError";
+import type { ResolvedShutdownConfig } from "#voltis/modules/System/Config/ShutdownConfig";
 import {
     DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
     MAXIMUM_SHUTDOWN_TIMEOUT_MS,
-} from "@voltis/modules/System/Config/ShutdownConfig";
+} from "#voltis/modules/System/Config/ShutdownConfig";
 
 /**
  * The `app.shutdown` block as it comes off the UNVALIDATED config tree —

@@ -1,4 +1,4 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Captures a log call's context at the call, so the record carries the

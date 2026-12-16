@@ -1,4 +1,5 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown by `SessionFrameworkModule.register` when a required `session.*`
@@ -19,8 +20,8 @@ export class SessionConfigMissingError extends SessionError
     {
         super(
             `Required Session config key '${missingKey}' is not set. The Session module needs a 'config/session.ts' file ` +
-            "in your app, exporting at least the driver and the cookie's name. Copy the template at " +
-            "'packages/create-voltis/template/config/session.ts' into your app's 'config/' directory and reboot.",
+            "in your app, exporting at least the driver and the cookie's name. " +
+            StarterConfigFile.whereToFind("session.ts"),
             options
         );
         this.name = "SessionConfigMissingError";

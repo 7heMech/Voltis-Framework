@@ -1,8 +1,8 @@
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import { RequestSession } from "@voltis/modules/Session/RequestSession";
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import { RequestSession } from "#voltis/modules/Session/RequestSession";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
 
 /**
  * How another framework module keeps a value of its own in a request's

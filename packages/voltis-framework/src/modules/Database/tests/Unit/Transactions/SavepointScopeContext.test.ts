@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
-import { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { SavepointScopeContext } from "#voltis/modules/Database/Transactions/SavepointScopeContext";
+import { SavepointScopeFrame } from "#voltis/modules/Database/Transactions/SavepointScopeFrame";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * The carrier keys by session identity and never calls into it, so a

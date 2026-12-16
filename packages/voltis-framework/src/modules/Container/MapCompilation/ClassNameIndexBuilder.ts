@@ -1,4 +1,4 @@
-import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { DependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
 
 /**
  * Builds the `classNameIndex` map that groups canonical `classKey` values by

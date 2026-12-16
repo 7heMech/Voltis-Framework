@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
 
 /**
  * `ServerPidFile` is the single-instance lock: a plain-integer pid file at

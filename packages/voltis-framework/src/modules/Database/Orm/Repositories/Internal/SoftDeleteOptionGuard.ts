@@ -1,6 +1,6 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
 
 /**
  * Refuses a call that only a table with the `softDeletes` option

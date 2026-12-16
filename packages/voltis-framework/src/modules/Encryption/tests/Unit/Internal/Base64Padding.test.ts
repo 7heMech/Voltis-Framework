@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Base64Padding } from "@voltis/modules/Encryption/Internal/Base64Padding";
+import { Base64Padding } from "#voltis/modules/Encryption/Internal/Base64Padding";
 
 /**
  * The padding strip the Encryption decoders compare their input with.

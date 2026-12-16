@@ -1,4 +1,4 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /** A mail class whose own code fails while the mail is being built: its `subject()` throws. */
 export class SendingBrokenSubjectMail extends MailMessage

@@ -1,12 +1,12 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionValueDomain } from "@voltis/modules/Session/Internal/SessionValueDomain";
-import type { SessionCellReading } from "@voltis/modules/Session/Types/SessionCellReading";
-import type { SessionOwnerReading } from "@voltis/modules/Session/Types/SessionOwnerReading";
-import type { SessionRowReading } from "@voltis/modules/Session/Types/SessionRowReading";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { StoredSessionRow } from "@voltis/modules/Session/Types/StoredSessionRow";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionValueDomain } from "#voltis/modules/Session/Internal/SessionValueDomain";
+import type { SessionCellReading } from "#voltis/modules/Session/Types/SessionCellReading";
+import type { SessionOwnerReading } from "#voltis/modules/Session/Types/SessionOwnerReading";
+import type { SessionRowReading } from "#voltis/modules/Session/Types/SessionRowReading";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { StoredSessionRow } from "#voltis/modules/Session/Types/StoredSessionRow";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * Judges every field of a stored session row against its domain, and

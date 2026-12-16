@@ -1,8 +1,8 @@
-import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
-import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
-import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
-import { ValueCoercer } from "@voltis/modules/Validation/Normalisation/ValueCoercer";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import { ArrayField } from "#voltis/modules/Validation/Fields/ArrayField";
+import { BooleanField } from "#voltis/modules/Validation/Fields/BooleanField";
+import { NumberField } from "#voltis/modules/Validation/Fields/NumberField";
+import { ValueCoercer } from "#voltis/modules/Validation/Normalisation/ValueCoercer";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 
 /**
  * The argv sibling of the HTTP layer's schema-guided form coercion.

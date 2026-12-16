@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
-import type { ParsedArgumentValue } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { NamedTableDeclaration } from "#voltis/modules/Console/Generators/NamedTableDeclaration";
+import type { ParsedArgumentValue } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TemporaryDiskCasing } from "#voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
 
 // Two files whose names differ only in case can sit side by side on a case-sensitive disk only.
 const caseSensitiveDiskTest = test.skipIf(TemporaryDiskCasing.matchesNamesCaseInsensitively());

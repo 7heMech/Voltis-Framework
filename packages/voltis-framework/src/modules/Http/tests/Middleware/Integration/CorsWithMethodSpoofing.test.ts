@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * A request a form's override turns into a PUT or a DELETE runs that

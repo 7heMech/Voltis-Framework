@@ -1,9 +1,9 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import type { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { SharedLogControl } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import type { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import { SharedLogControl } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogControl";
 
 /**
  * A framework clock that reads the instant the control file holds, on

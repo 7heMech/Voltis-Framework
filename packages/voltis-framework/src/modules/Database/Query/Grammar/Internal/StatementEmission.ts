@@ -1,13 +1,13 @@
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import type { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import type { ScopeStack } from "#voltis/modules/Database/Query/Grammar/ScopeStack";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
 
 /**
  * One compilation in progress: the sink its text pieces and binds
@@ -56,14 +56,15 @@ export class StatementEmission
     /**
      * A bound value: pushed BEFORE its placeholder is written, so the
      * placeholder's number is the value's 1-based position. Every bind
-     * the grammar emits passes here, so text no UTF-8 can carry is
-     * refused here whichever expression built the bind — full-text
+     * the grammar emits passes here, so text the database cannot store
+     * as written — a lone surrogate, which no UTF-8 can carry, or a NUL
+     * character — is refused here whichever expression built the bind — full-text
      * search text, a JSON key or path, a keyset boundary — while the
      * statement is compiled, before any connection sees it.
      */
     public bind(value: DatabaseValue): void
     {
-        if (DatabaseValueDomain.holdsUnencodableText(value))
+        if (DatabaseValueDomain.holdsUnstorableText(value))
         {
             throw new SqlCompilationError(
                 `Bound parameter $${this.sink.parameters.length + 1} is ${DatabaseValueDomain.describe(value)}, not a database value — ` +

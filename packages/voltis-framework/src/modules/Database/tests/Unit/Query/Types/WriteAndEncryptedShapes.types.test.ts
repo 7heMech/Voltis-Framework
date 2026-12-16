@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive, articles, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { sum } from "@voltis/modules/Database/Query/Helpers/sum";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive, articles, posts, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { sum } from "#voltis/modules/Database/Query/Helpers/sum";
 
 /**
  * The write surfaces and the ciphertext brand. Two rules carry the

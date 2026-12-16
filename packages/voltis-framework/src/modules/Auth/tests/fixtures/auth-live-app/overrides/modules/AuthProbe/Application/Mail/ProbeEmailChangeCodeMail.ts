@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Mail/ProbeEmailChangeCodeMail.ts`.
-import { EmailChangeCodeMail } from "@voltis/modules/Auth/Mail/EmailChangeCodeMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailChangeCodeMail } from "#voltis/modules/Auth/Mail/EmailChangeCodeMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The live fixture app's own mail class for the code sent to a new address during a change of address, as an

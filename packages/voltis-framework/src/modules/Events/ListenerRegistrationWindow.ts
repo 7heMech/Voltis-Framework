@@ -1,5 +1,5 @@
-import { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
+import { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
 
 /**
  * The handle `EventDispatcher.openRegistration()` returns, once per

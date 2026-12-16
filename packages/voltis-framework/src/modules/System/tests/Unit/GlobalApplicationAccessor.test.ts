@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import type { Application } from "@voltis/modules/System/Application";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import type { Application } from "#voltis/modules/System/Application";
 import {
     getGlobalApplication,
     resetGlobalApplication,
     setGlobalApplication,
-} from "@voltis/modules/System/GlobalApplicationAccessor";
+} from "#voltis/modules/System/GlobalApplicationAccessor";
 
 /**
  * The accessor behind `app()`. It stores the bound Application on a

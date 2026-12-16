@@ -1,29 +1,29 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitForValue, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { ensureTestLoggerBootstrapped, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * Transactions proven against a real PostgreSQL server: cross-session

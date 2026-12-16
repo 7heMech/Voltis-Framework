@@ -1,10 +1,10 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
-import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlTypeNodeFactory } from "#voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import type { BindNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
 
 /**
  * The keyset comparison a walk appends to its `where`: the rows

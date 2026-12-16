@@ -1,12 +1,12 @@
 // Composed over `queue-live-app` as `modules/SignInProbe/Interface/Routes/sign-in-probe.routes.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { RequestGates } from "@voltis/modules/Testing/Internal/Async/RequestGates";
-import { SignInProbeGates } from "@voltis/modules/Testing/Internal/Auth/SignInProbeGates";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { RequestGates } from "#voltis/modules/Testing/Internal/Async/RequestGates";
+import { SignInProbeGates } from "#voltis/modules/Testing/Internal/Auth/SignInProbeGates";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { answeredUserOf, whoAmIOf } from "../../../AuthProbe/Interface/Routes/auth-probe.routes";
 
 /**

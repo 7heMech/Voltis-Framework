@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
-import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { CsrfOriginException } from "#voltis/modules/Http/Exceptions/CsrfOriginException";
+import { CsrfTokenMismatchException } from "#voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import type { CsrfComparedOrigins } from "#voltis/modules/Http/Types/CsrfComparedOrigins";
 
 /**
  * The two exceptions the CSRF check refuses a request with. Each keeps a

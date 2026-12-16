@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionTargetDescriber } from "@voltis/modules/Database/Internal/ConnectionTargetDescriber";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionTargetDescriber } from "#voltis/modules/Database/Internal/ConnectionTargetDescriber";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 function targetWith(password: string | null): ResolvedConnectionTarget
 {

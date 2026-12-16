@@ -1,8 +1,8 @@
 import packageDefinition from "../../../../package.json" with { type: "json" };
 
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { BunVersionSupport } from "@voltis/modules/System/Enums/BunVersionSupport";
-import { UnsupportedBunVersionError } from "@voltis/modules/System/Runtime/UnsupportedBunVersionError";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { BunVersionSupport } from "#voltis/modules/System/Enums/BunVersionSupport";
+import { UnsupportedBunVersionError } from "#voltis/modules/System/Runtime/UnsupportedBunVersionError";
 
 /**
  * The range of Bun versions a release of the framework supports, and what

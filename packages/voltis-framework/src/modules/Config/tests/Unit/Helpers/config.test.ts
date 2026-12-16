@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { ConfigKeyMissingError } from "#voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { ConfigSetError } from "#voltis/modules/Config/ConfigSetError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 /**
  * Runs a read that must throw `ConfigNotBootstrappedError` and hands

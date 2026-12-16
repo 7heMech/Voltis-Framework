@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestModuleSubclass } from "@voltis/modules/Testing/Internal/System/ModuleTestHelpers";
+import { ConfigNamespaceCollisionError } from "#voltis/modules/Config/ConfigNamespaceCollisionError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { LoadedModule } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "#voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestModuleSubclass } from "#voltis/modules/Testing/Internal/System/ModuleTestHelpers";
 
 function createLoadedModule(
     sourceFilePath: string,

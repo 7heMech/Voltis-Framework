@@ -1,11 +1,11 @@
-import { ManagedColumnAssembler } from "@voltis/modules/Database/Query/Builders/Internal/ManagedColumnAssembler";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
-import { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import { ManagedColumnAssembler } from "#voltis/modules/Database/Query/Builders/Internal/ManagedColumnAssembler";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { SoftDeleteScope } from "#voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import { MergeQueryBuilder } from "#voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { WithNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 /**
  * What `merge(target)` returns: a merge needs its source and the join

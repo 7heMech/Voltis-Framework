@@ -1,4 +1,5 @@
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
 
 /**
  * Thrown eagerly by `PaginationFrameworkModule.register` when a
@@ -26,8 +27,7 @@ export class PaginationConfigMissingError extends PaginationError
             `Required Pagination config key '${missingKey}' is not set. ` +
             `The Pagination module needs a 'config/pagination.ts' file in your app, ` +
             `exporting the cursor protection and the page-size default and ceiling. ` +
-            `Copy the template at 'packages/create-voltis/template/config/pagination.ts' ` +
-            `into your app's 'config/' directory and reboot.`,
+            StarterConfigFile.whereToFind("pagination.ts"),
             options
         );
         this.name = "PaginationConfigMissingError";

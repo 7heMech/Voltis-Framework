@@ -1,19 +1,19 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { type RuleEntry, RuleRunner, resolveAttributeName } from "@voltis/modules/Validation/RuleRunner";
-import type { WhenEntry, WhenSpec } from "@voltis/modules/Validation/Conditional/FieldCondition";
-import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
-import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { type RuleEntry, RuleRunner, resolveAttributeName } from "#voltis/modules/Validation/RuleRunner";
+import type { WhenEntry, WhenSpec } from "#voltis/modules/Validation/Conditional/FieldCondition";
+import type { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { walkPath } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { formatMessage } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "#voltis/modules/Validation/Helpers/wildcardMatcher";
 import {
     type DeepEqualOptions,
     DeepEqualToRule,
     EqualToRule,
     NotDeepEqualToRule,
     NotEqualToRule,
-} from "@voltis/modules/Validation/Rules/ComparisonRules";
+} from "#voltis/modules/Validation/Rules/ComparisonRules";
 
 /**
  * The outcome of validating a single field. `SchemaValidator` reads this to
@@ -28,11 +28,12 @@ export type FieldValidationOutcome<Output> =
     | { readonly kind: "error" };
 
 /**
- * A value too large for its field, found by `findSizeViolation()`:
- * the key a custom message overrides it under, and the message used
- * when no custom message is set.
+ * A value a field refuses before any rule reads it, found by
+ * `findSizeViolation()` or `findContentViolation()`: the key a custom
+ * message overrides it under, and the message used when no custom
+ * message is set.
  */
-export type FieldSizeViolation = {
+export type FieldValueViolation = {
     readonly messageKey: string;
     readonly fallbackMessage: string;
 };
@@ -95,7 +96,21 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * is within the field's limits. Fields with no size limit keep this
      * default, which finds none.
      */
-    protected findSizeViolation(_value: Output): FieldSizeViolation | null
+    protected findSizeViolation(_value: Output): FieldValueViolation | null
+    {
+        return null;
+    }
+
+    /**
+     * Runs after `findSizeViolation()` passes and before any rule, so a
+     * value holding something the field never accepts, such as a NUL
+     * character in text, is refused with one error before a rule reads
+     * it. The size check runs first, so this check reads a value of a
+     * bounded size. Return the violation, or `null` when the value holds
+     * nothing the field refuses. Fields with no such check keep this
+     * default, which finds none.
+     */
+    protected findContentViolation(_value: Output): FieldValueViolation | null
     {
         return null;
     }
@@ -471,6 +486,14 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
         if (sizeViolation !== null)
         {
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, sizeViolation.messageKey, sizeViolation.fallbackMessage));
+            return { kind: "error" };
+        }
+
+        const contentViolation = this.findContentViolation(typedValue);
+
+        if (contentViolation !== null)
+        {
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, contentViolation.messageKey, contentViolation.fallbackMessage));
             return { kind: "error" };
         }
 

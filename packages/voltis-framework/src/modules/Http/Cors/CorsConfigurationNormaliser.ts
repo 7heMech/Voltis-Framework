@@ -1,15 +1,15 @@
 import {
     isHttpMethod,
     type HttpMethod,
-} from "@voltis/modules/Http/Enums/HttpMethod";
-import { CsrfRequestNames } from "@voltis/modules/Http/Csrf/CsrfRequestNames";
+} from "#voltis/modules/Http/Enums/HttpMethod";
+import { CsrfRequestNames } from "#voltis/modules/Http/Csrf/CsrfRequestNames";
 import type {
     CorsAllowedHeaders,
     CorsAllowedMethods,
     CorsAllowedOrigins,
     CorsConfig,
     NormalisedCorsConfig,
-} from "@voltis/modules/Http/Cors/Types/CorsConfig";
+} from "#voltis/modules/Http/Cors/Types/CorsConfig";
 
 /*
  * Validates HTTP header token names used in CORS config.

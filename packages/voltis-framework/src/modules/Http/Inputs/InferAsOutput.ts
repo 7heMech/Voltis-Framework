@@ -1,4 +1,4 @@
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
 
 /**
  * Type-level inference for the single-field input accessors

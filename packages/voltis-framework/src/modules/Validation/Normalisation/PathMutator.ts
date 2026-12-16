@@ -1,4 +1,4 @@
-import { walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { walkPath } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
 
 /**
  * Stateless path-traversal primitives used by `DataNormaliser`.

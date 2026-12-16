@@ -1,36 +1,37 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { LoggedRequestAddress } from "@voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
-import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
-import type { GracefulStopOutcome } from "@voltis/modules/Server/Types/GracefulStopOutcome";
-import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
-import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import type { RequestAuthBinding } from "@voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
-import type { RequestSessionBinding } from "@voltis/modules/Http/Session/Contracts/RequestSessionBinding";
-import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
-import type { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { HttpKernel } from "#voltis/modules/Http/HttpKernel";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { LoggedRequestAddress } from "#voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { ActiveRequestRegistry } from "#voltis/modules/Server/ActiveRequestRegistry";
+import { PortInUseError } from "#voltis/modules/Server/Errors/PortInUseError";
+import type { GracefulStopOutcome } from "#voltis/modules/Server/Types/GracefulStopOutcome";
+import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "#voltis/modules/System/Config/ShutdownConfig";
+import type { ResolvedStreamingConfig } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { RequestAuthBinding } from "#voltis/modules/Http/Auth/Contracts/RequestAuthBinding";
+import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
+import type { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { ReferringPagePolicy } from "#voltis/modules/Http/ReferringPagePolicy";
+import type { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -60,6 +61,9 @@ export type HttpServerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded into each request at construction.
     readonly inputExpander: BracketKeyExpander;
+    // Holds each request's JSON body to the `http.jsonBody` limits; threaded
+    // into each request at construction. The default limits when omitted.
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard | undefined;
     // Resolved streaming settings (SSE heartbeat interval), threaded from the
     // merged config by SystemKernel like `globalMaxBodySize`. Omitted on
     // headless boots — the response helpers then use the framework default.
@@ -167,6 +171,7 @@ export class HttpServer
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly jsonBodyShapeGuard: JsonBodyShapeGuard;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private readonly sessionBinding: RequestSessionBinding | undefined;
     private readonly authBinding: RequestAuthBinding | undefined;
@@ -206,6 +211,7 @@ export class HttpServer
         this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.jsonBodyShapeGuard = options.jsonBodyShapeGuard ?? JsonBodyShapeGuard.standard();
         this.streamingConfig = options.streamingConfig;
         this.sessionBinding = options.sessionBinding;
         this.authBinding = options.authBinding;
@@ -344,6 +350,7 @@ export class HttpServer
                         cookieResolver: this.cookieManager,
                         urlGenerator: this.urlGenerator,
                         inputExpander: this.inputExpander,
+                        jsonBodyShapeGuard: this.jsonBodyShapeGuard,
                         abortBroker: abortBroker,
                         streamingConfig: this.streamingConfig,
                         sessionBinding: this.sessionBinding,

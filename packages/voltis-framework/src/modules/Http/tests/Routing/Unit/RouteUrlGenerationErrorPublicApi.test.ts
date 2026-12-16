@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
-import { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
-import { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
-import { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
-import { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
-import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { MissingRouteParameterError } from "#voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { InvalidRouteParameterError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
+import { UnknownRouteActionError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
+import { AmbiguousRouteActionError } from "#voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
+import { DuplicateRouteNameError } from "#voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
+import { InvalidRouteNameError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 
 /**
  * Locks the reverse-routing error family onto the public `voltis/http` barrel.
@@ -41,7 +41,7 @@ describe("RouteUrlGenerationError family — public API on the voltis/http barre
     describe("barrel re-exports the canonical constructors", () => {
 
         test("re-exports the RouteUrlGenerationError base as the same symbol as its canonical class", async () => {
-            const httpPublicApi = await import("@voltis/modules/Http/main");
+            const httpPublicApi = await import("#voltis/modules/Http/main");
 
             expect(httpPublicApi.RouteUrlGenerationError).toBe(RouteUrlGenerationError);
         });
@@ -49,7 +49,7 @@ describe("RouteUrlGenerationError family — public API on the voltis/http barre
         for (const concreteError of concreteErrors)
         {
             test(`re-exports ${concreteError.name} as the same symbol as its canonical class`, async () => {
-                const httpPublicApi = await import("@voltis/modules/Http/main");
+                const httpPublicApi = await import("#voltis/modules/Http/main");
 
                 expect(httpPublicApi[concreteError.name]).toBe(concreteError.subclass);
             });
@@ -74,7 +74,7 @@ describe("RouteUrlGenerationError family — public API on the voltis/http barre
             // Userland writes the handler mapping against the barrel export, so the
             // instanceof relationship must hold against that exact symbol — proving
             // the re-export is the same constructor the prototype chain points to.
-            const httpPublicApi = await import("@voltis/modules/Http/main");
+            const httpPublicApi = await import("#voltis/modules/Http/main");
             const thrownError: unknown = new UnknownRouteNameError("users.show");
 
             expect(thrownError).toBeInstanceOf(httpPublicApi.RouteUrlGenerationError);

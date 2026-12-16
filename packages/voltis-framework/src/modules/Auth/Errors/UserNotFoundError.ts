@@ -1,4 +1,4 @@
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+import { RecordNotFoundError } from "#voltis/modules/Database/Errors/RecordNotFoundError";
 
 /**
  * Thrown by `Auth.findUserOrFail()`, and by a call that was handed a

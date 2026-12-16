@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import { FrameworkSessionValues } from "@voltis/modules/Session/FrameworkSessionValues";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
-import { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import { FrameworkSessionValues } from "#voltis/modules/Session/FrameworkSessionValues";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentity } from "#voltis/modules/Session/Internal/SessionIdentity";
+import { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * `FrameworkSessionValues` is how another framework module, the Auth

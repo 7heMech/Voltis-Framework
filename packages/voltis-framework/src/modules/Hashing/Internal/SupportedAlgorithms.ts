@@ -1,4 +1,4 @@
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
 
 /**
  * Central authority for "is this digest algorithm name supported,

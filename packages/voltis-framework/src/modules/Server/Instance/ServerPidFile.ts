@@ -1,6 +1,6 @@
 import { join as joinPath } from "node:path";
 
-import { PidFile } from "@voltis/modules/Server/Instance/PidFile";
+import { PidFile } from "#voltis/modules/Server/Instance/PidFile";
 
 /**
  * The server's instance lock: a plain-integer pid file at

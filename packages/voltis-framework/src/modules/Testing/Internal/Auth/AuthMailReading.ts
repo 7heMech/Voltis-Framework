@@ -1,6 +1,6 @@
-import { AuthLinkAddress } from "@voltis/modules/Auth/Internal/AuthLinkAddress";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
-import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { AuthLinkAddress } from "#voltis/modules/Auth/Internal/AuthLinkAddress";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
+import type { ReceivedMail } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /** What one auth email carried, read back out of its text body. */
 export type ReadAuthMail = {

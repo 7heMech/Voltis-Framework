@@ -1,14 +1,14 @@
 import { describe, expect } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionDriver } from "@voltis/modules/Session/Contracts/SessionDriver";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import type { SessionSave } from "@voltis/modules/Session/Types/SessionSave";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { ContractTestFunction } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionDriver } from "#voltis/modules/Session/Contracts/SessionDriver";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import type { SessionSave } from "#voltis/modules/Session/Types/SessionSave";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { ContractTestFunction } from "#voltis/modules/Testing/Internal/Database/DriverConnectionContract";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 export type SessionDriverContractContext = {
     /** Names the driver under contract in the describe block. */

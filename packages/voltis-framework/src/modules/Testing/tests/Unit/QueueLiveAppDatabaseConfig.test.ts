@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * The database config the queue's live fixture is composed with, and the

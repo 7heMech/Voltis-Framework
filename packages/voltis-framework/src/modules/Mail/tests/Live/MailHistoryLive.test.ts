@@ -1,23 +1,23 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { MailHistoryConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
-import { MailContentError } from "@voltis/modules/Mail/Errors/MailContentError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendWaitingOnLock } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import type { BootedMailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { MailHistoryConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailContentProblem } from "#voltis/modules/Mail/Enums/MailContentProblem";
+import { MailContentError } from "#voltis/modules/Mail/Errors/MailContentError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendWaitingOnLock } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import type { BootedMailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * The mail history on real Postgres, with the mail live fixture's history

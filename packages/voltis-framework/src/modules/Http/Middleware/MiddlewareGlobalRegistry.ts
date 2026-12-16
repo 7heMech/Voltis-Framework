@@ -1,8 +1,8 @@
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 export class MiddlewareGlobalRegistry
 {

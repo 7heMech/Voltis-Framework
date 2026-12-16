@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import {
     hasGlobalQueueManager,
     setGlobalQueueManager,
-} from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+} from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * What the boot-isolation sweep must keep true: it can always run, and it

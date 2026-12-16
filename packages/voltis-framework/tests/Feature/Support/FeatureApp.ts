@@ -1,9 +1,9 @@
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { Application } from "@voltis/modules/System/main";
-import type { ApplicationKernels } from "@voltis/modules/System/main";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { Application } from "#voltis/modules/System/main";
+import type { ApplicationKernels } from "#voltis/modules/System/main";
 
 export type FeatureAppOptions = {
     readonly kernels?: ApplicationKernels;

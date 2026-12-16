@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { QueuedListenerPayload } from "@voltis/modules/Job/Payload/QueuedListenerPayload";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { QueuedListenerPayload } from "#voltis/modules/Job/Payload/QueuedListenerPayload";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 
 /**
  * `QueuedListenerPayload` is the form an event takes on the queue for

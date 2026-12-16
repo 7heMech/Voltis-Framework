@@ -1,10 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import type { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import type { ArrayField } from "#voltis/modules/Validation/Fields/ArrayField";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 describe("RequestValidation", () => {
     describe("`prepare()` async contract", () => {

@@ -1,18 +1,18 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
-import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
-import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { SpinnerHandle } from "#voltis/modules/Console/Io/Spinner";
+import type { OutputPreferences } from "#voltis/modules/Console/Io/OutputPreferences";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ShutdownConsoleReporter } from "#voltis/modules/Console/Rendering/ShutdownConsoleReporter";
+import type { DatabaseShutdownReport } from "#voltis/modules/Database/Types/DatabaseShutdownReport";
 import type {
     ShutdownReport,
     ShutdownStepName,
     ShutdownStepRecord,
-} from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+} from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * The operator-facing shutdown script: exactly which lines the reporter

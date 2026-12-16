@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import * as EncMain from "@voltis/modules/Encryption/main";
+import * as EncMain from "#voltis/modules/Encryption/main";
 import {
     EncryptionError,
     InvalidSignedTokenError,
     InvalidSignatureError,
-} from "@voltis/modules/Encryption/main";
+} from "#voltis/modules/Encryption/main";
 
 /**
  * Export-discipline guard for the signing surface of `Encryption/main.ts`.

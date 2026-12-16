@@ -1,35 +1,35 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { EncryptionFrameworkModule } from "@voltis/modules/Encryption/EncryptionFrameworkModule";
-import { EncryptionConfigInvalidError } from "@voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
-import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { EncryptionFrameworkModule } from "#voltis/modules/Encryption/EncryptionFrameworkModule";
+import { EncryptionConfigInvalidError } from "#voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
+import { EncryptionConfigMissingError } from "#voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionKeyMissingError } from "#voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
+import { InvalidKeyFormatError } from "#voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
 import {
     getGlobalEncryptionManager,
     hasGlobalEncryptionManager,
     resetGlobalEncryptionManager,
-} from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+} from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import {
     encryptionConfig as fixtureDefaults,
     TEST_APP_KEY,
-} from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+} from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 type OmittableKey =
     | "app.key"

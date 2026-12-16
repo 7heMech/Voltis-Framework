@@ -1,7 +1,7 @@
-import type { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import type { Result } from "@voltis/modules/Utilities/Result/Result";
+import type { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import type { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import type { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * The contract every password-hashing driver satisfies. Subclasses

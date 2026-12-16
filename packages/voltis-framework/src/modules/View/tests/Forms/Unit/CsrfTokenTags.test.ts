@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CsrfTokenTags } from "@voltis/modules/View/Forms/CsrfTokenTags";
+import { CsrfTokenTags } from "#voltis/modules/View/Forms/CsrfTokenTags";
 
 /**
  * The CSRF token reaches a form as a hidden `_token` field, and a

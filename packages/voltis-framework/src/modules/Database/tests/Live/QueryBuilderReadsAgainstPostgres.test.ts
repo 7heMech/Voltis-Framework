@@ -1,24 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
-import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
-import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { boolean } from "#voltis/modules/Database/Schema/Helpers/boolean";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { boolAnd } from "#voltis/modules/Database/Query/Helpers/boolAnd";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { notExists } from "#voltis/modules/Database/Query/Helpers/notExists";
+import { recursive } from "#voltis/modules/Database/Query/Helpers/recursive";
+import { rowNumber } from "#voltis/modules/Database/Query/Helpers/rowNumber";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { valuesSource } from "#voltis/modules/Database/Schema/Helpers/valuesSource";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The builder's READ surface against a real server. What the fast

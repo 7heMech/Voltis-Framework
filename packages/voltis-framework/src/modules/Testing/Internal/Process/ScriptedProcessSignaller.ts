@@ -1,4 +1,4 @@
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
 
 /**
  * How a scripted process lives, and how it answers the signals sent to it:

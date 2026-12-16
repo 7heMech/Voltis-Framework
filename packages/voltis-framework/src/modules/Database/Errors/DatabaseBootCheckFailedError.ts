@@ -1,4 +1,4 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * Why the boot-time check aborted the boot: the connection did not

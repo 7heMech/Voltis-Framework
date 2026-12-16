@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
-import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { FacadeLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "#voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "#voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { SlotKindCollisionError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { GlobalServiceSlotOptions } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 /**
  * `GlobalServiceSlot` is the storage primitive behind every framework

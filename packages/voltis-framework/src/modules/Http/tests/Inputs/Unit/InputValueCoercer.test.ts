@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { InputValueCoercer } from "#voltis/modules/Http/Inputs/InputValueCoercer";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 // The coercer sits between wire-level strings (query params, form
 // fields, route params) and the strict `v.*` validators. Its single

@@ -1,4 +1,4 @@
-import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
+import type { CorsConfig } from "#voltis/modules/Http/Cors/Types/CorsConfig";
 
 // Minimal CORS config so Application.boot()'s configureCorsFromConfig() passes.
 export const corsConfig: CorsConfig = {

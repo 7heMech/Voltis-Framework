@@ -1,9 +1,9 @@
-import type { Application } from "@voltis/modules/System/Application";
-import { CsrfTokenCarrier } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
-import type { SignedInClientRequest } from "@voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import { SessionLiveBrowser } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
-import type { LiveServerAddress } from "@voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
+import type { Application } from "#voltis/modules/System/Application";
+import { CsrfTokenCarrier } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import type { SignedInClientRequest } from "#voltis/modules/Testing/Internal/Auth/CsrfTokenCarrier";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { SessionLiveBrowser } from "#voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
+import type { LiveServerAddress } from "#voltis/modules/Testing/Internal/Session/SessionLiveBrowser";
 
 /** A user as the auth live app's routes answer one: their id as text and their address. */
 export type LiveAnsweredUser = {

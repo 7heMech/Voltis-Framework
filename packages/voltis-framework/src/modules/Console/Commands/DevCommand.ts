@@ -1,10 +1,10 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { DevelopmentSupervisor } from "@voltis/modules/Console/Development/DevelopmentSupervisor";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
-import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ViteProject } from "@voltis/modules/View/Vite/ViteProject";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DevelopmentSupervisor } from "#voltis/modules/Console/Development/DevelopmentSupervisor";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
+import { EntryResolver } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ViteProject } from "#voltis/modules/View/Vite/ViteProject";
 
 /**
  * Implements `voltis dev`: run the application for development. It

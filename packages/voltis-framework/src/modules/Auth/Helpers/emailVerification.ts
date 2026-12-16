@@ -1,5 +1,5 @@
-import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
-import { getGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import type { EmailVerifier } from "#voltis/modules/Auth/EmailVerifier";
+import { getGlobalEmailVerifier } from "#voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
 
 /**
  * Returns the bound `EmailVerifier`, as a function-style accessor that

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { IntrospectionProcessor } from "#voltis/modules/Logging/Processors/IntrospectionProcessor";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("IntrospectionProcessor", () => {
     test("attaches an extra.source object with file, line, and function fields", () => {

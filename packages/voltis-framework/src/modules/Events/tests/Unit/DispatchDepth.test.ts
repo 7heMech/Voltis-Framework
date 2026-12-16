@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { EventDispatchDepthExceededError } from "@voltis/modules/Events/Errors/EventDispatchDepthExceededError";
-import { DispatchChain } from "@voltis/modules/Events/Internal/DispatchChain";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { CommittedEventDelivery } from "@voltis/modules/Events/CommittedEventDelivery";
-import type { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { EventDispatchDepthExceededError } from "#voltis/modules/Events/Errors/EventDispatchDepthExceededError";
+import { DispatchChain } from "#voltis/modules/Events/Internal/DispatchChain";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { CommittedEventDelivery } from "#voltis/modules/Events/CommittedEventDelivery";
+import type { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
 
 /**
  * The guard against dispatch cycles. Every `await` resets the call

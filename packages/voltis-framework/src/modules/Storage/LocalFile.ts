@@ -1,6 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalFileDescription } from "@voltis/modules/Storage/Types/LocalFileDescription";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalFileDescription } from "#voltis/modules/Storage/Types/LocalFileDescription";
 
 /**
  * Internal, and still in progress. It holds only what serving the files

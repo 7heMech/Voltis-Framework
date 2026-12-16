@@ -1,4 +1,4 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
 
 /**
  * Shape of the `auth.*` config tree, declared in an app's

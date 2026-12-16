@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { Instant } from "voltis/datetime";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { ValidationRun } from "#voltis/modules/Validation/ValidationRun";
 import {
     DeepEqualToRule,
     NotDeepEqualToRule,
-} from "@voltis/modules/Validation/Rules/ComparisonRules";
+} from "#voltis/modules/Validation/Rules/ComparisonRules";
 
 /**
  * `.equalTo(...)` and `.notEqualTo(...)` are universal — inherited from

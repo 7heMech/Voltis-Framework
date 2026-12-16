@@ -24,6 +24,8 @@ my-app/
   .env.example
   .gitignore
   README.md
+  AGENTS.md             ← for AI agents: the app's own notes, and where Voltis's guidance is
+  CLAUDE.md             ← Claude Code's entry: loads AGENTS.md and Voltis's guidance
 ```
 
 ---
@@ -43,9 +45,10 @@ my-app/
 | `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
 | `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
 | `public/` | The one folder whose files a browser can request: a file there is served at its path under the folder, so `public/favicon.ico` is `/favicon.ico`. A front-end build is written to `public/build/`, which the template's `.gitignore` ignores. |
-| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. |
+| `tsconfig.json`, `tsconfig.server.json` | The compiler options and the `@` aliases are in `tsconfig.json`, which Bun reads when it runs the app. It checks no files itself: it names the app's two type-checks, `tsconfig.server.json` for the server's code and `tsconfig.resources.json` for the browser's, so an editor gives each file the settings of the one that holds it. The server's code is checked with `bun run typecheck:server`, which runs `tsc --noEmit -p tsconfig.server.json`; a bare `bunx tsc` at the app's root checks nothing. Its type-checking settings are yours to change, and its compile settings stay as the app was made with them ([Type-checking](./running-your-app.md#type-checking)). |
 | `vite.config.ts`, `tsconfig.resources.json` | The front end: the Vite config that builds the browser code in the `resources/` folders, and that code's own type-check, run with `bun run typecheck:resources`. An app with no front end deletes both, with the `resources/` folders, the shell view and its routes, and the line in `tsconfig.json` that names `tsconfig.resources.json`; `build` and `dev` then skip the front end and say so. |
 | `package.json` | The app's dependencies and scripts. It also names the Bun the app runs on: the supported range in `engines.bun`, and `@types/bun` pinned to the version Voltis is tested on ([The Bun version](./running-your-app.md#the-bun-version)). |
+| `AGENTS.md`, `CLAUDE.md` | Guidance for AI coding agents. `AGENTS.md`, which agents read, holds the app's own notes and points to the guidance Voltis ships in `node_modules/voltis/agents/`. `CLAUDE.md` loads both for Claude Code. Each release of `voltis` updates the framework's guidance, so neither file needs changing when the app upgrades. |
 | `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
 
 **Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).
@@ -252,7 +255,7 @@ export class PostRepository extends TableRepository<typeof posts>
 
 ## What a new app starts with
 
-A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
+A new app is made by `bun create voltis`, which copies the starter in the Voltis repository's `packages/create-voltis/template/` ([Installation](./installation.md)). Beside the bootstrap files, the `config/` files and the shared bases above, it ships two modules: `Welcome`, the front page, in the shape every module takes, and `Users`, the [starter kit](../auth/starter-kit.md), with the pages and routes for signing up, signing in and out, verifying an email address, resetting a forgotten password, and changing a password or an email address. The `Welcome` module:
 
 ```tree
 modules/
@@ -275,16 +278,13 @@ modules/
       assets/voltis-logo.png
 ```
 
-Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
+Its `boot()` registers two routes: `GET /`, named `welcome`, which answers with the shell the Vue application starts in, and `GET /data/welcome`, which answers with the JSON the welcome page shows. Its `register()` binds nothing, since the controller has no dependencies. `bun create voltis` has already installed the dependencies, written `.env` and set the app's key in it, so its first run is:
 
 ```bash
-bun install
-cp .env.example .env
-bun voltis key:generate     # writes APP_KEY into .env
 bun run dev                 # bun voltis dev: the server and Vite's development server
 ```
 
-Then the address `bun run dev` prints shows the welcome page ([Key management](../console/key-management.md)). The page is a Vue component, and it reads the application's name from `/data/welcome`:
+Then the address `bun run dev` prints, `http://127.0.0.1:3000/`, shows the welcome page. The page is a Vue component, and it reads the application's name from `/data/welcome`:
 
 ```
 {"applicationName":"my-app","environment":"development"}
@@ -315,7 +315,7 @@ An app's code imports through these paths: `voltis/*` from the installed `voltis
 | `@bootstrap/*` | `bootstrap/*` | the bootstrap files |
 | `@app/*` | the app's root | anything else at the root |
 
-A relative path is used only between files in one directory (`./PlaceOrderAction`). The `@voltis/*` alias is the framework's own, for its internal code; an app never uses it.
+A relative path is used only between files in one directory (`./PlaceOrderAction`). `#voltis/*` is the framework's own, for its internal files; an app cannot import through it.
 
 ---
 
@@ -343,6 +343,7 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 
 ## Related
 
+- [Installation](./installation.md) — making an app with `bun create voltis`, and what the command sets up.
 - [Quick start](./quick-start.md) — the first run, and a first page of your own.
 - [Running your app](./running-your-app.md) — developing with `bun run dev`, building, and removing the front end.
 - [The front end](../frontend/index.md) — the browser code under the `resources/` folders.
@@ -355,6 +356,7 @@ The repository's `apps/example-app/` is a populated app in the same structure, a
 - [Generators](../console/generators.md) — the `create:*` commands, and which folder each writes into.
 - [ORM](../database/orm/index.md) — the table and aggregate repositories the shared persistence bases are for.
 - [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.
+- [Building with AI agents](./ai-agents.md) — what `AGENTS.md` and `CLAUDE.md` point an agent to.
 - [Jobs and Queues](../queue/index.md) — the jobs in `Application/Jobs/`, `bootstrap/JobKernel.ts`, `config/queue.ts` and the `schedule()` hook.
 - [Sessions](../session/index.md) — the session schemas in `Interface/Session/`, `config/session.ts`, and the session table.
 - [Mail](../mail/index.md) — the mail classes and mail views in `Application/Mail/`, the shared `MailMessage` base, and `config/mail.ts`.

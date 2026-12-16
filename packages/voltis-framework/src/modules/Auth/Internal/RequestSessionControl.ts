@@ -1,7 +1,7 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { Context } from "@voltis/modules/Http/Context";
-import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { Context } from "#voltis/modules/Http/Context";
+import { SessionLifecycle } from "#voltis/modules/Session/SessionLifecycle";
 
 /**
  * What the Auth module asks of the session system for one request's

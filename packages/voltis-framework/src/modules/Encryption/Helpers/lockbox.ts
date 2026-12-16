@@ -1,5 +1,5 @@
-import { getGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { getGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
 
 /**
  * Returns the currently bound `EncryptionManager`. Pairs with

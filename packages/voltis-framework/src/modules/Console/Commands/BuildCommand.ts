@@ -1,13 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
-import { ViteProject } from "@voltis/modules/View/Vite/ViteProject";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { CommandManifestCompiler } from "#voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { RelativeEsmImportSpecifier } from "#voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
+import { ViteProject } from "#voltis/modules/View/Vite/ViteProject";
 
 const defaultEntryRelativePath = "main.ts";
 const wrapperRelativePath = "storage/framework/cache/main.compiled.ts";
@@ -26,7 +26,6 @@ const externalConsolePackages: readonly string[] = [
     "@clack/prompts",
     "figlet",
     "ora",
-    "cli-spinners",
     "cli-progress",
     "listr2",
 ];
@@ -274,6 +273,12 @@ export class BuildCommand extends Command
         if (compileExecutable)
         {
             bunBuildArguments.push("--compile");
+            // The executable still loads `env.schema.ts` and `config/*.ts`
+            // from disk as it boots. Those files import the framework by
+            // its package name and the application by its tsconfig paths,
+            // and an executable reads neither `package.json` nor
+            // `tsconfig.json` when it runs unless it is built to.
+            bunBuildArguments.push("--compile-autoload-package-json", "--compile-autoload-tsconfig");
             // `--compile` produces a single executable named after the entry
             // file unless `--outfile` is supplied. Use a stable name under the
             // requested output directory so the resulting binary is easy to

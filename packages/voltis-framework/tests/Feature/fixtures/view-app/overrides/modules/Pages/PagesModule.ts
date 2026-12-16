@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Pages/PagesModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerPagesRoutes } from "./Interface/Routes/pages.routes";
 
 // The views scenario's module: a server-rendered page and the fallback

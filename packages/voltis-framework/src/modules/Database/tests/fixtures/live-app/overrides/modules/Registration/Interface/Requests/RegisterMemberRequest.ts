@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Registration/Interface/Requests/RegisterMemberRequest.ts`.
-import { RequestValidation, v } from "@voltis/modules/Validation/main";
+import { RequestValidation, v } from "#voltis/modules/Validation/main";
 import { members } from "../../Infrastructure/Persistence/Schema/MembersTable";
 import { teams } from "../../Infrastructure/Persistence/Schema/TeamsTable";
 

@@ -1,7 +1,7 @@
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import { LogMailDriver } from "@voltis/modules/Mail/Drivers/Log/LogMailDriver";
-import { SmtpMailDriver } from "@voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
-import type { MailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import { LogMailDriver } from "#voltis/modules/Mail/Drivers/Log/LogMailDriver";
+import { SmtpMailDriver } from "#voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
+import type { MailerSettings } from "#voltis/modules/Mail/Types/MailerSettings";
 
 /**
  * Builds the driver a mailer's settings name. The one place that knows

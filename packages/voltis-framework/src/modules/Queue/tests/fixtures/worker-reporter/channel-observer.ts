@@ -1,6 +1,6 @@
-import { ReporterProbeFiles } from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
-import type { ChannelObserverScenario } from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ReporterProbeFiles } from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import type { ChannelObserverScenario } from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
 
 // Watches Bun's own IPC channel, with no framework code on it, for the
 // facts WorkerReporter rests on. Started by WorkerReporter.test.ts with a

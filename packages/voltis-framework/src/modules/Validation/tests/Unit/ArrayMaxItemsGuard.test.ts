@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 import {
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Framework-level resource-safety guard on `v.array(...)` iteration.

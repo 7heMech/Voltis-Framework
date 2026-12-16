@@ -1,8 +1,9 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { UnstorableText } from "#voltis/modules/Database/Sql/Types/UnstorableText";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The runtime twin of `DatabaseValue` — the ONE judge of what a bind
@@ -22,17 +23,27 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * throws its own error class with the sentence composed here, so the
  * wording is one wording wherever a value is refused.
  *
- * A string must be well-formed UTF-16, wherever it sits: bound alone,
- * as an array's element, or as a key or a string at any depth of a
- * JSON document. A lone surrogate — half of a pair, left by text cut
- * mid-character or sent as a JSON escape — has no UTF-8 form, so the
- * driver cannot send it as written: unrefused, it would reach the
- * server silently as U+FFFD, a different string from the one the caller
- * bound. Inside a document, `JSON.stringify` writes it as an unpaired
- * `\ud800` escape instead, which `jsonb` refuses at the server — inside
- * a transaction, a refusal that aborts it. It is refused, never
- * repaired: a repaired value is not the one that was validated. The
- * grammar re-checks every bind it emits (`StatementEmission.bind`),
+ * A string must be text the database can store as written, wherever it
+ * sits: bound alone, as an array's element, or as a key or a string at
+ * any depth of a JSON document. Two kinds of character are refused
+ * (`UnstorableText`):
+ *
+ * - **A lone surrogate**, half of a pair, left by text cut mid-character
+ *   or sent as a JSON escape. It has no UTF-8 form, so the driver cannot
+ *   send it as written: unrefused, it would reach the server silently as
+ *   U+FFFD, a different string from the one the caller bound. Inside a
+ *   document, `JSON.stringify` writes it as an unpaired `\ud800` escape
+ *   instead, which `jsonb` refuses at the server.
+ * - **A NUL character** (U+0000). PostgreSQL stores none in text, and
+ *   refuses one at the server: in a text bind as an invalid byte
+ *   sequence (22021), and in a document as an unsupported escape
+ *   (22P05). A NUL is ordinary in bytes, which are bound as a
+ *   `Uint8Array`.
+ *
+ * Either refusal at the server would, inside a transaction, abort it,
+ * so both are refused here, before any session sees the statement, and
+ * never repaired: a repaired value is not the one that was validated.
+ * The grammar re-checks every bind it emits (`StatementEmission.bind`),
  * which covers the expressions that build their binds without
  * consulting this judge.
  */
@@ -43,7 +54,7 @@ export class DatabaseValueDomain
         switch (typeof value)
         {
             case "string":
-                return value.isWellFormed();
+                return DatabaseValueDomain.unstorableTextIn(value) === null;
             case "number":
             case "bigint":
             case "boolean":
@@ -69,22 +80,23 @@ export class DatabaseValueDomain
             return DatabaseValueDomain.isValueList(value);
         }
 
-        return DatabaseValueDomain.isPlainObject(value) && DatabaseValueDomain.holdsUnencodableText(value) === false;
+        return DatabaseValueDomain.isPlainObject(value) && DatabaseValueDomain.holdsUnstorableText(value) === false;
     }
 
     /**
-     * Whether a bind is, or holds, a string with a lone surrogate — text
-     * no UTF-8 can carry — at any depth of an array or of a JSON
-     * document, a document's keys included. A document, and an object
-     * inside it, is walked by its own enumerable fields, each key checked
-     * whatever its value — one `JSON.stringify` would drop, such as
-     * `undefined`, included — while an object with a `toJSON()` — a
-     * datetime primitive, a `Date` — serialises as it writes itself and
-     * is not walked, and bytes hold no text.
+     * Whether a bind is, or holds, a string the database cannot store as
+     * written — one with a lone surrogate or a NUL character — at any
+     * depth of an array or of a JSON document, a document's keys
+     * included. A document, and an object inside it, is walked by its own
+     * enumerable fields, each key checked whatever its value — one
+     * `JSON.stringify` would drop, such as `undefined`, included — while
+     * an object with a `toJSON()` — a datetime primitive, a `Date` —
+     * serialises as it writes itself and is not walked, and bytes hold
+     * no text.
      */
-    public static holdsUnencodableText(value: unknown): boolean
+    public static holdsUnstorableText(value: unknown): boolean
     {
-        return DatabaseValueDomain.holdsUnencodableTextWithin(value, new Set());
+        return DatabaseValueDomain.unstorableTextWithin(value, new Set()) !== null;
     }
 
     /** Every element a value — an `in()` list, a positional parameter array. */
@@ -112,14 +124,18 @@ export class DatabaseValueDomain
             return "a Promise";
         }
 
-        if (typeof value === "string" && value.isWellFormed() === false)
-        {
-            return "a string holding a lone surrogate";
-        }
+        const unstorableText = DatabaseValueDomain.unstorableTextOf(value);
 
-        if (DatabaseValueDomain.isUnencodableValue(value))
+        if (unstorableText !== null)
         {
-            return Array.isArray(value) ? "an array holding a string with a lone surrogate" : "a JSON document holding a string with a lone surrogate";
+            const character = DatabaseValueDomain.characterNameOf(unstorableText);
+
+            if (typeof value === "string")
+            {
+                return `a string holding ${character}`;
+            }
+
+            return Array.isArray(value) ? `an array holding a string with ${character}` : `a JSON document holding a string with ${character}`;
         }
 
         if (Array.isArray(value))
@@ -143,59 +159,109 @@ export class DatabaseValueDomain
             return "await it before binding";
         }
 
-        if (DatabaseValueDomain.isUnencodableValue(value))
+        const unstorableText = DatabaseValueDomain.unstorableTextOf(value);
+
+        if (unstorableText === UnstorableText.LoneSurrogate)
         {
             return "a lone surrogate, half of a UTF-16 pair, has no UTF-8 form, so the text cannot be sent as written; check it " +
                 "with isWellFormed() before binding, or replace such characters deliberately with toWellFormed()";
+        }
+
+        if (unstorableText === UnstorableText.NulCharacter)
+        {
+            return "PostgreSQL stores no NUL character (U+0000) in text or in a JSON document; remove it before binding, or bind " +
+                "the value as bytes (a Uint8Array) for a bytea column";
         }
 
         return "a bind takes a primitive, null, a datetime primitive, a Date, bytes, an array of these, or a plain object for a JSON " +
             "column; an ordering, a builder or another class instance would reach the driver serialised as a JSON document";
     }
 
-    private static holdsUnencodableTextWithin(value: unknown, walkedObjects: Set<object>): boolean
+    /** What makes one string unstorable, the lone surrogate checked first, or `null` when it can be stored as written. */
+    private static unstorableTextIn(text: string): UnstorableText | null
+    {
+        if (text.isWellFormed() === false)
+        {
+            return UnstorableText.LoneSurrogate;
+        }
+
+        return text.includes("\u0000") ? UnstorableText.NulCharacter : null;
+    }
+
+    /** The first unstorable text found in `value`, walked as `holdsUnstorableText()` describes, or `null` when it holds none. */
+    private static unstorableTextWithin(value: unknown, walkedObjects: Set<object>): UnstorableText | null
     {
         if (typeof value === "string")
         {
-            return value.isWellFormed() === false;
+            return DatabaseValueDomain.unstorableTextIn(value);
         }
 
         // An object met again, shared or in a cycle, was walked the first time.
         if (typeof value !== "object" || value === null || walkedObjects.has(value))
         {
-            return false;
+            return null;
         }
 
         walkedObjects.add(value);
 
         if (Array.isArray(value))
         {
-            return value.some((element) => DatabaseValueDomain.holdsUnencodableTextWithin(element, walkedObjects));
+            for (const element of value)
+            {
+                const found = DatabaseValueDomain.unstorableTextWithin(element, walkedObjects);
+
+                if (found !== null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         if (ArrayBuffer.isView(value) || typeof Reflect.get(value, "toJSON") === "function")
         {
-            return false;
+            return null;
         }
 
-        return Object.entries(value).some(([documentKey, documentValue]) =>
-            documentKey.isWellFormed() === false || DatabaseValueDomain.holdsUnencodableTextWithin(documentValue, walkedObjects)
-        );
+        for (const [documentKey, documentValue] of Object.entries(value))
+        {
+            const found = DatabaseValueDomain.unstorableTextIn(documentKey) ?? DatabaseValueDomain.unstorableTextWithin(documentValue, walkedObjects);
+
+            if (found !== null)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /**
-     * A value refused for its text alone: a string, an array or a JSON
-     * document holding a lone surrogate. A class instance holding one is
-     * refused as a class instance, and named as one.
+     * What makes a value refused for its text alone: a string, an array
+     * or a JSON document holding unstorable text. A class instance
+     * holding some is refused as a class instance, and named as one, so
+     * it gives `null`.
      */
-    private static isUnencodableValue(value: unknown): boolean
+    private static unstorableTextOf(value: unknown): UnstorableText | null
     {
         if (typeof value === "string" || Array.isArray(value))
         {
-            return DatabaseValueDomain.holdsUnencodableText(value);
+            return DatabaseValueDomain.unstorableTextWithin(value, new Set());
         }
 
-        return typeof value === "object" && value !== null && DatabaseValueDomain.isPlainObject(value) && DatabaseValueDomain.holdsUnencodableText(value);
+        if (typeof value === "object" && value !== null && DatabaseValueDomain.isPlainObject(value))
+        {
+            return DatabaseValueDomain.unstorableTextWithin(value, new Set());
+        }
+
+        return null;
+    }
+
+    /** The character a refusal names: `a lone surrogate`, or `a NUL character`. */
+    private static characterNameOf(unstorableText: UnstorableText): string
+    {
+        return unstorableText === UnstorableText.LoneSurrogate ? "a lone surrogate" : "a NUL character";
     }
 
     /** A JSON document's shape: an object whose prototype is `Object.prototype`, or none. */

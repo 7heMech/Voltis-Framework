@@ -1,6 +1,6 @@
-import { html } from "@voltis/modules/View/Helpers/html";
-import type { Template } from "@voltis/modules/View/Template";
-import { MailView } from "@voltis/modules/Mail/MailView";
+import { html } from "#voltis/modules/View/Helpers/html";
+import type { Template } from "#voltis/modules/View/Template";
+import { MailView } from "#voltis/modules/Mail/MailView";
 
 export type WelcomeMailViewProps = {
     readonly opening: string;

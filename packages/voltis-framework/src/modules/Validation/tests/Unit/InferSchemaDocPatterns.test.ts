@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import type { InferRequest, InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import type { InferRequest, InferSchema } from "#voltis/modules/Validation/Types/InferSchema";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /*
  * Type-level pins for the two userland patterns documented in

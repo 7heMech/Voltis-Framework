@@ -1,8 +1,8 @@
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { MiddlewareRegistrationContext } from "#voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 
 export type TestModuleHook = (container: ServiceContainer) => void | Promise<void>;
 

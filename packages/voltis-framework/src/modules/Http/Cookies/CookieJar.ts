@@ -1,4 +1,4 @@
-import type { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+import type { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
 
 /**
  * The per-request outbound cookie queue. App code anywhere in the request

@@ -1,4 +1,4 @@
-import type { Application } from "@voltis/modules/System/Application";
+import type { Application } from "#voltis/modules/System/Application";
 
 /**
  * Channel-agnostic base for every kernel definition.

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import { ScheduleTaskKey } from "@voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
-import { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import { ScheduleTaskKey } from "#voltis/modules/Queue/Scheduling/Internal/ScheduleTaskKey";
+import { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
+import type { ResolvedJobOptions } from "#voltis/modules/Queue/Types/ResolvedJobOptions";
 
 /**
  * `ScheduleTaskKey`, the key a schedule entry's record is kept under in

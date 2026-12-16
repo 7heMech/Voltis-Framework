@@ -1,7 +1,7 @@
-import { InlineValueRenderer } from "@voltis/modules/Logging/Formatters/InlineValueRenderer";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { SerialisedException } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
+import { InlineValueRenderer } from "#voltis/modules/Logging/Formatters/InlineValueRenderer";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { SerialisedException } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
 
 /**
  * Turns an `Error` into either a plain object (for JSON output) or a

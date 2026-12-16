@@ -1,6 +1,6 @@
-import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import type { DiscoveredSchemaSourceFile } from "#voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
 
 /**
  * What loading the scanned files produced: the filled registry, the

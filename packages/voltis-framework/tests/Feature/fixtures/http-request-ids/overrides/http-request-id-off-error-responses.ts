@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * Requests keep their id and the response header carries it, but error

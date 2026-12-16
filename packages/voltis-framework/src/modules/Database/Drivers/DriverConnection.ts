@@ -1,7 +1,7 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
 
 /**
  * One live physical connection, as the pool sees it. Implementations

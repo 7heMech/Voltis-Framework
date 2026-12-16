@@ -1,13 +1,19 @@
 # Module architecture and importing
-1. When working internally on the framework core within modules, always import using the @voltis alias which can be found inside the framework tsconfig file under paths.
+1. When working internally on the framework core within modules, always import through `#voltis/*`, which the framework's `package.json` declares under `imports` (`"#voltis/*": "./src/*.ts"`). The `#` is required: a name in `imports` must start with it.
 
 So for example, we import the kernel like this:
-import { Kernel } from "@voltis/modules/System/Kernel";
+import { SystemKernel } from "#voltis/modules/System/SystemKernel";
 
 And we should not do internal framework imports like:
 import { HttpKernel } from "../Http/HttpKernel";
 
-The one exception is the `Client` module (`voltis/client`), which runs in a browser. An application's bundler and its front-end type-check read that module's source directly, and neither knows the framework's `@voltis` alias, so every import inside `src/modules/Client` is relative, and none reaches outside that folder. Nothing else imports relatively.
+These import relatively, and nothing else does:
+
+- **The `Client` module** (`voltis/client`), which runs in a browser. An application's bundler reads that module's source directly, and the framework's `#voltis/*` imports lead to server code, so every import inside `src/modules/Client` is relative, and none reaches outside that folder.
+- **The release tooling** in `packages/voltis-framework/release/`, which builds the published package and is not part of it. `#voltis/*` names the framework's source under `src/`, which that folder is not, so its files import each other relatively. They may still import a file of the framework through `#voltis/*`.
+- **The `create-voltis` command** in `packages/create-voltis/`, a package of its own. It runs before anything is installed, so its `bin/` and `src/` import nothing from the framework, and import each other relatively. Its tests may import the framework's shared test helpers through `#voltis/*`, which its `tsconfig.json` maps.
+
+`#voltis/*` resolves only from the framework's own files, wherever the package is installed and with nothing in an app's tsconfig. An app's code cannot import through it.
 
 # TypeScript generic naming
 

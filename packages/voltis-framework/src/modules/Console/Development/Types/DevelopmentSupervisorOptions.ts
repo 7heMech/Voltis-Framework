@@ -1,12 +1,12 @@
-import type { DevelopmentPidFile } from "@voltis/modules/Console/Development/DevelopmentPidFile";
-import type { DevelopmentProcessSpawner } from "@voltis/modules/Console/Development/DevelopmentProcessSpawner";
-import type { SourceChangeWatcher } from "@voltis/modules/Console/Development/SourceChangeWatcher";
-import type { DevelopmentSupervisorTimings } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import type { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import type { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { BrowserReloadMarker } from "@voltis/modules/View/Assets/BrowserReloadMarker";
+import type { DevelopmentPidFile } from "#voltis/modules/Console/Development/DevelopmentPidFile";
+import type { DevelopmentProcessSpawner } from "#voltis/modules/Console/Development/DevelopmentProcessSpawner";
+import type { SourceChangeWatcher } from "#voltis/modules/Console/Development/SourceChangeWatcher";
+import type { DevelopmentSupervisorTimings } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import type { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import type { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { BrowserReloadMarker } from "#voltis/modules/View/Assets/BrowserReloadMarker";
 
 export type DevelopmentSupervisorOptions = {
     readonly basePath: string;

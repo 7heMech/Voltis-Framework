@@ -1,7 +1,7 @@
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import type { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import type { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { PaginationParameterNames } from "#voltis/modules/Pagination/Types/PaginationParameterNames";
 
 /** What an `OffsetPageRequest` is built from — the values a request resolved to. */
 export type OffsetPageRequestFields = {

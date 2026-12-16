@@ -1,4 +1,4 @@
-import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+import { InvalidRouteNameError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 
 // A valid route name is one or more dot-separated segments, each matching
 // [A-Za-z0-9_-]+ (letters, digits, underscores, hyphens). No spaces, no other

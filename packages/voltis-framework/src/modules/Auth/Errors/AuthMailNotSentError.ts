@@ -1,6 +1,6 @@
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Thrown by the auth mail sender when the email it made a link or code

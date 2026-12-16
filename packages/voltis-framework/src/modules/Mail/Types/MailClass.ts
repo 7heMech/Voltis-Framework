@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * A mail class as `send()` and `queue()` take it: the class itself, which

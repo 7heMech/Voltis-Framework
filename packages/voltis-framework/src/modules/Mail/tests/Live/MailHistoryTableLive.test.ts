@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { MailHistoryConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
-import { MailHistoryTableMismatchError } from "@voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
-import { MailHistoryTableMissingError } from "@voltis/modules/Mail/Errors/MailHistoryTableMissingError";
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import type { ComposedMailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { MailHistoryConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailConfigInvalidError } from "#voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailHistoryTableMismatchError } from "#voltis/modules/Mail/Errors/MailHistoryTableMismatchError";
+import { MailHistoryTableMissingError } from "#voltis/modules/Mail/Errors/MailHistoryTableMissingError";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import type { ComposedMailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * The mail history's table on real Postgres: what `mail:install-table`

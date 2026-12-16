@@ -1,9 +1,9 @@
-import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { EnumTypeIdentity } from "@voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
+import { EnumExpression } from "#voltis/modules/Database/Query/Expressions/EnumExpression";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "#voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { EnumTypeIdentity } from "#voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
 
 /**
  * The runtime column reference of the enum family: its family

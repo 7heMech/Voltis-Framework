@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AllowWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
-import { RefuseWhileImpersonatingMiddleware } from "@voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { SignedInClient } from "@voltis/modules/Testing/Internal/Auth/SignedInClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AllowWhileImpersonatingMiddleware } from "#voltis/modules/Auth/Middleware/AllowWhileImpersonatingMiddleware";
+import { RefuseWhileImpersonatingMiddleware } from "#voltis/modules/Auth/Middleware/RefuseWhileImpersonatingMiddleware";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionMiddleware } from "#voltis/modules/Session/Middleware/SessionMiddleware";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { SignedInClient } from "#voltis/modules/Testing/Internal/Auth/SignedInClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Read-only mode while signed in as another user, and the two route

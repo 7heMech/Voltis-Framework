@@ -3,7 +3,7 @@
  * The base app's settings, with app.environment 'production' and app.debug
  * true, for the warning a production boot gives when debug mode is on.
  */
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 export const appConfig = {
     name: env<string>("APP_NAME", "SystemFixtureApp"),

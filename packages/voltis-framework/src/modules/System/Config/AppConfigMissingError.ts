@@ -1,3 +1,5 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+
 /**
  * Thrown eagerly by `Application.boot` when a required `app.*` config
  * key is absent from the merged config tree at boot — i.e. the app has
@@ -30,9 +32,8 @@ export class AppConfigMissingError extends Error
             `Required app config key '${missingKey}' is not set. The framework reads ` +
             `'app.hostname' and 'app.port' from a 'config/app.ts' file in your app to ` +
             `bind the server, and these values come only from that file — so a missing ` +
-            `'config/app.ts' is never a supported lighter-weight mode. Copy the template ` +
-            `at 'packages/create-voltis/template/config/app.ts' into your app's ` +
-            `'config/' directory and reboot.`,
+            `'config/app.ts' is never a supported lighter-weight mode. ` +
+            StarterConfigFile.whereToFind("app.ts"),
             options as ErrorOptions | undefined
         );
         this.name = "AppConfigMissingError";

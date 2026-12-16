@@ -1,4 +1,4 @@
-import type { ScheduleTimer, ScheduleTimerStarter } from "@voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
+import type { ScheduleTimer, ScheduleTimerStarter } from "#voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
 
 /** One timer a `ScheduleRunner` armed through the recording starter. */
 export type RecordedScheduleTimer = {

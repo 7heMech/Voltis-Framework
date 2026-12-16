@@ -1,4 +1,4 @@
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
 
 /**
  * Raised by `RotationLock` when the stale entry it moved aside from a

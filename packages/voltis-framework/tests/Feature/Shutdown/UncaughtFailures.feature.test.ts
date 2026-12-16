@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { LogFileReader } from "../Support/LogFileReader";
 import type { LoggedEntry } from "../Support/LogFileReader";
 import { UncaughtFailuresAppFixture } from "../Support/UncaughtFailuresAppFixture";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
  * Failures no kernel catches, observed from outside the process: an

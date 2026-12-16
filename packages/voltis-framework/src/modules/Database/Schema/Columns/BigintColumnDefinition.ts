@@ -1,8 +1,8 @@
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { NumericColumnDefinition } from "#voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
 
 /**
  * `bigint()` / `bigserial()`: the pinned int8 contract arrives as a

@@ -1,4 +1,4 @@
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
 
 /**
  * Thrown by `IvGenerator.next` when the per-process counter has

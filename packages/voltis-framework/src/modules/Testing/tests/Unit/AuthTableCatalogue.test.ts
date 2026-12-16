@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthSchemaSql } from "@voltis/modules/Auth/Install/AuthSchemaSql";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import { authConfig } from "@voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
-import { AuthTableCatalogue } from "@voltis/modules/Testing/Internal/Auth/AuthTableCatalogue";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { FakeCatalogueRelation } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthSchemaSql } from "#voltis/modules/Auth/Install/AuthSchemaSql";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionSettings } from "#voltis/modules/Session/SessionSettings";
+import { authConfig } from "#voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
+import { AuthTableCatalogue } from "#voltis/modules/Testing/Internal/Auth/AuthTableCatalogue";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { FakeCatalogueRelation } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
 
 /**
  * The catalogue of installed tables the inspector, installation status

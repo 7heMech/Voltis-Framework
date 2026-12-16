@@ -1,4 +1,4 @@
-import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 /**
  * Discriminated-union result of a non-throwing validation call

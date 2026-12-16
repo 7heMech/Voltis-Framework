@@ -1,4 +1,4 @@
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
 
 /**
  * Thrown when a config value is present but fails validation:

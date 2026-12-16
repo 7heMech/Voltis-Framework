@@ -1,4 +1,4 @@
-import { SharedLogWriter } from "@voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogWriter";
+import { SharedLogWriter } from "#voltis/modules/Logging/tests/fixtures/shared-log-file/SharedLogWriter";
 
 // One of several processes writing to one log file through a
 // RotatingFileTransport, started by SharedLogFile.test.ts. It says `ready`

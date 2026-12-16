@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Duration, Instant, LocalDate } from "voltis/datetime";
-import { BetweenLengthArrayRule } from "@voltis/modules/Validation/Rules/ArrayRules";
+import { BetweenLengthArrayRule } from "#voltis/modules/Validation/Rules/ArrayRules";
 import {
     BetweenValueRule,
     GreaterThanOrEqualRule,
@@ -10,9 +10,9 @@ import {
     LessThanRule,
     MaxValueRule,
     MinValueRule,
-} from "@voltis/modules/Validation/Rules/NumberRules";
-import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+} from "#voltis/modules/Validation/Rules/NumberRules";
+import { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 describe("Between* rules — construction-time inverted-bounds guard", () => {
     // Regression: every `Between*` rule (`BetweenValueRule`,

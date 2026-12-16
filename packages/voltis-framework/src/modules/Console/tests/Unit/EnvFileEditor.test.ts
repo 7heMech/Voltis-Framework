@@ -4,10 +4,10 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
-import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
+import { EnvFileEditor } from "#voltis/modules/Console/Env/EnvFileEditor";
+import { DuplicateEnvKeyError } from "#voltis/modules/Console/Errors/DuplicateEnvKeyError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { InvalidEnvKeyError } from "#voltis/modules/Console/Errors/InvalidEnvKeyError";
 
 /**
  * The line-preserving `.env` editor behind the key commands. The three

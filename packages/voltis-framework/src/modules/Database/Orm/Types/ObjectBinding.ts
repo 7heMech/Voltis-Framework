@@ -1,4 +1,4 @@
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * The half of a `PersistenceBinding` that differs between a table

@@ -1,6 +1,6 @@
 // Composed over `live-app` as `modules/Wiki/Infrastructure/Providers/WikiServiceProvider.ts`.
-import { ServiceProvider } from "@voltis/modules/System/main";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ServiceProvider } from "#voltis/modules/System/main";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { WikiPageRepository } from "../Persistence/WikiPageRepository";
 
 // The module's composition root: binds the page repository's contract to

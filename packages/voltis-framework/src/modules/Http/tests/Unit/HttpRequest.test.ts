@@ -1,5 +1,5 @@
-import { testRequest, testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { testRequest, testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { describe, expect, test } from "bun:test";
 
 // The streamed body's disconnect path logs at debug level, so a default
@@ -9,31 +9,31 @@ import { describe, expect, test } from "bun:test";
 ensureTestLoggerBootstrapped();
 
 import { InvalidHttpDateError } from "voltis/datetime";
-import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
-import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
-import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
-import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
-import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
-import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
-import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import { AcceptHeader } from "#voltis/modules/Http/Headers/AcceptHeader";
+import { BodyInputs } from "#voltis/modules/Http/Inputs/BodyInputs";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { TrustedHostNotConfiguredError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
+import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { NonCloneableTransformResultError } from "#voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { RequestBodyAlreadyBufferedError } from "#voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
+import { RequestBodyAlreadyStreamedError } from "#voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
+import { QueryInputs } from "#voltis/modules/Http/Inputs/QueryInputs";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 
 class EchoTitleRequest extends RequestValidation
 {

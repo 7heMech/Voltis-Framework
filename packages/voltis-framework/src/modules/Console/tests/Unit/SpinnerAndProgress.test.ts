@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { ProgressBar, type ProgressFallbackWriters } from "@voltis/modules/Console/Io/ProgressBar";
-import { Spinner, type SpinnerFallbackWriters } from "@voltis/modules/Console/Io/Spinner";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { ProgressBar, type ProgressFallbackWriters } from "#voltis/modules/Console/Io/ProgressBar";
+import { Spinner, type SpinnerFallbackWriters } from "#voltis/modules/Console/Io/Spinner";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * The plain-line degradation paths of `Spinner` and `ProgressBar` —

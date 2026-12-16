@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 
-import { ClientError } from "@voltis/modules/Client/Errors/ClientError";
-import { EmailUnverifiedException } from "@voltis/modules/Auth/Exceptions/EmailUnverifiedException";
-import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
-import { CsrfTokenUnavailableError } from "@voltis/modules/Client/Errors/CsrfTokenUnavailableError";
-import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
-import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
-import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
-import { RequestTimedOutError } from "@voltis/modules/Client/Errors/RequestTimedOutError";
-import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
-import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
+import { ClientError } from "#voltis/modules/Client/Errors/ClientError";
+import { EmailUnverifiedException } from "#voltis/modules/Auth/Exceptions/EmailUnverifiedException";
+import { CrossOriginRequestError } from "#voltis/modules/Client/Errors/CrossOriginRequestError";
+import { CsrfTokenUnavailableError } from "#voltis/modules/Client/Errors/CsrfTokenUnavailableError";
+import { EmailUnverifiedError } from "#voltis/modules/Client/Errors/EmailUnverifiedError";
+import { RedirectedRequestError } from "#voltis/modules/Client/Errors/RedirectedRequestError";
+import { RequestFailedError } from "#voltis/modules/Client/Errors/RequestFailedError";
+import { RequestTimedOutError } from "#voltis/modules/Client/Errors/RequestTimedOutError";
+import { UnauthenticatedError } from "#voltis/modules/Client/Errors/UnauthenticatedError";
+import { ValidationFailedError } from "#voltis/modules/Client/Errors/ValidationFailedError";
 
 /**
  * The errors a page's scripts catch from the client. Each extends

@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { ControllerActionRouteIndex } from "#voltis/modules/Http/Routing/ControllerActionRouteIndex";
 import {
     controllerActionReferenceBrand,
     type ControllerActionReference,
-} from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
-import { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
-import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
-import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+} from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { UnknownRouteActionError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
+import { AmbiguousRouteActionError } from "#voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { createRouteDefinition } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+import type { RouteDefinition, RouteDefinitionMetadata } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * Focused unit suite for {@link ControllerActionRouteIndex} — the compile-time

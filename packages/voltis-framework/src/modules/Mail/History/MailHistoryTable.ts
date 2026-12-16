@@ -1,10 +1,10 @@
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * The mail history table's declaration. It is declared at runtime

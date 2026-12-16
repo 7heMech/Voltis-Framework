@@ -1,6 +1,6 @@
-import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { TemporalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * A `timestamptz` column — an absolute instant, the framework's

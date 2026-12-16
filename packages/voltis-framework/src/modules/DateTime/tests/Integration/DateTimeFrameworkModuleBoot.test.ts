@@ -6,12 +6,12 @@ import {
     IsoPrecision,
     Weekday,
 } from "voltis/datetime";
-import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
+import { DateTimeFrameworkModule } from "#voltis/modules/DateTime/DateTimeFrameworkModule";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("DateTimeFrameworkModule.boot() — eager config validation at boot time", () =>
 {

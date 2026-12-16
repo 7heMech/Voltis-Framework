@@ -1,4 +1,4 @@
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
 
 /**
  * Thrown (in the default `onOversize: "throw"` posture) when a serialised

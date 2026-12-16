@@ -1,13 +1,13 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { JobKernel } from "@voltis/modules/Job/JobKernel";
-import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { JobExceptionHandlerMapping } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { JobKernel } from "#voltis/modules/Job/JobKernel";
+import type { JobAttemptRequest } from "#voltis/modules/Job/Types/JobAttemptRequest";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
 
 /** What a suite states about an attempt; everything else takes the harness's defaults. */
 export type JobAttemptRequestOverrides = Partial<Omit<JobAttemptRequest, "jobClassKey">>;

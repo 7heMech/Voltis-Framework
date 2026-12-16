@@ -1,12 +1,12 @@
-import { AuthSchemaSql } from "@voltis/modules/Auth/Install/AuthSchemaSql";
-import { UserIdReferenceColumn } from "@voltis/modules/Auth/Schema/UserIdReferenceColumn";
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { AuthTableState } from "@voltis/modules/Auth/Types/AuthTableState";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { AuthSchemaSql } from "#voltis/modules/Auth/Install/AuthSchemaSql";
+import { UserIdReferenceColumn } from "#voltis/modules/Auth/Schema/UserIdReferenceColumn";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { AuthTableState } from "#voltis/modules/Auth/Types/AuthTableState";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * Reads what each of auth's table names reaches on the connection's

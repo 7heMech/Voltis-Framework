@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { ScheduleRunner } from "@voltis/modules/Queue/Scheduling/ScheduleRunner";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
-import { RecordingScheduleTimers } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
-import type { RecordedScheduleTimer } from "@voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
-import { TestScheduleEntries } from "@voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { ScheduleRunner } from "#voltis/modules/Queue/Scheduling/ScheduleRunner";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ScheduleBeginning, ScheduledRunPush } from "#voltis/modules/Queue/Types/ScheduledRunPush";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { InMemoryQueueDriver } from "#voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
+import { RecordingScheduleTimers } from "#voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
+import type { RecordedScheduleTimer } from "#voltis/modules/Testing/Internal/Queue/RecordingScheduleTimers";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { TestScheduleEntries } from "#voltis/modules/Testing/Internal/Queue/TestScheduleEntries";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
  * `ScheduleRunner`, one worker's share of the schedule: at its start it

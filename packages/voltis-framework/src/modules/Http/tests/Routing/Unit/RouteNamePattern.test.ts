@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RouteNamePattern } from "@voltis/modules/Http/Routing/RouteNamePattern";
+import { RouteNamePattern } from "#voltis/modules/Http/Routing/RouteNamePattern";
 
 /**
  * Unit tests for the static glob matcher behind `request.routeIs(...)`.

@@ -1,28 +1,28 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessRun } from "@voltis/modules/Testing/Internal/Process/SubprocessRun";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
-import type { TestJobEnvelopeOverrides } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessRun } from "#voltis/modules/Testing/Internal/Process/SubprocessRun";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import type { TestJobEnvelopeOverrides } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * The queue's history commands as an operator runs them: `queue:failed`,

@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
-import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import { BindingKind } from "@voltis/modules/Container/Types/Binding";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
+import { BindingRegistry } from "#voltis/modules/Container/BindingRegistry";
+import { BindingKind } from "#voltis/modules/Container/Types/Binding";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
 
 class ExampleImplementation
 {

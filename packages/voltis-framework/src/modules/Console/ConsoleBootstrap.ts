@@ -3,20 +3,20 @@ import packageDefinition from "../../../package.json" with { type: "json" };
 import { join as joinPath } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
-import { ConsoleEnvironmentPolicy } from "@voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import type { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
-import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
-import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
-import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
-import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { SourcePositionFrame } from "@voltis/modules/System/SourcePositionFrame";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
+import { defaultConsoleConfig } from "#voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleKernel } from "#voltis/modules/Console/ConsoleKernel";
+import { ConsoleEnvironmentPolicy } from "#voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import type { CommandManifest } from "#voltis/modules/Console/Manifest/CommandManifest";
+import { CommandManifestCompiler } from "#voltis/modules/Console/Manifest/CommandManifestCompiler";
+import type { GlobalFlagSet } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import { GlobalFlagExtractor } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import { FrameworkCommandRegistry } from "#voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { SourcePositionFrame } from "#voltis/modules/System/SourcePositionFrame";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
 
 export type ConsoleBootstrapOptions = {
     readonly currentWorkingDirectory: string;

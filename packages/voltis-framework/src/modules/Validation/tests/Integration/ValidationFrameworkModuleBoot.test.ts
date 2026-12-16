@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import { ValidationConfigInvalidError } from "@voltis/modules/Validation/Config/ValidationConfigInvalidError";
-import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { ValidationConfigInvalidError } from "#voltis/modules/Validation/Config/ValidationConfigInvalidError";
+import { ValidationConfigMissingError } from "#voltis/modules/Validation/Config/ValidationConfigMissingError";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 import {
     DEFAULT_MAX_STRING_LENGTH,
     getGlobalMaxArrayItems,
     getGlobalMaxStringLength,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { ValidationFrameworkModule } from "#voltis/modules/Validation/ValidationFrameworkModule";
 
 /**
  * `ValidationFrameworkModule.register()` reading `config/validation.ts`

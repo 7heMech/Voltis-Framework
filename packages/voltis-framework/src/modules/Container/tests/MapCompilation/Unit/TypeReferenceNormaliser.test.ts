@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
-import { TypeReferenceNormaliser } from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+import { TypeReferenceNormaliser } from "#voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
 
 function extractFirstConstructorParameterTypeNode(sourceText: string): ts.TypeNode | undefined
 {

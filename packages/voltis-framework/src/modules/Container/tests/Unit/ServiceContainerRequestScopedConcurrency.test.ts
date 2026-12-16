@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import {
     createTestClassMetadata,
     createTestServiceContainer,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // Regression: the resolver coalesced concurrent first resolutions for
 // singletons only. A request-scoped cache miss was followed by an awaited

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
+import { ConfigNamespaceCollisionError } from "#voltis/modules/Config/ConfigNamespaceCollisionError";
 
 describe("ConfigNamespaceCollisionError", () => {
     test("extends the native Error so instanceof Error holds", () => {

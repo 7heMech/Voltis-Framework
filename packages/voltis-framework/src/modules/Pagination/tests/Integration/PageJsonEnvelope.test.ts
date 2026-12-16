@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { testContext, testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { testContext, testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * What a client receives: each page class handed to

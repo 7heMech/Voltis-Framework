@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
 
 /**
  * `ScheduleOccurrences`, when one schedule entry comes due: a cron

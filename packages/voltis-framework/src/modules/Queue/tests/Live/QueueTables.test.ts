@@ -1,26 +1,26 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { DatabaseQueueDriver } from "@voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueTableInstaller } from "@voltis/modules/Queue/Drivers/Database/QueueTableInstaller";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
-import type { QueueTableKey, ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import { QueueTableMismatchError } from "@voltis/modules/Queue/Errors/QueueTableMismatchError";
-import { QueueTablesMissingError } from "@voltis/modules/Queue/Errors/QueueTablesMissingError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { LiveManagerOptions } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { DatabaseQueueDriver } from "#voltis/modules/Queue/Drivers/Database/DatabaseQueueDriver";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTableInstaller } from "#voltis/modules/Queue/Drivers/Database/QueueTableInstaller";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { QueueTableKey, ResolvedQueueTableNames } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import { QueueTableMismatchError } from "#voltis/modules/Queue/Errors/QueueTableMismatchError";
+import { QueueTablesMissingError } from "#voltis/modules/Queue/Errors/QueueTablesMissingError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { LiveManagerOptions } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * The queue's tables on a real server: what `QueueTableInstaller`

@@ -1,4 +1,4 @@
-import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
+import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
  * Thrown when a local wall-clock time is constructed for a zone in

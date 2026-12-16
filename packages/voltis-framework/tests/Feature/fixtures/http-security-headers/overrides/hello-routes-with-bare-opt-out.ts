@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Hello/Interface/Routes/hello.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 
 // Routes for the security-header feature scenario. Keeps the base fixture's
 // `registerHelloRoutes` export name — `HelloModule.boot()` imports it from

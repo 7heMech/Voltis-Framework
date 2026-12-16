@@ -1,21 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
-import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
-import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
-import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "#voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "#voltis/modules/Http/Exceptions/GoneException";
+import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 
 // Concrete subclass that exposes protected helper methods under public wrappers
 // so tests can invoke them without using `any` casts.

@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
-} from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
-import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
-import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
-import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
-import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
-import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
-import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+} from "#voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { RouteCorsMode } from "#voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import { createInheritedRouteCorsDefinition } from "#voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import { createInheritedRouteBodyLimit } from "#voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { createEmptyRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
+import { defineMiddlewareGroups } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
 
 class ExampleMiddleware extends Middleware
 {

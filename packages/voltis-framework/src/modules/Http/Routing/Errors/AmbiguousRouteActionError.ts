@@ -1,4 +1,4 @@
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
 
 /**
  * Thrown when a URL is requested for a controller action bound to more than one

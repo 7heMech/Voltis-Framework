@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { GarbageCollectionProbe } from "#voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 
 const COMPLETED_OUTCOME: ScopeOutcome = { outcome: "completed" };
 const THREW_OUTCOME: ScopeOutcome = { outcome: "failed", reason: "threw" };

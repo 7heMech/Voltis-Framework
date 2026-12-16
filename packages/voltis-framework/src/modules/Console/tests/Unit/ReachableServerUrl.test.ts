@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 /**
  * A server listening on every address records the address it bound,

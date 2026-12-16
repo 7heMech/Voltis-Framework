@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { InvalidRouteNameError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for the `.name(...)` builder → `router.compile()` →

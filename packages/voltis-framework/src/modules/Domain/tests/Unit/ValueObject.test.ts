@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValueObject } from "@voltis/modules/Domain/main";
+import { ValueObject } from "#voltis/modules/Domain/main";
 
 /**
  * A value object is equal to another when both are the same class and

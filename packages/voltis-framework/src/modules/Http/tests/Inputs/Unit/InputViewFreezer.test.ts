@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
+import { InputViewFreezer } from "#voltis/modules/Http/Inputs/InputViewFreezer";
 
 // InputViewFreezer deep-freezes a parsed input view so the per-request, memoised
 // structure cannot be mutated after it is built and shared. These tests pin the
@@ -117,5 +117,47 @@ describe("InputViewFreezer", () =>
             expect(Object.isFrozen(InputViewFreezer.freeze({}))).toBe(true);
             expect(Object.isFrozen(InputViewFreezer.freeze([]))).toBe(true);
         });
+    });
+});
+
+describe("InputViewFreezer — any depth, and containers frozen by other code", () =>
+{
+    // Regression: the recursive freeze overflowed the call stack on a body nested
+    // 100,000 deep, which JSON.parse reads, and the request answered 500.
+    test("a view nested 100,000 deep is frozen at every level without overflowing the call stack", () =>
+    {
+        const view = InputViewFreezer.freeze(JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`) as unknown);
+        let level: unknown = view;
+        let levelsFrozen = 0;
+
+        while (Array.isArray(level))
+        {
+            levelsFrozen += Object.isFrozen(level) ? 1 : 0;
+            level = level[0];
+        }
+
+        expect(levelsFrozen).toBe(100_000);
+    });
+
+    test("a container another transform froze shallowly still has its children frozen", () =>
+    {
+        const view = Object.freeze({ user: { role: "member" } });
+
+        InputViewFreezer.freeze(view);
+
+        expect(Object.isFrozen(view.user)).toBe(true);
+    });
+
+    test("a container reached twice, or a view that holds itself, is frozen and the walk ends", () =>
+    {
+        const shared = { label: "x" };
+        const looped: Record<string, unknown> = { first: shared, second: shared };
+
+        looped["self"] = looped;
+
+        InputViewFreezer.freeze(looped);
+
+        expect(Object.isFrozen(looped)).toBe(true);
+        expect(Object.isFrozen(shared)).toBe(true);
     });
 });

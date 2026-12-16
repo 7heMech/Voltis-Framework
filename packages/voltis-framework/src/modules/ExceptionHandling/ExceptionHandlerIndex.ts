@@ -1,7 +1,7 @@
-import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
-import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { ExceptionConstructor } from "#voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
+import { DuplicateExceptionMappingError } from "#voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * One entry in an `ExceptionHandlerIndex`. Maps one or more exception

@@ -1,4 +1,4 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * A listener class for `EventType`: a class extending the application

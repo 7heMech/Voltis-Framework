@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { BcryptDriver } from "@voltis/modules/Hashing/Drivers/BcryptDriver";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { BcryptDriver } from "#voltis/modules/Hashing/Drivers/BcryptDriver";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 function makeDriver(rounds = 4): BcryptDriver
 {

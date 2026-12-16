@@ -1,4 +1,4 @@
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
 
 export type CompiledRouteRecord = {
     readonly definition: RouteDefinition;

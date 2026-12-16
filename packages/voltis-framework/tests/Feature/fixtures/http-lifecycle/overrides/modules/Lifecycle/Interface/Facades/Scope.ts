@@ -4,10 +4,10 @@
 // `create:facade --request-scoped` output so the feature tier drives the same
 // anatomy userland generates. The recipe is bound once in LifecycleModule's
 // boot(); every read resolves through the active request scope.
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
 import { RequestScopeToken } from "../../Application/Services/RequestScopeToken";
 
 export abstract class Scope

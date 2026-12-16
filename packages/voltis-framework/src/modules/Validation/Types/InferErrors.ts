@@ -1,6 +1,6 @@
-import type { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
-import type { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import type { ArrayField } from "#voltis/modules/Validation/Fields/ArrayField";
+import type { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
 
 /**
  * Type-level inference for the ERROR shape of a validation schema —

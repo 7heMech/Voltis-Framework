@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 function makeDriver(memoryCost = 8192, timeCost = 1): Argon2idDriver
 {

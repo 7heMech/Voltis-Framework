@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { RoutePatternParser } from "@voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
+import { RoutePatternParser } from "#voltis/modules/Http/Routing/Dynamic/RoutePatternParser";
 import {
     RoutePatternSegmentKind,
     type RoutePatternSegment,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
 
 /**
  * Unit coverage for {@link RoutePatternParser.parse}, the single source of

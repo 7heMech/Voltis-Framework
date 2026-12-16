@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
-import type { LoggingConfigShape, LoggingProcessorsConfig } from "@voltis/modules/Logging/Config/LoggingConfig";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
-import { queue } from "@voltis/modules/Queue/Helpers/queue";
-import { SignInCasesLogRecordJob } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/SignInCases/Application/Jobs/SignInCasesLogRecordJob";
-import { AuthModuleQueue } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { ScriptedConsoleIo } from "@voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { LoggerConfigurator } from "#voltis/modules/Logging/Config/LoggerConfigurator";
+import type { LoggingConfigShape, LoggingProcessorsConfig } from "#voltis/modules/Logging/Config/LoggingConfig";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { RequestLoggingMiddleware } from "#voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
+import { queue } from "#voltis/modules/Queue/Helpers/queue";
+import { SignInCasesLogRecordJob } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/SignInCases/Application/Jobs/SignInCasesLogRecordJob";
+import { AuthModuleQueue } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { ScriptedConsoleIo } from "#voltis/modules/Testing/Internal/Console/ScriptedConsoleIo";
 
 /**
  * The ids of the user a request acts as, on the records logged while it

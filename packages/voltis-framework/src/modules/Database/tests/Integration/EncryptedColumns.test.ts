@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { teams, tenantUsers, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { ColumnDecryptionError } from "#voltis/modules/Database/Errors/ColumnDecryptionError";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { teams, tenantUsers, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * An encrypted column's two crossings, through the whole wired stack.

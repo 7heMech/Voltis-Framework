@@ -1,8 +1,19 @@
 {
   "name": "voltis",
-  "version": "0.0.0",
-  "description": "",
-  "keywords": [],
+  "version": "0.1.0",
+  "description": "A full-stack TypeScript framework for Bun: modules built on MVC and domain-driven design, PostgreSQL with a unit of work, events, jobs, mail, sign-in and a Vue front end.",
+  "keywords": [
+    "voltis",
+    "bun",
+    "typescript",
+    "framework",
+    "web-framework",
+    "full-stack",
+    "domain-driven-design",
+    "mvc",
+    "postgresql",
+    "vue"
+  ],
   "homepage": "https://voltis.io",
   "contributors": [
     {
@@ -12,13 +23,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/PointOneLabs/Voltis-Framework"
+    "url": "https://github.com/PointOneLabs/Voltis-Framework",
+    "directory": "packages/voltis-framework"
   },
-  "outDir": "./dist",
-  "rootDir": "./src",
   "license": "Apache-2.0",
-  "main": "dist/main.js",
-  "module": "src/main.ts",
   "type": "module",
   "os": [
     "linux",
@@ -26,6 +34,19 @@
   ],
   "engines": {
     "bun": ">=1.4.5 <1.5.0"
+  },
+  "files": [
+    "src",
+    "bin",
+    "docs",
+    "agents",
+    "tsconfig.json",
+    "!src/**/tests/**",
+    "!src/modules/Testing/**",
+    "!src/**/CLAUDE.md"
+  ],
+  "imports": {
+    "#voltis/*": "./src/*.ts"
   },
   "exports": {
     ".": "./src/main.ts",
@@ -59,44 +80,13 @@
     "./vite": "./src/modules/View/Vite/main.ts"
   },
   "scripts": {
-    "build": "bun build ./src/main.ts --outdir=dist",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --noEmit --tsBuildInfoFile tsconfig.$(uname).tsbuildinfo",
-    "test": "bun test src/",
-    "test:all": "bun test src/",
-    "test:all:slow": "VOLTIS_TEST_SLOW=true bun test src/",
-    "test:container": "bun test src/modules/Container/tests/",
-    "test:system": "bun test src/modules/System/tests/",
-    "test:http": "bun test src/modules/Http/tests/",
-    "test:console": "bun test src/modules/Console/tests/",
-    "test:job": "bun test src/modules/Job/tests/",
-    "test:queue": "bun test src/modules/Queue/tests/",
-    "test:logging": "bun test src/modules/Logging/tests/",
-    "test:pagination": "bun test src/modules/Pagination/tests/",
-    "test:hashing": "bun test src/modules/Hashing/tests/",
-    "test:hashing:slow": "VOLTIS_TEST_SLOW=true bun test src/modules/Hashing/tests/",
-    "test:encryption": "bun test src/modules/Encryption/tests/",
-    "test:events": "bun test src/modules/Events/tests/",
-    "test:mail": "bun test src/modules/Mail/tests/",
-    "test:view": "bun test src/modules/View/tests/",
-    "test:client": "bun test src/modules/Client/tests/",
-    "test:storage": "bun test src/modules/Storage/tests/",
-    "test:database": "bun test src/modules/Database/tests/",
-    "test:database:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Database/tests/Live/",
-    "test:database:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Database/tests/Live/",
-    "test:queue:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Queue/tests/Live/",
-    "test:queue:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Queue/tests/Live/",
-    "test:session:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Session/tests/Live/",
-    "test:session:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Session/tests/Live/",
-    "test:mail:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Mail/tests/Live/",
-    "test:mail:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Mail/tests/Live/",
-    "test:auth": "bun test src/modules/Auth/tests/",
-    "test:auth:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Auth/tests/Live/",
-    "test:auth:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Auth/tests/Live/",
-    "test:domain": "bun test src/modules/Domain/tests/",
-    "test:application": "bun test src/modules/Application/tests/",
-    "test:internal": "bun test src/modules/Testing/tests/",
-    "test:feature:all": "bun test ./tests/Feature",
-    "test:feature:all:slow": "VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
+    "typecheck:declarations": "bun release/check-declarations.ts",
+    "build:package": "bun release/build-package.ts",
+    "clean:package": "bun release/clean-package.ts",
+    "check:release": "bun release/check-release.ts",
+    "release:status": "bun release/release-status.ts",
+    "prepublishOnly": "echo \"This folder is not what is published. Run 'bun run build:package' and publish the file it writes.\" && exit 1"
   },
   "bin": {
     "voltis": "./bin/voltis.ts"
@@ -105,17 +95,22 @@
     "@clack/prompts": "~1.6.0",
     "@noble/ciphers": "2.2.0",
     "@noble/hashes": "2.2.0",
+    "@types/cli-progress": "3.11.6",
+    "@types/figlet": "1.7.0",
+    "@types/luxon": "3.7.1",
+    "@types/pg": "8.23.1",
+    "@types/pg-cursor": "2.7.2",
+    "@types/sanitize-html": "2.16.2",
     "bowser": "2.15.0",
     "chalk": "~5.6.2",
     "cli-progress": "~3.12.0",
-    "cli-spinners": "~3.4.0",
-    "fast-xml-builder": "1.2.0",
+    "fast-xml-builder": "1.3.2",
     "fast-xml-parser": "5.12.1",
     "fast-xml-validator": "1.1.0",
     "figlet": "1.11.3",
     "listr2": "~10.2.2",
     "luxon": "3.7.2",
-    "nodemailer": "10.6.1",
+    "nodemailer": "10.6.7",
     "ora": "~9.4.1",
     "pg": "8.23.0",
     "pg-cursor": "2.22.0",
@@ -124,12 +119,6 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "@types/cli-progress": "^3.11.6",
-    "@types/figlet": "^1.7.0",
-    "@types/luxon": "^3.7.1",
-    "@types/pg": "^8.23.1",
-    "@types/pg-cursor": "^2.7.2",
-    "@types/sanitize-html": "^2.16.2",
     "mailparser": "^3.15.0",
     "smtp-server": "^3.21.7",
     "vite": "^8.3.8"

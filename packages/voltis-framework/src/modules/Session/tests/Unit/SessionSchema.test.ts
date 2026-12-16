@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionSchemaError } from "@voltis/modules/Session/Errors/SessionSchemaError";
-import { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionKey } from "@voltis/modules/Session/SessionKey";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SessionSchemaError } from "#voltis/modules/Session/Errors/SessionSchemaError";
+import { FormerSessionKey } from "#voltis/modules/Session/FormerSessionKey";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionKey } from "#voltis/modules/Session/SessionKey";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `SessionSchema.define()` is where a module's session values get the

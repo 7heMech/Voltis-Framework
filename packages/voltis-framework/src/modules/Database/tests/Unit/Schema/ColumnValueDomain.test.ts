@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
 
 /**
  * The judge of a value against a column's SQL type, run before any SQL.

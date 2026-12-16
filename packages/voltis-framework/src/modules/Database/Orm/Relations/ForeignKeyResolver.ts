@@ -1,12 +1,12 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { KeyColumnTypes } from "@voltis/modules/Database/Orm/Internal/KeyColumnTypes";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { KeyColumnTypes } from "#voltis/modules/Database/Orm/Internal/KeyColumnTypes";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { RelationNode } from "#voltis/modules/Database/Orm/Relations/RelationNode";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ResolvedRelationKeys } from "#voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ResolvedForeignKey } from "#voltis/modules/Database/Schema/Types/ResolvedForeignKey";
 
 /**
  * A one-column foreign key: its column on the referencing table, and

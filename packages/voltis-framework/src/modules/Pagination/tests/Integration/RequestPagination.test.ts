@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { testRequest, testRequestBehindTrustedProxy } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The reader, the settings and the link builders together, through the

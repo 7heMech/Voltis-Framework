@@ -1,7 +1,7 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * A `.unique()` / `.exists()` check as resolved when the chain is built

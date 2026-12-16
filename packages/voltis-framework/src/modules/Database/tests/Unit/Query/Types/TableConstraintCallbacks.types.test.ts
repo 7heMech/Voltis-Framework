@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import { check } from "@voltis/modules/Database/Schema/Helpers/check";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { memberships, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
-import type { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
-import type { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
-import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
-import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOptions";
-import type { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+import { check } from "#voltis/modules/Database/Schema/Helpers/check";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { memberships, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { unique } from "#voltis/modules/Database/Schema/Helpers/unique";
+import type { CheckConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+import type { ForeignKeyDefinition } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { IndexDefinition } from "#voltis/modules/Database/Schema/Constraints/IndexDefinition";
+import type { Table } from "#voltis/modules/Database/Schema/Types/Table";
+import type { TableOptions } from "#voltis/modules/Database/Schema/Types/TableOptions";
+import type { UniqueConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
 
 /**
  * The table-level constraint callbacks as the compiler sees them:

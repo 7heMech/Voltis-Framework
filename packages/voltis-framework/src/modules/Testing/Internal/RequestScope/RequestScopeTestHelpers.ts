@@ -1,8 +1,8 @@
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
 
 export type TestRequestScopeOptions = {
     /**

@@ -1,7 +1,7 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * What a `${...}` in the query layer's `sql` fragment may hold: the

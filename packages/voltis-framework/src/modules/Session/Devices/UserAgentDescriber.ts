@@ -1,10 +1,10 @@
 import Bowser from "bowser";
 
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { SessionDeviceType } from "@voltis/modules/Session/Enums/SessionDeviceType";
-import type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice";
-import type { UserAgentReading } from "@voltis/modules/Session/Types/UserAgentReading";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { SessionDeviceType } from "#voltis/modules/Session/Enums/SessionDeviceType";
+import type { SessionDevice } from "#voltis/modules/Session/Types/SessionDevice";
+import type { UserAgentReading } from "#voltis/modules/Session/Types/UserAgentReading";
 
 /**
  * Reads a `SessionDevice` out of a user agent.

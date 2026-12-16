@@ -1,4 +1,4 @@
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // Holds the application-wide ordered list of input transforms, collected from the HTTP
 // kernel's `inputTransforms` declaration at boot. Mirrors `MiddlewareGlobalRegistry`,

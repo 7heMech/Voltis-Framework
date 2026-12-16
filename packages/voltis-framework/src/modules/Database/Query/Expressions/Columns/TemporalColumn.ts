@@ -1,9 +1,9 @@
-import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
+import { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "#voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
 
 /**
  * The runtime column reference of the temporal family: its family

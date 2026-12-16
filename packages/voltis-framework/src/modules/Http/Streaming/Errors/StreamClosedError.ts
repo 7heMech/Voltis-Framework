@@ -1,4 +1,4 @@
-import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { HttpStreamingError } from "#voltis/modules/Http/Streaming/Errors/HttpStreamingError";
 
 /**
  * Thrown by `StreamWriter.write()` after the stream has ended — whether by

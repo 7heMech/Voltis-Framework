@@ -1,5 +1,5 @@
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 
 /**
  * Thrown when a request to a signed route carries a missing, invalid, or

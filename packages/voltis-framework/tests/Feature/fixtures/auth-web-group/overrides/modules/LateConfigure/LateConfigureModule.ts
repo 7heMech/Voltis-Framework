@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/LateConfigure/LateConfigureModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { TimerConfigureCall } from "./Application/Services/TimerConfigureCall";
 import { registerLateConfigureRoutes } from "./Interface/Routes/late-configure.routes";
 

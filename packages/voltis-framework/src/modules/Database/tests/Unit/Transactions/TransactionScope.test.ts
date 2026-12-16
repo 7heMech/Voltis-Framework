@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionRunnerTestFactory } from "#voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
     driver: "postgres",

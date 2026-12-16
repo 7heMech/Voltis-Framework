@@ -1,4 +1,4 @@
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
 
 /**
  * The synchronous part of a rule's outcome — `true` means pass, a string

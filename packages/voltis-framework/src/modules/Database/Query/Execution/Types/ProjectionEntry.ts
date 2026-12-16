@@ -1,6 +1,6 @@
-import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import type { ColumnEncryption } from "#voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
 
 /**
  * One projected cell: the internal alias the driver returns it under

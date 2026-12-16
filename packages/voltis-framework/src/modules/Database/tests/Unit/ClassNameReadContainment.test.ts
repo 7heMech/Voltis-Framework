@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { join, relative, sep } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { ClassNameReadScanner } from "#voltis/modules/Testing/Internal/TypeScript/ClassNameReadScanner";
 
 /**
  * The ORM keys everything by identity: maps by the table declaration
@@ -25,7 +25,9 @@ import { ClassNameReadScanner } from "@voltis/modules/Testing/Internal/TypeScrip
  * which names a view in its messages and logs. The
  * compiler's types tell such a read apart from the `name` a column or a
  * relation carries as data, and from the `name` an error sets on
- * itself. A scan builds one compiler program over much of the
+ * itself. The scanner refuses a file whose import does not resolve, so
+ * the scan cannot pass because the compiler could not see the classes
+ * a file imports. A scan builds one compiler program over much of the
  * framework, so its case sits behind the slow-test gate, beside a fast
  * case pinning what it scans.
  */

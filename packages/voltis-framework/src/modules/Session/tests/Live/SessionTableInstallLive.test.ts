@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseSessionDriver } from "@voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
-import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionTableMismatchError } from "@voltis/modules/Session/Errors/SessionTableMismatchError";
-import { SessionTableMissingError } from "@voltis/modules/Session/Errors/SessionTableMissingError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseSessionDriver } from "#voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
+import { SessionTableInstaller } from "#voltis/modules/Session/Drivers/Database/SessionTableInstaller";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionTableMismatchError } from "#voltis/modules/Session/Errors/SessionTableMismatchError";
+import { SessionTableMissingError } from "#voltis/modules/Session/Errors/SessionTableMissingError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // `session:install-table`'s installer against real Postgres: the table it
 // creates, run again safely, and every table it must refuse rather than

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
 
 /**
  * The rule every entry point of the Auth module judges an email address

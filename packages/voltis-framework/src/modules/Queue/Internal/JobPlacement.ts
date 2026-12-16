@@ -1,12 +1,12 @@
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { QueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import { QueuePushInManualTransactionError } from "@voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import type { TransactionPlacementOutcome } from "#voltis/modules/Database/Types/TransactionPlacementOutcome";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { QueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import { QueuePushInManualTransactionError } from "#voltis/modules/Queue/Errors/QueuePushInManualTransactionError";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
 
 /**
  * Puts a job where every transaction around the call can decide its fate:

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `bootstrap/App.ts` (the base carries none).
-import { App } from "@voltis/modules/System/main";
+import { App } from "#voltis/modules/System/main";
 
 /**
  * Userland composition root, shaped like a create-voltis app's

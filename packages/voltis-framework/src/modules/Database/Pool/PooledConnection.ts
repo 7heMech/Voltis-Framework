@@ -1,6 +1,6 @@
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import type { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * One pooled physical connection: the driver connection plus the

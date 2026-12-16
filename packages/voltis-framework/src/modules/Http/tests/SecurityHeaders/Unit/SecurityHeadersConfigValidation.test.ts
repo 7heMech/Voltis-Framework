@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { InvalidSecurityHeadersConfigError } from "@voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import { InvalidSecurityHeadersConfigError } from "#voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { XFrameOption } from "#voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+import { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Boot-time validation of the OPTIONAL `http.securityHeaders` block through

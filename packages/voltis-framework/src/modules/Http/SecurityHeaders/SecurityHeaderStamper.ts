@@ -1,17 +1,17 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 import type {
     NormalisedSecurityHeadersPolicy,
     SecurityHeaderPair,
-} from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
-import { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
+} from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import { ContentSecurityPolicyNonce } from "#voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
 import {
     FrontEndDevelopmentServerPolicyWidener,
-} from "@voltis/modules/Http/SecurityHeaders/FrontEndDevelopmentServerPolicyWidener";
-import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
-import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
-import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
-import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
+} from "#voltis/modules/Http/SecurityHeaders/FrontEndDevelopmentServerPolicyWidener";
+import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { SecurityHeaderName } from "#voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
+import { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 
 // Context state key carrying the matched route's security-headers metadata
 // from dispatch to finalisation — the `corsRequestStateKey` pattern. The

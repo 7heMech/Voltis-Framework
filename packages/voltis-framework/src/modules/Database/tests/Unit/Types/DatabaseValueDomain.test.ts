@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { PendingQuery } from "#voltis/modules/Database/Sql/PendingQuery";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { SqlFragment } from "#voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Compile-time pins over the `DatabaseValue` domain. The
@@ -182,7 +182,30 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             ["a nested array holding one", [["ok"], ["\uD800"]]],
         ])("Regression: %s is not a database value — UTF-8 cannot carry it, and the driver sent it a byte short", (_label, value) => {
             expect(DatabaseValueDomain.isValue(value)).toBe(false);
-            expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(true);
+        });
+
+        test.each([
+            ["a NUL alone", "\u0000"],
+            ["a NUL mid-string", "a\u0000b"],
+            ["a NUL at the end", "trailing \u0000"],
+            ["an array holding one", ["ok", "a\u0000b"]],
+            ["a nested array holding one", [["ok"], ["\u0000"]]],
+            ["a JSON document holding one as a value", { note: "a\u0000b" }],
+            ["a JSON document holding one as a key", { ["a\u0000"]: "fine" }],
+            ["a JSON document holding one deep inside", { outer: { notes: ["ok", "\u0000"] } }],
+        ])("Regression: %s is not a database value — the server refuses a NUL in text and in a JSON document", (_label, value) => {
+            expect(DatabaseValueDomain.isValue(value)).toBe(false);
+            expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(true);
+        });
+
+        test.each([
+            ["bytes holding a zero byte", new Uint8Array([0x61, 0x00, 0x62])],
+            ["text holding every other control character", "\u0001\u0009\u001F\u007F"],
+            ["text holding the escape a NUL is written as, as plain characters", "\\u0000"],
+        ])("%s is a database value: only the NUL character itself is refused", (_label, value) => {
+            expect(DatabaseValueDomain.isValue(value)).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(false);
         });
 
         test("an object carrying a toPostgres() hook is still a class instance, not a document", () => {
@@ -238,11 +261,38 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
         });
     });
 
-    describe("holdsUnencodableText()", () => {
+    describe("the sentence a refusal of a NUL composes", () => {
+        test("text holding a NUL names it and the bytes remedy, and never echoes the text", () => {
+            const secretWithNul = "sk_live_SENTINEL\u0000";
+
+            expect(DatabaseValueDomain.describe(secretWithNul)).toBe("a string holding a NUL character");
+            expect(DatabaseValueDomain.describe(["ok", secretWithNul])).toBe("an array holding a string with a NUL character");
+            expect(DatabaseValueDomain.describe({ note: secretWithNul })).toBe("a JSON document holding a string with a NUL character");
+            expect(DatabaseValueDomain.remedy(secretWithNul)).toContain("PostgreSQL stores no NUL character (U+0000)");
+            expect(DatabaseValueDomain.remedy(secretWithNul)).toContain("bind the value as bytes (a Uint8Array)");
+            expect(DatabaseValueDomain.refusal(secretWithNul)).not.toContain("SENTINEL");
+        });
+
+        test("text holding both a lone surrogate and a NUL is named for the lone surrogate, which is checked first", () => {
+            expect(DatabaseValueDomain.describe("a\u0000b\uD800")).toBe("a string holding a lone surrogate");
+            expect(DatabaseValueDomain.describe({ first: "a\u0000", second: "\uD800" })).toBe("a JSON document holding a string with a NUL character");
+        });
+
+        test("a class instance holding a NUL is named as a class instance, the reason it is refused", () => {
+            class Wrapped
+            {
+                public readonly note = "\u0000";
+            }
+
+            expect(DatabaseValueDomain.describe(new Wrapped())).toBe("an instance of a class");
+        });
+    });
+
+    describe("holdsUnstorableText()", () => {
         test("is false for well-formed text of every shape — whole pairs, joined sequences, combining marks, the empty string", () => {
             for (const value of ["", "plain", "\u{1F642}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "cafe\u{301}", ["\u{1F44D}\u{1F3FD}"]])
             {
-                expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(false);
+                expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(false);
             }
         });
 
@@ -254,7 +304,7 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             ["a value in a document in an array", [{ note: "fine" }, { note: "\uD800" }]],
             ["a value in a document with no prototype", Object.assign(Object.create(null) as Record<string, unknown>, { note: "\uD800" })],
         ])("is true for a JSON document holding one as %s, which serialising would write as an unpaired escape jsonb refuses", (_label, value) => {
-            expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(true);
             expect(DatabaseValueDomain.isValue(value)).toBe(false);
         });
 
@@ -265,7 +315,7 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
         test("is false for a document of well-formed text, whose pairs, joined sequences and marks serialise as they are", () => {
             const document = { "\u{1F642}": "smile \u{1F642}", family: ["\u{1F468}\u{200D}\u{1F469}"], nested: { mark: "cafe\u{301}" } };
 
-            expect(DatabaseValueDomain.holdsUnencodableText(document)).toBe(false);
+            expect(DatabaseValueDomain.holdsUnstorableText(document)).toBe(false);
             expect(DatabaseValueDomain.isValue(document)).toBe(true);
         });
 
@@ -275,15 +325,15 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             const cyclicWithSurrogate: Record<string, unknown> = { self: null, note: "\uD800" };
             cyclicWithSurrogate["self"] = cyclicWithSurrogate;
 
-            expect(DatabaseValueDomain.holdsUnencodableText(cyclic)).toBe(false);
-            expect(DatabaseValueDomain.holdsUnencodableText(cyclicWithSurrogate)).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText(cyclic)).toBe(false);
+            expect(DatabaseValueDomain.holdsUnstorableText(cyclicWithSurrogate)).toBe(true);
         });
 
         test("walks a part two keys share once, and finds a lone surrogate in it under either", () => {
             const shared = { note: "\uD800" };
 
-            expect(DatabaseValueDomain.holdsUnencodableText({ first: shared, second: shared })).toBe(true);
-            expect(DatabaseValueDomain.holdsUnencodableText({ first: { note: "fine" }, second: { note: "fine" } })).toBe(false);
+            expect(DatabaseValueDomain.holdsUnstorableText({ first: shared, second: shared })).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText({ first: { note: "fine" }, second: { note: "fine" } })).toBe(false);
         });
 
         test("walks a class instance inside a document by its own fields, as serialising does, and leaves one with toJSON() and bytes unwalked", () => {
@@ -302,9 +352,9 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
                 }
             }
 
-            expect(DatabaseValueDomain.holdsUnencodableText({ wrapped: new Wrapped() })).toBe(true);
+            expect(DatabaseValueDomain.holdsUnstorableText({ wrapped: new Wrapped() })).toBe(true);
             expect(DatabaseValueDomain.isValue({ wrapped: new Wrapped() })).toBe(false);
-            expect(DatabaseValueDomain.holdsUnencodableText({ at: new Date(0), written: new SelfWriting(), bytes: new Uint8Array([0xED, 0xA0, 0x80]) })).toBe(false);
+            expect(DatabaseValueDomain.holdsUnstorableText({ at: new Date(0), written: new SelfWriting(), bytes: new Uint8Array([0xED, 0xA0, 0x80]) })).toBe(false);
             expect(JSON.stringify({ written: new SelfWriting() })).toBe("{\"written\":\"written as itself\"}");
         });
 
@@ -321,7 +371,7 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
         test("is false for every non-text value", () => {
             for (const value of [1, 1n, true, null, new Uint8Array([0xED, 0xA0, 0x80])])
             {
-                expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(false);
+                expect(DatabaseValueDomain.holdsUnstorableText(value)).toBe(false);
             }
         });
     });

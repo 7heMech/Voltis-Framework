@@ -8,19 +8,20 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Getting Started
 
-- [Installation](./getting-started/installation.md) *(coming soon)*
+- [Installation](./getting-started/installation.md) — what is needed, `bun create voltis` and what it sets up, its options, the editor, AI agents, and versions and upgrading
 - [Quick start](./getting-started/quick-start.md) — from a new app's first run to a Vue page of your own, reading a route of your own, and the same page rendered on the server
 - [Running your app](./getting-started/running-your-app.md) — developing with `bun run dev`, building and running in production, type-checking, containers and macOS, and an app without a front end
 - [Project Structure](./getting-started/project-structure.md) — the userland tree: `modules/` with one folder per feature, `shared/` and what it holds, bootstrap and config, what a new app starts with (the `Welcome` module and the placeholder folders), the import aliases, and the example app as the reference
+- [Building with AI agents](./getting-started/ai-agents.md) — what a new app's `AGENTS.md` and `CLAUDE.md` point to, the guidance in `node_modules/voltis/agents/`, how each tool picks it up, your app's own guidance, and what is coming
 
 ---
 
 ## Architecture
 
-- [Overview](./architecture/overview.md) *(coming soon)*
+- [Overview](./architecture/overview.md) — how a Voltis app is laid out: the three ways in (HTTP, the console and queued jobs) and their kernels, the framework's modules and their `voltis/*` import paths, your app's modules on top, the order an app boots in, and development and production
 - [Domain-driven design and MVC](./architecture/ddd-and-mvc.md) — the two ideas a Voltis app is built on, explained from the start: what MVC's model, view and controller are in Voltis, what domain-driven design is and what it costs, its building blocks and where each lives, a module as roughly a bounded context, one request through every layer, when a module needs no domain layer, and where each kind of code goes
 - [Module Structure](./architecture/module-structure.md) — a module's layers (`Domain/`, `Application/`, `Infrastructure/`, `Interface/`), which layer may import which, tier 1 and tier 2 through the layers, aggregates belonging to a module, where contracts live and where they are bound, app-wide contracts, and the generators that write each file
-- [Framework Conventions](./architecture/conventions.md) *(coming soon)*
+- [Framework Conventions](./architecture/conventions.md) — the conventions a Voltis app follows, and which the framework relies on: files and exports, production builds, configuration, imports, layers, names, errors and spelling
 - [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
 - [Framework Modules](./architecture/framework-modules.md) — the contributor-facing contract for framework-owned modules: the `register()` / `boot()` hooks, the `registerFramework*` verbs with explicit `typeName`, and how they differ from userland modules
@@ -79,7 +80,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs
-    - [Request size limits](./core-concepts/http/request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, and the Bun transport ceiling
+    - [Request size limits](./core-concepts/http/request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, the Bun transport ceiling, and the `http.jsonBody` limits on a JSON body's depth and number of values
     - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, what `json()` refuses (a value that refers back to itself, a value written as nothing), status, headers, redirects, and empty responses
     - [Resources](./core-concepts/http/resources.md) — `Resource`: a whitelist of what one value looks like in a response, built by a synchronous `toJson()`; `make()` / `collection()` / `page()`, nesting, typing a resource to a named load so a forgotten load fails to compile, the resource errors, and `create:resource`
     - [Response streaming](./core-concepts/http/streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, relaying upstream streams, the `request.signal` client-disconnect signal, and mid-stream failure semantics

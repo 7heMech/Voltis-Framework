@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import { QueueWorkerOptionParser } from "@voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { QueueWorkerOptionParser } from "#voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
 
 /**
  * The rules for the options a queue worker starts with, which `queue:work`

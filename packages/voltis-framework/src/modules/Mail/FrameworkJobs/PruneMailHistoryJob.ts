@@ -1,6 +1,6 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
+import { Job } from "#voltis/modules/Application/Job";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
 
 /**
  * One of the framework's own jobs: it deletes the rows of the mail

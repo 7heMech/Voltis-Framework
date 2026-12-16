@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
-import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
-import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
-import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { ConflictingForwardedHeadersException } from "#voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { UntrustedHostException } from "#voltis/modules/Http/Exceptions/UntrustedHostException";
+import { TrustedHostNotConfiguredError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
+import { TrustedProxyError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * The trusted-proxy hardening feature introduces three new error/exception

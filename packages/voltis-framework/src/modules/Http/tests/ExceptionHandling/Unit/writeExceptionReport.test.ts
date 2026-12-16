@@ -1,14 +1,14 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
+import { Context } from "#voltis/modules/Http/Context";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { writeExceptionReport } from "#voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 ensureTestLoggerBootstrapped();
 

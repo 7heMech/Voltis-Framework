@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import { SessionValueCodec } from "@voltis/modules/Session/Payload/SessionValueCodec";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { Basket } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import { SessionValueCodec } from "#voltis/modules/Session/Payload/SessionValueCodec";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { Basket } from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
  * The session's binding of `PlainDataCodec`: what a request stores, and

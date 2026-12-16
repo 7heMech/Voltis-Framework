@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { FakeDriverCursorScript } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { FakeDriverCursor } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { FakeDriverCursorScript } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
 
 /**
  * The fake cursor's own pins. The shared driver contract already

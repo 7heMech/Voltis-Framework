@@ -11,15 +11,15 @@ import {
     table,
     TableRepository,
     text,
-} from "@voltis/modules/Database/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { MutableRow } from "@voltis/modules/Database/main";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+} from "#voltis/modules/Database/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { MutableRow } from "#voltis/modules/Database/main";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * How relation filters are typed. A handle's `exists()` is a never-null

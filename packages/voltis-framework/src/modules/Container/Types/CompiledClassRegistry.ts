@@ -1,4 +1,4 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * A single userland *Module.ts entry surfaced by the compiled class registry.

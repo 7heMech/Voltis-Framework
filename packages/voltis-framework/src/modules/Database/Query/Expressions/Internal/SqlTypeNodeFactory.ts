@@ -1,11 +1,11 @@
-import { ArrayColumnDefinition } from "@voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
-import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { TemporalSqlType } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import { ArrayColumnDefinition } from "#voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
+import { EnumColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import type { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { SqlTypeNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { TemporalSqlType } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 
 /** The reverse of the temporal declaration's pin: the SQL type each kind's values bind back under. */
 const TEMPORAL_SQL_TYPES: Readonly<Record<TemporalKind, TemporalSqlType>> = {

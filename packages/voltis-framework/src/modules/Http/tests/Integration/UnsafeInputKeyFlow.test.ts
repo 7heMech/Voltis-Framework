@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RoutePlainHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createJsonRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * A request whose body or query string holds a key that would change an

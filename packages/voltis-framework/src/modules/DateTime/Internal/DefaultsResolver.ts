@@ -1,6 +1,6 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import type { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import type { Weekday } from "#voltis/modules/DateTime/Types/Weekday";
 
 /**
  * Strict readers for the DateTime module's userland-visible

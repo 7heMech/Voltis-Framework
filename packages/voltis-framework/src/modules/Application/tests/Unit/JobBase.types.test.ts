@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { Job } from "#voltis/modules/Application/Job";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * How the `Job` base is typed for the class that extends it. `payload`

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { AcceptHeader } from "#voltis/modules/Http/Headers/AcceptHeader";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
 
 describe("AcceptHeader", () =>
 {

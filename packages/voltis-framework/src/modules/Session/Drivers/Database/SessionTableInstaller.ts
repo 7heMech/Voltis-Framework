@@ -1,11 +1,11 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionTableInspector } from "@voltis/modules/Session/Drivers/Database/SessionTableInspector";
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionTableMismatchError } from "@voltis/modules/Session/Errors/SessionTableMismatchError";
-import type { SessionTableInstallReport } from "@voltis/modules/Session/Types/SessionTableInstallReport";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionTableInspector } from "#voltis/modules/Session/Drivers/Database/SessionTableInspector";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionTableMismatchError } from "#voltis/modules/Session/Errors/SessionTableMismatchError";
+import type { SessionTableInstallReport } from "#voltis/modules/Session/Types/SessionTableInstallReport";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
 
 /**
  * Creates the session table. Its statements run as one, so a failure

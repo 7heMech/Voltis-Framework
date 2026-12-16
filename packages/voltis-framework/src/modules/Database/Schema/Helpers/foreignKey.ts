@@ -1,5 +1,5 @@
-import { ForeignKeyColumnsStep } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
-import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
+import { ForeignKeyColumnsStep } from "#voltis/modules/Database/Schema/Constraints/ForeignKeyColumnsStep";
+import type { ConstraintColumnReference } from "#voltis/modules/Database/Schema/Types/ConstraintColumnReference";
 
 /**
  * Declares a composite foreign key over the table's own columns —

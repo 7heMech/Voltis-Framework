@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { PublicFolderBuilder } from "@voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { PublicFolderBuilder } from "#voltis/modules/Testing/Internal/FileSystem/PublicFolderBuilder";
 
 /**
  * The public file suites walk what this builder writes. A link written

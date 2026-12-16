@@ -1,15 +1,15 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { WorkableQueueDriver } from "@voltis/modules/Queue/Drivers/QueueDriver";
-import { JobEnvelopeFactory } from "@voltis/modules/Queue/Internal/JobEnvelopeFactory";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { ScheduleTimer, ScheduleTimerStarter } from "@voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
-import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { ChannelLogger } from "#voltis/modules/Logging/ChannelLogger";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { WorkableQueueDriver } from "#voltis/modules/Queue/Drivers/QueueDriver";
+import { JobEnvelopeFactory } from "#voltis/modules/Queue/Internal/JobEnvelopeFactory";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { ScheduleTimer, ScheduleTimerStarter } from "#voltis/modules/Queue/Scheduling/Types/ScheduleTimer";
+import { DeadlineTimer } from "#voltis/modules/Queue/Worker/DeadlineTimer";
 
 export type ScheduleRunnerDependencies = {
     readonly workerId: string;

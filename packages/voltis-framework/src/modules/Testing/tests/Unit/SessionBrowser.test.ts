@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `SessionBrowser` holds the session cookie for a session's integration

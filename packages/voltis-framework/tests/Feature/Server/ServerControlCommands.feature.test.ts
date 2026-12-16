@@ -3,22 +3,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 
-import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
-import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { Application } from "@voltis/modules/System/main";
+import { ConsoleBootstrap } from "#voltis/modules/Console/ConsoleBootstrap";
+import { ServerAlreadyRunningError } from "#voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { Application } from "#voltis/modules/System/main";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
+import { DetachedServerAppFixture } from "../Support/DetachedServerAppFixture";
 import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
-import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 // The two full serve round-trips (start → ready → live traffic → stop)
 // each pay a fixture compose plus a real detached child boot and land
@@ -51,8 +51,6 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
  * held at the unit tier; this file only asserts what the operator sees and
  * what is left on disk and in the process table.
  */
-
-const DETACHED_SERVER_FIXTURE = "detached-server-app";
 
 // Every start-involving test pays a cold boot of a freshly composed fixture
 // — the detached child compiles its dependency map before it can bind — so
@@ -91,20 +89,6 @@ async function runServerCommand(
         stderr: captured.stderr,
         combinedOutput: `${captured.stdout}\n${captured.stderr}`,
     };
-}
-
-/**
- * Compose the detached-server fixture into a fresh temp root and register
- * it with the reaper BEFORE any start command can run against it — the
- * ordering that guarantees a failing test can never leak the detached
- * child it started.
- */
-async function composeDetachedServerApp(): Promise<string>
-{
-    const applicationRoot = await FeatureFixtureComposer.compose(DETACHED_SERVER_FIXTURE);
-    DetachedServerReaper.registerRoot(applicationRoot);
-
-    return applicationRoot;
 }
 
 /**
@@ -204,7 +188,7 @@ describe("Detached server control commands (feature)", () => {
     });
 
     slowTest("the full lifecycle: server:start detaches a serving instance, server:status reports it running, server:stop stops it gracefully, and a final server:status finds a clean stop with no instance files left", async () => {
-        const applicationRoot = await composeDetachedServerApp();
+        const applicationRoot = await DetachedServerAppFixture.compose();
         const pidFile = new ServerPidFile(applicationRoot);
         const statusFile = new ServerStatusFile(applicationRoot);
 
@@ -263,7 +247,7 @@ describe("Detached server control commands (feature)", () => {
     }, START_TEST_TIMEOUT_MS);
 
     slowTest("a second server:start against a live instance is refused with exit 1 naming the running pid — and the refusal leaves the first instance serving untouched", async () => {
-        const applicationRoot = await composeDetachedServerApp();
+        const applicationRoot = await DetachedServerAppFixture.compose();
         const pidFile = new ServerPidFile(applicationRoot);
 
         const firstStartOutcome = await runServerCommand(applicationRoot, ["server:start"]);
@@ -297,7 +281,7 @@ describe("Detached server control commands (feature)", () => {
     // the unit tier (ServerStopCommand.test.ts owns it).
 
     test("a child that dies during boot never detaches: server:start exits 1, surfaces the fatal boot error in THIS terminal via the capture tail, and leaves no instance files and no process behind", async () => {
-        const applicationRoot = await composeDetachedServerApp();
+        const applicationRoot = await DetachedServerAppFixture.compose();
         const pidFile = new ServerPidFile(applicationRoot);
         const statusFile = new ServerStatusFile(applicationRoot);
 
@@ -331,7 +315,7 @@ describe("Detached server control commands (feature)", () => {
     }, START_TEST_TIMEOUT_MS);
 
     test("after the running instance is SIGKILLed, server:status exits 1 reporting the unclean exit with forensics from the last heartbeat snapshot, and server:stop sweeps the stale files", async () => {
-        const applicationRoot = await composeDetachedServerApp();
+        const applicationRoot = await DetachedServerAppFixture.compose();
         const pidFile = new ServerPidFile(applicationRoot);
         const statusFile = new ServerStatusFile(applicationRoot);
 

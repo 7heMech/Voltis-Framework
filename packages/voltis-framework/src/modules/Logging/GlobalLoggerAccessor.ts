@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { Logger } from "@voltis/modules/Logging/Logger";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { Logger } from "#voltis/modules/Logging/Logger";
 
 /**
  * Global slot for the root `Logger` singleton owned by the Logging

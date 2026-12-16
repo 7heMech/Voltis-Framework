@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

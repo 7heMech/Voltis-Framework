@@ -1,4 +1,4 @@
-import { Identity } from "@voltis/modules/Domain/main";
+import { Identity } from "#voltis/modules/Domain/main";
 
 import { AggregateRoot } from "../../../../shared/Domain/AggregateRoot";
 

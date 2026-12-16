@@ -1,4 +1,4 @@
-import type { RequestScopedResolutionWithoutStoreError } from "@voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
+import type { RequestScopedResolutionWithoutStoreError } from "#voltis/modules/Container/Errors/RequestScopedResolutionWithoutStoreError";
 
 /**
  * Thrown when an input transform cannot be built because a service its

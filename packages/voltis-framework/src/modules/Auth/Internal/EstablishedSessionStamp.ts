@@ -1,7 +1,7 @@
-import type { EstablishedStampReading } from "@voltis/modules/Auth/Types/EstablishedStampReading";
-import { FrameworkSessionValues } from "@voltis/modules/Session/FrameworkSessionValues";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
+import type { EstablishedStampReading } from "#voltis/modules/Auth/Types/EstablishedStampReading";
+import { FrameworkSessionValues } from "#voltis/modules/Session/FrameworkSessionValues";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
 
 /**
  * The sessions-invalidated stamp a session was established under, kept

@@ -7,10 +7,10 @@
  * kept, so no worker has a prune entry to queue on the framework's queue
  * while a case counts the jobs it took.
  */
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 export const queueConfig: QueueConfigShape = {
     default: "sync",

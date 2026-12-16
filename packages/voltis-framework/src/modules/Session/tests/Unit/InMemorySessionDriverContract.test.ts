@@ -1,8 +1,8 @@
 import { test } from "bun:test";
 
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { InMemorySessionDriver } from "@voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
-import { runSessionDriverContract } from "@voltis/modules/Testing/Internal/Session/SessionDriverContract";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { InMemorySessionDriver } from "#voltis/modules/Testing/Internal/Session/InMemorySessionDriver";
+import { runSessionDriverContract } from "#voltis/modules/Testing/Internal/Session/SessionDriverContract";
 
 /**
  * The in-memory driver against the contract the database driver also

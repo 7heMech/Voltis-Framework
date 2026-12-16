@@ -1,17 +1,17 @@
 import { basename as basenamePath } from "node:path";
 
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { NamedTableDeclaration } from "#voltis/modules/Console/Generators/NamedTableDeclaration";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
 import {
     aggregateRepositoryStub,
     aggregateRepositoryWithoutTableStub,
     repositoryStub,
     repositoryWithoutTableStub,
-} from "@voltis/modules/Console/Generators/Stubs/repositoryStub";
-import type { ParsedArgumentValue, ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+} from "#voltis/modules/Console/Generators/Stubs/repositoryStub";
+import type { ParsedArgumentValue, ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:repository` — scaffolds a repository into

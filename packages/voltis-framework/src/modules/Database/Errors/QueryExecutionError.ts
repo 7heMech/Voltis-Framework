@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseQueryFailureCode } from "#voltis/modules/Database/Types/DatabaseQueryFailureCode";
 
 /**
  * The server rejected or failed a statement — constraint violation,

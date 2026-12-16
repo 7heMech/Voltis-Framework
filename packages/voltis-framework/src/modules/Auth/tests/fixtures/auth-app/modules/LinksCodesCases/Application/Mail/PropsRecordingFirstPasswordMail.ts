@@ -1,5 +1,5 @@
-import { FirstPasswordMail } from "@voltis/modules/Auth/Mail/FirstPasswordMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { FirstPasswordMail } from "#voltis/modules/Auth/Mail/FirstPasswordMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for this auth email that writes, beside each value the

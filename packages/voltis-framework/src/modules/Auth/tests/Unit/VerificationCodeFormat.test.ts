@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { VerificationCodeFormat } from "@voltis/modules/Auth/Codes/VerificationCodeFormat";
+import { VerificationCodeFormat } from "#voltis/modules/Auth/Codes/VerificationCodeFormat";
 
 /**
  * The shape of an email verification code: the alphabet it is drawn

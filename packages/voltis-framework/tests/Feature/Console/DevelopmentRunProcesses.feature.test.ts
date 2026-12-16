@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
+import { DetachedServerAppFixture } from "../Support/DetachedServerAppFixture";
 import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
@@ -26,18 +27,14 @@ const APPLICATION_ANNOUNCED = "The application is at ";
 const PROBE_MODULE = "modules/DevProbe/DevProbeModule.ts";
 
 /** The base app, with the probe module whose slow route a restart answers. */
-async function composeDevApp(): Promise<string>
+function composeDevApp(): Promise<string>
 {
-    const applicationRoot = await FeatureFixtureComposer.compose("detached-server-app", {
+    return DetachedServerAppFixture.compose({
         [PROBE_MODULE]: { copyFrom: FeatureFixtureComposer.overridePath("dev-app", PROBE_MODULE) },
         "modules/DevProbe/Interface/Routes/dev-probe.routes.ts": {
             copyFrom: FeatureFixtureComposer.overridePath("dev-app", "modules/DevProbe/Interface/Routes/dev-probe.routes.ts"),
         },
     });
-
-    DetachedServerReaper.registerRoot(applicationRoot);
-
-    return applicationRoot;
 }
 
 /** The address `dev` printed for the application, read from its output. */

@@ -1,8 +1,8 @@
-import type { EmailVerifier } from "@voltis/modules/Auth/EmailVerifier";
-import { getGlobalEmailVerifier, setGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { VerificationCodeStatus } from "@voltis/modules/Auth/Types/VerificationCodeStatus";
-import type { VerificationSendReport } from "@voltis/modules/Auth/Types/VerificationSendReport";
+import type { EmailVerifier } from "#voltis/modules/Auth/EmailVerifier";
+import { getGlobalEmailVerifier, setGlobalEmailVerifier } from "#voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { VerificationCodeStatus } from "#voltis/modules/Auth/Types/VerificationCodeStatus";
+import type { VerificationSendReport } from "#voltis/modules/Auth/Types/VerificationSendReport";
 
 /**
  * Static facade for email verification: mailing a user their code,

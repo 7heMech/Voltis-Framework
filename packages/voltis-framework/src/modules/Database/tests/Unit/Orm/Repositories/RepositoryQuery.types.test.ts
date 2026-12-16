@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateRepository, belongsTo, foreignId, idPrimaryKey, relations, table, TableRepository, text } from "@voltis/modules/Database/main";
-import type { InferInsert, InferRow, MutableRow, ReferencedColumn, RepositoryQuery } from "@voltis/modules/Database/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { LinkedOffsetPage, LinkedPage, OffsetPage, Page } from "@voltis/modules/Pagination/main";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { AggregateRepository, belongsTo, foreignId, idPrimaryKey, relations, table, TableRepository, text } from "#voltis/modules/Database/main";
+import type { InferInsert, InferRow, MutableRow, ReferencedColumn, RepositoryQuery } from "#voltis/modules/Database/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { LinkedOffsetPage, LinkedPage, OffsetPage, Page } from "#voltis/modules/Pagination/main";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * A repository query's narrowed surface: it filters, orders, limits and

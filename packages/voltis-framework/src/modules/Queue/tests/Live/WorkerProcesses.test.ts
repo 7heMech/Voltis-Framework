@@ -4,19 +4,19 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessSignal } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { ProbeNote, WorkerLogLine } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue, waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessSignal } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { ProbeNote, WorkerLogLine } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * Real `queue:work` processes on real Postgres, for what only a separate

@@ -1,4 +1,4 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * The shared transcript the shutdown-lifecycle fixture's modules write to.

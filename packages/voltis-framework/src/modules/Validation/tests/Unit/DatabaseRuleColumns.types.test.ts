@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 import {
     accounts,
     badges,
     teams,
-} from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
-import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
-import type { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
-import type { StringField } from "@voltis/modules/Validation/Fields/StringField";
+} from "#voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
+import type { InferSchema } from "#voltis/modules/Validation/Types/InferSchema";
+import type { NumberField } from "#voltis/modules/Validation/Fields/NumberField";
+import type { StringField } from "#voltis/modules/Validation/Fields/StringField";
 
 /**
  * Which columns `.unique()` and `.exists()` accept is decided by the

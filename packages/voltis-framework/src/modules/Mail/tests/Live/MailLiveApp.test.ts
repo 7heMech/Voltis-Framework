@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync } from "node:fs";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * The mail live fixture end to end, as every mail live suite uses it:

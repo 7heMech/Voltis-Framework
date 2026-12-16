@@ -1,4 +1,4 @@
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
 
 /** How one queue worker runs, as `queue:work` was asked to run it. */
 export type QueueWorkerOptions = {

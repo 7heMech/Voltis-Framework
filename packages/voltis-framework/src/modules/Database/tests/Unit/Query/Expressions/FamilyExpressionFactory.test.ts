@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import { ArrayExpression } from "@voltis/modules/Database/Query/Expressions/ArrayExpression";
-import { BinaryDataExpression } from "@voltis/modules/Database/Query/Expressions/BinaryDataExpression";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
-import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { ArrayExpression } from "#voltis/modules/Database/Query/Expressions/ArrayExpression";
+import { BinaryDataExpression } from "#voltis/modules/Database/Query/Expressions/BinaryDataExpression";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { EnumExpression } from "#voltis/modules/Database/Query/Expressions/EnumExpression";
+import { FamilyExpressionFactory } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { JsonExpression } from "#voltis/modules/Database/Query/Expressions/JsonExpression";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import { TextExpression } from "#voltis/modules/Database/Query/Expressions/TextExpression";
+import { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import { VectorExpression } from "#voltis/modules/Database/Query/Expressions/VectorExpression";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The factory every DERIVED value goes through — a coalesce, a cast, a

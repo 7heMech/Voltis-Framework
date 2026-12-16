@@ -68,6 +68,14 @@ jobs:
       - name: Run TypeScript check
         run: bun run typecheck
 
+      # The same tests and test helpers, type-checked against the declaration files a
+      # release builds in place of the source. An installed application reads those
+      # declarations, so a refusal they lose would otherwise reach applications unseen.
+      # This step runs a script of the repository's own (`release/check-declarations.ts`),
+      # as the step above runs the repository's own `typecheck` script line.
+      - name: Run TypeScript check against the declarations
+        run: bun run typecheck:declarations
+
       - name: Mark TypeScript check result
         if: always()
         uses: actions/github-script@v7

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Instant } from "voltis/datetime";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
 
 describe("Instant.tryFromIso — field range validation", () =>
 {

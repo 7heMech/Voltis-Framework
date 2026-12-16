@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
-import { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
-import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
-import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
-import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
-import { HashManager } from "@voltis/modules/Hashing/HashManager";
-import { getGlobalHashManager, resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import { hashingConfig as fixtureDefaults } from "@voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
+import { HashingConfigBelowMinimumError } from "#voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
+import { HashingConfigInvalidError } from "#voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { HashingConfigMissingError } from "#voltis/modules/Hashing/Errors/HashingConfigMissingError";
+import { HashingFrameworkModule } from "#voltis/modules/Hashing/HashingFrameworkModule";
+import { HashManager } from "#voltis/modules/Hashing/HashManager";
+import { getGlobalHashManager, resetGlobalHashManager } from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import { hashingConfig as fixtureDefaults } from "#voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 // Gate the calibration-enabled case behind `VOLTIS_TEST_SLOW=true` —
 // it runs a real Argon2id benchmark loop and takes several seconds.

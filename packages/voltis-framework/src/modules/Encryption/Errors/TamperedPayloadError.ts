@@ -1,5 +1,5 @@
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import type { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Thrown when authentication fails during decryption — the AEAD

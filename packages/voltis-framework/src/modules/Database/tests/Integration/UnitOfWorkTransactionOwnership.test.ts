@@ -1,24 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { BasketRepository } from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { BasketRepository } from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * A transaction owns what its work stages and queues. A `commit()`

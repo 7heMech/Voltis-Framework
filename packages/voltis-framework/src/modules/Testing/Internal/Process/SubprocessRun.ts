@@ -1,4 +1,4 @@
-import type { SubprocessExit } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessExit } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * One more text a failed {@link SubprocessRun.expectExitCode} shows below

@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { DeadlockDetectedError } from "#voltis/modules/Database/Errors/DeadlockDetectedError";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionOptionsInvalidError } from "#voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { BatchOptions } from "#voltis/modules/Database/Types/BatchOptions";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { DatabaseTransaction } from "#voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
 

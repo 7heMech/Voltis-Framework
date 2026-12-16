@@ -1,4 +1,4 @@
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 
 /**
  * One item of a select list as the builder records it: the output key

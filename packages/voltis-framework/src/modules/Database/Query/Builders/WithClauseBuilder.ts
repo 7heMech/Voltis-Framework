@@ -1,15 +1,15 @@
-import { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
-import { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
-import { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
-import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
-import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import { DeleteQueryBuilder } from "#voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import { InsertQueryBuilder } from "#voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import { MergeUsingStep } from "#voltis/modules/Database/Query/Builders/MergeUsingStep";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import { UpdateQueryBuilder } from "#voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+import type { FromState } from "#voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "#voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { SourceEntryOf, WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { WithNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * What `db().with(...named)` returns: the CTE prefix, waiting for the

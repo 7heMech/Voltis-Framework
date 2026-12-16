@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 
 /**
  * The keep-alive helper's HTTP/1.1 framing, driven against a scripted raw

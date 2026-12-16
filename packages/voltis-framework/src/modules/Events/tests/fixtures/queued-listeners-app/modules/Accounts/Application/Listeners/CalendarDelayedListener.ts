@@ -1,4 +1,4 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
+import { Duration } from "#voltis/modules/DateTime/Duration";
 import type { AccountOpenedEvent } from "../Events/AccountOpenedEvent";
 import { Listener } from "../../../../shared/Application/Listeners/Listener";
 

@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** What the framework hands the email that carries the code for a change of address. */
 export type EmailChangeCodeMailProps = {

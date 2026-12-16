@@ -1,6 +1,6 @@
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import type { ValidationDefinition } from "@voltis/modules/Validation/ValidationDefinition";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import type { ValidationDefinition } from "#voltis/modules/Validation/ValidationDefinition";
 
 /**
  * Type-level inference engine for the validation module.

@@ -1,24 +1,24 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
-import { UserAgentDescriber } from "@voltis/modules/Session/Devices/UserAgentDescriber";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionReservedKeyError } from "@voltis/modules/Session/Errors/SessionReservedKeyError";
-import { SessionUserNotAttachedError } from "@voltis/modules/Session/Errors/SessionUserNotAttachedError";
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import type { FormerSessionKey } from "@voltis/modules/Session/FormerSessionKey";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionIdentifiers } from "@voltis/modules/Session/Internal/SessionIdentifiers";
-import type { SessionIdentity } from "@voltis/modules/Session/Internal/SessionIdentity";
-import type { SessionState } from "@voltis/modules/Session/Internal/SessionState";
-import type { SessionKey } from "@voltis/modules/Session/SessionKey";
-import type { RequestSessionOptions } from "@voltis/modules/Session/Types/RequestSessionOptions";
-import type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import { CsrfTokenNames } from "#voltis/modules/Session/Csrf/CsrfTokenNames";
+import { UserAgentDescriber } from "#voltis/modules/Session/Devices/UserAgentDescriber";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionReservedKeyError } from "#voltis/modules/Session/Errors/SessionReservedKeyError";
+import { SessionUserNotAttachedError } from "#voltis/modules/Session/Errors/SessionUserNotAttachedError";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import type { FormerSessionKey } from "#voltis/modules/Session/FormerSessionKey";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionIdentifiers } from "#voltis/modules/Session/Internal/SessionIdentifiers";
+import type { SessionIdentity } from "#voltis/modules/Session/Internal/SessionIdentity";
+import type { SessionState } from "#voltis/modules/Session/Internal/SessionState";
+import type { SessionKey } from "#voltis/modules/Session/SessionKey";
+import type { RequestSessionOptions } from "#voltis/modules/Session/Types/RequestSessionOptions";
+import type { SessionDevice } from "#voltis/modules/Session/Types/SessionDevice";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 /**
  * The session as one request sees it, handed out by `context.session` on

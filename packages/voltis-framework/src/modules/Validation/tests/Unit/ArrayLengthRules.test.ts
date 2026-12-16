@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * Non-uniqueness array rules (`.min`, `.max`, `.between`, `.size`). The

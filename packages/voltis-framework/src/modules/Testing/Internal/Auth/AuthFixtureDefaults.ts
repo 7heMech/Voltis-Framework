@@ -1,4 +1,4 @@
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
 
 /**
  * Canonical `auth.*` config payload for framework test fixtures.
@@ -13,7 +13,7 @@ import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
  * Re-export this from each fixture's `config/auth.ts`:
  *
  * ```ts
- * export { authConfig } from "@voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
+ * export { authConfig } from "#voltis/modules/Testing/Internal/Auth/AuthFixtureDefaults";
  * ```
  *
  * A fixture that genuinely needs to vary auth config writes its own

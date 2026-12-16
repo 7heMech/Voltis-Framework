@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import { defineMiddlewareAliases } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 describe("MiddlewareAliasKey", () => {
     describe("defineMiddlewareAliases", () => {

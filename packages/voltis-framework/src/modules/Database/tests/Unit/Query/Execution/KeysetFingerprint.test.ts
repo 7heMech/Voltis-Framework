@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { archive, authors, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { KeysetFingerprint } from "#voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { archive, authors, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode, SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * A cursor is bound to the query's SHAPE, never to one evaluation of

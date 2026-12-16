@@ -1,16 +1,16 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { IsoParser } from "#voltis/modules/DateTime/Internal/IsoParser";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { DurationFields } from "#voltis/modules/DateTime/Types/DurationFields";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import type { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import type { ZonedDateTimeOptions } from "#voltis/modules/DateTime/Types/ZonedDateTimeOptions";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import { resolveDefaultLocale, resolveIsoPrecision } from "#voltis/modules/DateTime/Internal/DefaultsResolver";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * A wall-clock value combining a calendar date and a time of day,

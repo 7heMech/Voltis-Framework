@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
-import { countStringLength } from "@voltis/modules/Validation/Internal/stringLength";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
+import { countStringLength } from "#voltis/modules/Validation/Internal/stringLength";
 
 /**
  * The length rules (`.min`, `.max`, `.size`) used to count

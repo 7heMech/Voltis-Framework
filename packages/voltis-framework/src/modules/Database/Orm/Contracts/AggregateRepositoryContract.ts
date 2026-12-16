@@ -1,6 +1,6 @@
-import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
-import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { FindOrFailOptions } from "#voltis/modules/Database/Orm/Types/FindOrFailOptions";
+import type { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
 
 /**
  * What application code may ask of an aggregate repository: its roots

@@ -1,8 +1,8 @@
 import { afterEach } from "bun:test";
 
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
 
 /**
  * Guaranteed teardown for servers started DETACHED — the one process shape

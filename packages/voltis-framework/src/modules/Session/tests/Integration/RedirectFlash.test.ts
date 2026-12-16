@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { SessionNotStartedError } from "@voltis/modules/Session/Errors/SessionNotStartedError";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { SessionNotStartedError } from "#voltis/modules/Session/Errors/SessionNotStartedError";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 /**
  * The redirect helpers that flash through the session, through the real

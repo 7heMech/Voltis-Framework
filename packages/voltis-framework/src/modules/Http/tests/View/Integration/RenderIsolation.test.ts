@@ -3,23 +3,23 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ErrorViewProps } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * Two requests in flight at once, each held open before its page

@@ -77,7 +77,7 @@ A component is a view built where it is placed. Its props are what it needs to d
 ```typescript
 // modules/Calendar/Interface/Views/Components/EventCardView.ts
 type EventCardViewProps = {
-    readonly event: CalendarEventDto;
+    readonly event: CalendarEventDTO;
 };
 
 export class EventCardView extends View<EventCardViewProps>

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
-import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
-import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
-import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
-import type { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+import { ImmutableColumnChangedError } from "#voltis/modules/Database/Errors/ImmutableColumnChangedError";
+import { StaleEntityError } from "#voltis/modules/Database/Errors/StaleEntityError";
+import { UnitOfWorkUnavailableError } from "#voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { UntrackedRowError } from "#voltis/modules/Database/Errors/UntrackedRowError";
+import { UpsertRaceError } from "#voltis/modules/Database/Errors/UpsertRaceError";
+import type { CommitSpansConnectionsError } from "#voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import type {
     CommitSpansConnectionsReason,
     ImmutableColumnKind,
@@ -14,10 +14,10 @@ import type {
     UnitOfWorkUnavailableReason,
     UntrackedRowReason,
     UpsertOperation,
-} from "@voltis/modules/Database/main";
-import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+} from "#voltis/modules/Database/main";
+import type { KeyFinderOperation } from "#voltis/modules/Database/Orm/Types/KeyFinderOperation";
+import type { RepositoryReadOperation } from "#voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The unit of work's type-only unions, member for member, nameable from

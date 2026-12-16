@@ -1,4 +1,4 @@
-import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
+import type { DisambiguationPolicy } from "#voltis/modules/DateTime/Types/DisambiguationPolicy";
 
 /**
  * Per-call options accepted by every `ZonedDateTime` constructor that

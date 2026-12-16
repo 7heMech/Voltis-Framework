@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { UnsafeAttributeNames } from "#voltis/modules/View/Escaping/UnsafeAttributeNames";
 
 /**
  * The attributes a browser runs as script or reads as markup or style,

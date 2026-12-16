@@ -1,4 +1,4 @@
-import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import type { QueryParameters } from "#voltis/modules/Database/Types/QueryParameters";
 
 /**
  * One statement in a batch: SQL text plus its own bound parameters,

@@ -1,9 +1,9 @@
-import type { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
-import type { GuestRefusal } from "@voltis/modules/Auth/Internal/GuestRefusal";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { AuthLifecycle } from "#voltis/modules/Auth/AuthLifecycle";
+import type { GuestRefusal } from "#voltis/modules/Auth/Internal/GuestRefusal";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 
 /**
  * Refuses a guest: the route it runs on needs a signed-in user. It is

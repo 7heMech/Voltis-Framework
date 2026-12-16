@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { AesCbcHmacDriver } from "@voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { AesCbcHmacDriver } from "#voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 function makeDriver(hmac: CbcHmacAlgorithm = CbcHmacAlgorithm.Sha256): AesCbcHmacDriver
 {

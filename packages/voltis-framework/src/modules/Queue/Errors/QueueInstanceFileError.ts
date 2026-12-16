@@ -1,5 +1,5 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import type { QueueInstanceFile, QueueInstanceFileProblem } from "@voltis/modules/Queue/Types/QueueInstanceFileProblem";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import type { QueueInstanceFile, QueueInstanceFileProblem } from "#voltis/modules/Queue/Types/QueueInstanceFileProblem";
 
 /**
  * One of the queue supervisor's instance files, its lock (`queue.pid`) or

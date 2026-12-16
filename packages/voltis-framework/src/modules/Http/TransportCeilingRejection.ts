@@ -1,4 +1,4 @@
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
 
 /**
  * Recognises Bun's transport-ceiling rejection — the error a request-body

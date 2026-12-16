@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** A job that will not run again unless someone retries it. */
 export type FailedJobRow = {

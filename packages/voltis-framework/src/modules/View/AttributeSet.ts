@@ -1,8 +1,8 @@
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAttributeNameError";
-import { UnsafeAttributeNames } from "@voltis/modules/View/Escaping/UnsafeAttributeNames";
-import type { AttributeEntry } from "@voltis/modules/View/Types/AttributeEntry";
-import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { InvalidAttributeNameError } from "#voltis/modules/View/Errors/InvalidAttributeNameError";
+import { UnsafeAttributeNames } from "#voltis/modules/View/Escaping/UnsafeAttributeNames";
+import type { AttributeEntry } from "#voltis/modules/View/Types/AttributeEntry";
+import type { AttributeMap } from "#voltis/modules/View/Types/AttributeMap";
 
 /**
  * What a view's `attributes()` returns: a set of attributes to write

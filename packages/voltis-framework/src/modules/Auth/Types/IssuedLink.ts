@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * What asking the link store for a new link came to:

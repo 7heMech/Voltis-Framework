@@ -1,47 +1,48 @@
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { Router } from "@voltis/modules/Http/main";
-import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { ScheduleRegistrationWindow } from "@voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
-import { ServerManager } from "@voltis/modules/Server/ServerManager";
-import { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { SessionLifecycle } from "@voltis/modules/Session/SessionLifecycle";
-import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
-import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { Application } from "@voltis/modules/System/Application";
-import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
-import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
-import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
-import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
-import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
-import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
-import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import type { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { DependencyMapCompiler } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { CompiledDependencyMapArtefacts } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { ListenerRegistrationWindow } from "#voltis/modules/Events/ListenerRegistrationWindow";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { Router } from "#voltis/modules/Http/main";
+import { InputTransformGlobalRegistry } from "#voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { ScheduleRegistrationWindow } from "#voltis/modules/Queue/Scheduling/ScheduleRegistrationWindow";
+import { ServerManager } from "#voltis/modules/Server/ServerManager";
+import { AuthLifecycle } from "#voltis/modules/Auth/AuthLifecycle";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { SessionLifecycle } from "#voltis/modules/Session/SessionLifecycle";
+import type { HttpServerStopOptions } from "#voltis/modules/Server/HttpServer";
+import type { ServerInstanceRecorder } from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { Application } from "#voltis/modules/System/Application";
+import type { ModuleShutdownFailure } from "#voltis/modules/System/Shutdown/ShutdownReport";
+import type { ShutdownBudget } from "#voltis/modules/System/Shutdown/ShutdownBudget";
+import type { CompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
+import { getCompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
+import { CompiledDependencyMapHydrator } from "#voltis/modules/System/CompiledDependencyMapHydrator";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { ModuleDiscoverer } from "#voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import { ModuleLoader } from "#voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "#voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import type { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
 
 export type SystemKernelOptions = {
     readonly basePath: string;
@@ -295,6 +296,13 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(BracketKeyExpander)
             : new BracketKeyExpander();
 
+        // The JSON body guard, registered by HttpFrameworkModule from the
+        // http.jsonBody limits. A minimal kernel with no HttpFrameworkModule
+        // leaves it out, and the server holds bodies to the default limits.
+        const jsonBodyShapeGuard = this.serviceContainer.has(JsonBodyShapeGuard)
+            ? await this.serviceContainer.resolve(JsonBodyShapeGuard)
+            : undefined;
+
         // The session system, registered by SessionFrameworkModule and
         // threaded into the server like the cookie manager: the kernel
         // finalises each request's session through it, and each request's
@@ -366,6 +374,7 @@ export class SystemKernel
             errorViews: this.errorViews,
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
+            jsonBodyShapeGuard: jsonBodyShapeGuard,
             streamingConfig: streamingConfig,
             sessionBinding: sessionBinding,
             authBinding: authBinding,

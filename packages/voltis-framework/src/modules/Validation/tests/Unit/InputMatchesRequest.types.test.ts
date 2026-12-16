@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
 // Through the module's own entry, so the type-check fails if voltis/validation stops exporting it.
-import type { InputMatchesRequest } from "@voltis/modules/Validation/main";
+import type { InputMatchesRequest } from "#voltis/modules/Validation/main";
 
 /*
  * `InputMatchesRequest` holds a type written for the browser, what a

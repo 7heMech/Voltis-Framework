@@ -1,4 +1,4 @@
-import type { ForwardedElement } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
+import type { ForwardedElement } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
 
 /**
  * The immutable result of parsing an RFC 7239 `Forwarded` header: its

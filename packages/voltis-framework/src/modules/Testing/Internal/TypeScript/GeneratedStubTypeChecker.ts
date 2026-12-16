@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import ts from "typescript";
+
 /**
  * The named outcome of one type-check run. `diagnostics` carries tsc's own
  * output verbatim so a failing suite shows the real compiler errors, not a
@@ -28,13 +30,15 @@ export type StubTypeCheckResult =
  *     fresh temp directory shaped as a minimal userland project.
  *   - `voltis/<subpath>` aliases are derived from the framework
  *     package.json's OWN `exports` map at check time, so the alias set can
- *     never drift from what a real app resolves. `@voltis/*` maps to the
- *     framework `src/` for the internal imports those entry points pull in.
+ *     never drift from what a real app resolves. The internal `#voltis/*`
+ *     imports those entry points pull in get no alias: the framework's
+ *     files are read where they sit, and resolve them through the
+ *     framework package.json's `imports`, as they do in an installed app.
  *   - Compiler options mirror the userland template
  *     (`packages/create-voltis/template/tsconfig.json`): the stub must
  *     compile under the settings a freshly scaffolded app actually uses.
- *     Resolution differs by necessity — the `voltis/*` and `@voltis/*`
- *     aliases stand in for the app's `node_modules`. The template's own
+ *     Resolution differs by necessity — the `voltis/*` aliases stand in
+ *     for the app's `node_modules`. The template's own
  *     aliases (`@app/*` … `@bootstrap/*`) are read from its tsconfig at
  *     check time and resolve inside the temp project, so a stub that
  *     imports the app's shared bases or another generated file compiles
@@ -160,7 +164,6 @@ export class GeneratedStubTypeChecker
                 typeRoots: [joinPath(frameworkRootPath, "node_modules", "@types")],
                 paths: {
                     ...await this.buildVoltisAliasPaths(frameworkRootPath),
-                    "@voltis/*": [joinPath(frameworkRootPath, "src", "*")],
                     ...await this.readTemplateAliasPaths(frameworkRootPath),
                 },
                 ...compilerOptionOverrides,
@@ -187,7 +190,7 @@ export class GeneratedStubTypeChecker
         const templateResourcesTsconfigPath = joinPath(
             frameworkRootPath, "..", "create-voltis", "template", "tsconfig.resources.json"
         );
-        const templateResourcesTsconfig = await Bun.file(templateResourcesTsconfigPath).json() as {
+        const templateResourcesTsconfig = this.readTsconfig(templateResourcesTsconfigPath) as {
             readonly compilerOptions: Record<string, unknown> & { readonly paths: Record<string, string[]> };
             readonly include: readonly string[];
         };
@@ -243,11 +246,27 @@ export class GeneratedStubTypeChecker
     private async readTemplateAliasPaths(frameworkRootPath: string): Promise<Record<string, string[]>>
     {
         const templateTsconfigPath = joinPath(frameworkRootPath, "..", "create-voltis", "template", "tsconfig.json");
-        const templateTsconfig = await Bun.file(templateTsconfigPath).json() as {
+        const templateTsconfig = this.readTsconfig(templateTsconfigPath) as {
             readonly compilerOptions: { readonly paths: Record<string, string[]> };
         };
 
         return templateTsconfig.compilerOptions.paths;
+    }
+
+    /**
+     * A tsconfig file's content. A tsconfig may hold comments, which a
+     * plain JSON read refuses, so it is read as the compiler reads it.
+     */
+    private readTsconfig(tsconfigPath: string): unknown
+    {
+        const readResult = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+
+        if (readResult.error !== undefined)
+        {
+            throw new Error(`${tsconfigPath} could not be read as a tsconfig.`);
+        }
+
+        return readResult.config as unknown;
     }
 
     private async runTypeScriptCompiler(projectPath: string): Promise<StubTypeCheckResult>

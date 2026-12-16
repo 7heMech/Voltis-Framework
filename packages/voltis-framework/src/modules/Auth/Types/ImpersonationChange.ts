@@ -1,5 +1,5 @@
-import type { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
+import type { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
 
 /**
  * What one request changed about its session's impersonation, read

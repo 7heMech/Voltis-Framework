@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveSessionStore } from "#voltis/modules/Testing/Internal/Session/LiveSessionStore";
 
 // The prune on real Postgres, at a size that takes more than one chunk:
 // the database driver deletes 5,000 sessions per statement, asks whether

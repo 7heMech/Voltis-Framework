@@ -1,23 +1,23 @@
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { bigserial } from "@voltis/modules/Database/Schema/Helpers/bigserial";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
-import { varchar } from "@voltis/modules/Database/Schema/Helpers/varchar";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { bigserial } from "#voltis/modules/Database/Schema/Helpers/bigserial";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { doublePrecision } from "#voltis/modules/Database/Schema/Helpers/doublePrecision";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { smallint } from "#voltis/modules/Database/Schema/Helpers/smallint";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { tsvector } from "#voltis/modules/Database/Schema/Helpers/tsvector";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { uuidPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import { varchar } from "#voltis/modules/Database/Schema/Helpers/varchar";
 
 /**
  * The table declarations the database validation rule suites share:

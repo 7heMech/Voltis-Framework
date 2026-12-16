@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionDevice } from "@voltis/modules/Session/Types/SessionDevice";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionDevice } from "#voltis/modules/Session/Types/SessionDevice";
 
 /**
  * One of a user's live sessions, as `SessionManager.listForUser()`

@@ -1,10 +1,10 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ContentSecurityPolicyNonce } from "#voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
 
 /**
  * The context of a view rendered for an HTTP response: what the view's

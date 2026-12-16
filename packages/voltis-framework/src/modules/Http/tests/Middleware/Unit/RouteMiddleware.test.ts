@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { cloneRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/cloneRouteMiddlewareDefinition";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Helpers/isRouteMiddlewareKey";
-import { asResolvedMiddlewareReference } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareReference";
-import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
-import { UnresolvedMiddlewareKeyLocation } from "@voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
-import { UnresolvedMiddlewareKeyError } from "@voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
-import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { cloneRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/cloneRouteMiddlewareDefinition";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { isRouteMiddlewareKey } from "#voltis/modules/Http/Routing/Helpers/isRouteMiddlewareKey";
+import { asResolvedMiddlewareReference } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareReference";
+import { asResolvedMiddlewareIdentity } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
+import { UnresolvedMiddlewareKeyLocation } from "#voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
+import { UnresolvedMiddlewareKeyError } from "#voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
+import { defineMiddlewareGroups } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 class ExampleMiddleware extends Middleware
 {

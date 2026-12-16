@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { InvalidBackoffError } from "@voltis/modules/Job/Errors/InvalidBackoffError";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { InvalidBackoffError } from "#voltis/modules/Job/Errors/InvalidBackoffError";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `Backoff` says how long a job waits before its next attempt: the same

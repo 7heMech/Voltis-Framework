@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { CacheValidator } from "@voltis/modules/Container/Cache/CacheValidator";
+import { CacheValidator } from "#voltis/modules/Container/Cache/CacheValidator";
 import type {
     DependencyMapCacheFile,
     DependencyMapCacheFileEntry,
-} from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+} from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { dependencyMapCacheSchemaVersion } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
 
 function createCacheFile(entries: readonly DependencyMapCacheFileEntry[]): DependencyMapCacheFile
 {

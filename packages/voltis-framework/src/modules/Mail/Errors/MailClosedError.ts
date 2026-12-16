@@ -1,4 +1,4 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when a mail is sent, queued or previewed after the application

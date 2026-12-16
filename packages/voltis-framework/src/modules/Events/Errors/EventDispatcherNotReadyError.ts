@@ -1,4 +1,4 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
 
 /**
  * Thrown when an event is dispatched before the registration window

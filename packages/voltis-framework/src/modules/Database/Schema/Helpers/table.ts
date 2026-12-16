@@ -1,11 +1,11 @@
-import { TableConstraintResolver } from "@voltis/modules/Database/Schema/Constraints/TableConstraintResolver";
-import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { OnlyTimestampKeys } from "@voltis/modules/Database/Schema/Types/OnlyTimestampKeys";
-import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
-import type { TableMarks } from "@voltis/modules/Database/Schema/Types/TableMarks";
-import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOptions";
+import { TableConstraintResolver } from "#voltis/modules/Database/Schema/Constraints/TableConstraintResolver";
+import { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { OnlyTimestampKeys } from "#voltis/modules/Database/Schema/Types/OnlyTimestampKeys";
+import type { Table } from "#voltis/modules/Database/Schema/Types/Table";
+import type { TableMarks } from "#voltis/modules/Database/Schema/Types/TableMarks";
+import type { TableOptions } from "#voltis/modules/Database/Schema/Types/TableOptions";
 
 /**
  * Declares a table: one typed column reference per property plus the

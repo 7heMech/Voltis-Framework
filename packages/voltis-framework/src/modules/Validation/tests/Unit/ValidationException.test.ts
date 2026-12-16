@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Pins the channel-agnostic contract of `ValidationException`:

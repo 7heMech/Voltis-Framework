@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { InvalidRequestIdConfigError } from "@voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
+import { InvalidRequestIdConfigError } from "#voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
 
 /**
  * `RequestIdPolicy` is what the `http.requestId` block of `config/http.ts`

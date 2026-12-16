@@ -1,4 +1,4 @@
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 /**
  * The per-route input-transform metadata holder. Mirrors the `excluded`

@@ -1,18 +1,18 @@
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
 import type {
     MailConfigShape,
     MailerConfig,
     MailHistoryConfig,
     MailQueueConfig,
     SmtpMailerConfig,
-} from "@voltis/modules/Mail/Config/MailConfig";
-import { MailDriverName } from "@voltis/modules/Mail/Enums/MailDriverName";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
-import { MailConfigInvalidError } from "@voltis/modules/Mail/Errors/MailConfigInvalidError";
-import { MailHistorySchemaSql } from "@voltis/modules/Mail/History/MailHistorySchemaSql";
-import { MailValueDomain } from "@voltis/modules/Mail/Internal/MailValueDomain";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
+} from "#voltis/modules/Mail/Config/MailConfig";
+import { MailDriverName } from "#voltis/modules/Mail/Enums/MailDriverName";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { InvalidMailAddressError } from "#voltis/modules/Mail/Errors/InvalidMailAddressError";
+import { MailConfigInvalidError } from "#voltis/modules/Mail/Errors/MailConfigInvalidError";
+import { MailHistorySchemaSql } from "#voltis/modules/Mail/History/MailHistorySchemaSql";
+import { MailValueDomain } from "#voltis/modules/Mail/Internal/MailValueDomain";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
 
 /**
  * Checks the `mail.*` tree at boot, so a mistake surfaces as a clear

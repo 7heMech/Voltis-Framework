@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
-import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
-import { ErrorResult, OkResult } from "@voltis/modules/Utilities/Result/Result";
+import { ConfigKeyMissingError } from "#voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNamespaceCollisionError } from "#voltis/modules/Config/ConfigNamespaceCollisionError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { ConfigSetError } from "#voltis/modules/Config/ConfigSetError";
+import { ErrorResult, OkResult } from "#voltis/modules/Utilities/Result/Result";
 
 function createPopulatedRepository(): ConfigRepository
 {

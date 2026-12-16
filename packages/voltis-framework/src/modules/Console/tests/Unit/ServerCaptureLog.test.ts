@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
 
 /**
  * ServerCaptureLog is the detached child's raw stdio destination. These

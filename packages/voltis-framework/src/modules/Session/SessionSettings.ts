@@ -1,7 +1,7 @@
-import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
-import { SessionSameSite } from "@voltis/modules/Session/Enums/SessionSameSite";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionValueDomain } from "@voltis/modules/Session/Internal/SessionValueDomain";
+import type { SessionConfigShape } from "#voltis/modules/Session/Config/SessionConfig";
+import { SessionSameSite } from "#voltis/modules/Session/Enums/SessionSameSite";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionValueDomain } from "#voltis/modules/Session/Internal/SessionValueDomain";
 
 /**
  * The session's settings as the module reads them: `config/session.ts`

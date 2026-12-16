@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { EnvReader } from "@voltis/modules/Config/Env/EnvReader";
+import { EnvReader } from "#voltis/modules/Config/Env/EnvReader";
 
 const TEST_VARIABLE_NAME = "__VOLTIS_ENVREADER_TEST__";
 

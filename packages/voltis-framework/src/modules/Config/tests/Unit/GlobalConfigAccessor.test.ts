@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConfigNotBootstrappedError } from "#voltis/modules/Config/ConfigNotBootstrappedError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     endConfigFileLoadingPhase,
     getGlobalConfigRepository,
@@ -11,7 +11,7 @@ import {
     setGlobalValidatedEnv,
     startConfigFileLoadingPhase,
     tryGetGlobalConfigRepository,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
 
 describe("GlobalConfigAccessor", () => {
     afterEach(() => {

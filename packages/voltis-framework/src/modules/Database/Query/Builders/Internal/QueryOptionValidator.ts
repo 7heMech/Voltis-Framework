@@ -1,5 +1,5 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TimerDelayCeiling } from "#voltis/modules/Database/Internal/TimerDelayCeiling";
 
 /**
  * Validates the builder's per-call numeric options against their honest

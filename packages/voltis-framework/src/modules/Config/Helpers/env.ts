@@ -1,8 +1,8 @@
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
 import {
     getGlobalValidatedEnv,
     isCurrentlyLoadingConfigFiles,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
 
 export function env<ValueType = unknown>(variableName: string): ValueType | undefined;
 export function env<ValueType = unknown>(variableName: string, defaultValue: ValueType): ValueType;

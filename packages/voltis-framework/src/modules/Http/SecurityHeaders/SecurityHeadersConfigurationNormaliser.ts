@@ -1,7 +1,7 @@
-import { isXFrameOption, XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
-import { isReferrerPolicy, ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
-import { InvalidSecurityHeadersConfigError } from "@voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
+import { isXFrameOption, XFrameOption } from "#voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+import { isReferrerPolicy, ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { SecurityHeaderName } from "#voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
+import { InvalidSecurityHeadersConfigError } from "#voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
 import type {
     HttpSecurityHeadersConfigShape,
     HttpSecurityHeadersCspConfigShape,
@@ -9,7 +9,7 @@ import type {
     NormalisedHstsPolicy,
     NormalisedSecurityHeadersPolicy,
     SecurityHeaderPair,
-} from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+} from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 
 /*
  * The shape a configured policy string must take: RFC 9110 field-content —

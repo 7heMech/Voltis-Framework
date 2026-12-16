@@ -1,4 +1,4 @@
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
 
 /**
  * The single write funnel for console output. Owns the two streams and

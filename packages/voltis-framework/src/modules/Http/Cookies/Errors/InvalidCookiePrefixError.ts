@@ -1,4 +1,4 @@
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
 
 /**
  * Thrown when a cookie whose name carries a browser-enforced security prefix

@@ -2,13 +2,13 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { UncaughtFailureOrigin } from "@voltis/modules/System/Enums/UncaughtFailureOrigin";
-import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
-import { UncaughtFailureGuard } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureGuard";
-import { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { UncaughtFailureOrigin } from "#voltis/modules/System/Enums/UncaughtFailureOrigin";
+import { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import { UncaughtFailureGuard } from "#voltis/modules/System/UncaughtFailures/UncaughtFailureGuard";
+import { UncaughtFailureReporter } from "#voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
 
 /**
  * What the uncaught-failure guard decides for each failure no kernel

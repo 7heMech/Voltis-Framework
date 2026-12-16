@@ -1,5 +1,5 @@
-import type { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * Hand-rolled global slot backing the static `Clock` facade and the

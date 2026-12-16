@@ -1,20 +1,20 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { JsonLeafExpression } from "@voltis/modules/Database/Query/Expressions/JsonLeafExpression";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
-import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { JsonbOperators } from "@voltis/modules/Database/Query/Expressions/Types/JsonbOperators";
-import type { OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BindNodes } from "#voltis/modules/Database/Query/Expressions/Internal/BindNodes";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { JsonLeafExpression } from "#voltis/modules/Database/Query/Expressions/JsonLeafExpression";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { SqlTypeNodeFactory } from "#voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import type { BindNode, ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { JsonbOperators } from "#voltis/modules/Database/Query/Expressions/Types/JsonbOperators";
+import type { OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { SingleColumnQuery } from "#voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 
 /** What distinguishes a `json` value from a `jsonb` one at runtime. */
 export type JsonExpressionOptions = {

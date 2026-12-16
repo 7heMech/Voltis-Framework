@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { EntityOwnership } from "#voltis/modules/Domain/Internal/EntityOwnership";
 
 /**
  * The seam through which an entity, as it is constructed, is claimed

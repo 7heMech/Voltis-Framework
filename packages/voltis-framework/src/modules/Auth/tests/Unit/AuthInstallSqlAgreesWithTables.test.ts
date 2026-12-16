@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { VerificationCodesTable } from "@voltis/modules/Auth/Codes/VerificationCodesTable";
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthTableMismatchError } from "@voltis/modules/Auth/Errors/AuthTableMismatchError";
-import { AuthSchemaSql } from "@voltis/modules/Auth/Install/AuthSchemaSql";
-import { AuthConfigValidator } from "@voltis/modules/Auth/Internal/AuthConfigValidator";
-import { AuthLinksTable } from "@voltis/modules/Auth/Links/AuthLinksTable";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { VerificationCodesTable } from "#voltis/modules/Auth/Codes/VerificationCodesTable";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthTableMismatchError } from "#voltis/modules/Auth/Errors/AuthTableMismatchError";
+import { AuthSchemaSql } from "#voltis/modules/Auth/Install/AuthSchemaSql";
+import { AuthConfigValidator } from "#voltis/modules/Auth/Internal/AuthConfigValidator";
+import { AuthLinksTable } from "#voltis/modules/Auth/Links/AuthLinksTable";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 /**
  * Drift guard between two things written apart: the SQL the install

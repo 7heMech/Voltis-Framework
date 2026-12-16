@@ -1,5 +1,5 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { TransactionSettledWork } from "@voltis/modules/Database/Types/TransactionSettledWork";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { TransactionSettledWork } from "#voltis/modules/Database/Types/TransactionSettledWork";
 
 /**
  * Work reached a transaction after it settled; `work` names which.

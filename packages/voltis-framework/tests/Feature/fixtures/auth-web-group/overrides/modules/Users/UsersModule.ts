@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/Users/UsersModule.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 import { users } from "./Infrastructure/Persistence/Schema/UsersTable";
 
 /**

@@ -3,9 +3,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
-import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
-import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
+import { PortInUseError } from "#voltis/modules/Server/Errors/PortInUseError";
+import { ServerAlreadyRunningError } from "#voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ServerError } from "#voltis/modules/Server/Errors/ServerError";
 
 /**
  * The Server module's public surface (`voltis/server`): the typed error
@@ -16,7 +16,7 @@ import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
  */
 describe("Server module public API (voltis/server)", () => {
     test("the barrel re-exports the canonical error family by identity — ServerError, ServerAlreadyRunningError, PortInUseError", async () => {
-        const serverPublicApi = await import("@voltis/modules/Server/main");
+        const serverPublicApi = await import("#voltis/modules/Server/main");
 
         // Identity, not shape: userland instanceof checks only work if
         // the barrel hands out the very same class references the

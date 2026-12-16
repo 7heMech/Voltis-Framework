@@ -1,5 +1,5 @@
-import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpExceptionOptions } from "@voltis/modules/Http/Types/HttpExceptionOptions";
+import type { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpExceptionOptions } from "#voltis/modules/Http/Types/HttpExceptionOptions";
 
 export class HttpException extends Error
 {

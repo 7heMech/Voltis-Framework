@@ -1,8 +1,8 @@
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import type { FrameworkJobQueueRoutines } from "@voltis/modules/Queue/Types/FrameworkJobQueueRoutines";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import type { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import type { FrameworkJobQueueRoutines } from "#voltis/modules/Queue/Types/FrameworkJobQueueRoutines";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /**
  * Queues and schedules the framework's own jobs, for framework code alone.

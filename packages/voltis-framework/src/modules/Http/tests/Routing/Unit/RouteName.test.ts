@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
+import { InvalidRouteNameError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 
 /**
  * `RouteName.merge(parentName, childName)` composes a route's addressable full

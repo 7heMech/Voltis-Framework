@@ -1,6 +1,6 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * Emit the log entry described by an `ExceptionReport` for the job

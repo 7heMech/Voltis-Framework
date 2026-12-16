@@ -1,6 +1,6 @@
-import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
+import { BooleanField } from "#voltis/modules/Validation/Fields/BooleanField";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { NumberField } from "#voltis/modules/Validation/Fields/NumberField";
 
 /**
  * Pre-coerces stringly-typed values (from query strings and form-encoded

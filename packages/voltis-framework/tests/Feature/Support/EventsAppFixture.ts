@@ -1,5 +1,5 @@
 import { join as joinPath } from "node:path";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 /**

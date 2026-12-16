@@ -1,14 +1,14 @@
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { QueueWorkerOptionParser } from "@voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { WorkerReporter } from "@voltis/modules/Queue/Supervisor/WorkerReporter";
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
-import { TerminationCause } from "@voltis/modules/System/Enums/TerminationCause";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { QueueWorkerOptionParser } from "#voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { WorkerReporter } from "#voltis/modules/Queue/Supervisor/WorkerReporter";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import { TerminationCause } from "#voltis/modules/System/Enums/TerminationCause";
 
 /**
  * Implements `voltis queue:work`: one queue worker in the foreground, taking

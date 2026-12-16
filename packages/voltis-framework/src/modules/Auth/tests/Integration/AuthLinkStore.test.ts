@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { AuthLinkKind } from "@voltis/modules/Auth/Enums/AuthLinkKind";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
-import { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import { AuthLinkStore } from "@voltis/modules/Auth/Links/AuthLinkStore";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { IssuedLink } from "@voltis/modules/Auth/Types/IssuedLink";
-import type { LockedUserRow } from "@voltis/modules/Auth/Types/LockedUserRow";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { AuthLinkKind } from "#voltis/modules/Auth/Enums/AuthLinkKind";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthTableMissingError } from "#voltis/modules/Auth/Errors/AuthTableMissingError";
+import { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import { AuthLinkStore } from "#voltis/modules/Auth/Links/AuthLinkStore";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { IssuedLink } from "#voltis/modules/Auth/Types/IssuedLink";
+import type { LockedUserRow } from "#voltis/modules/Auth/Types/LockedUserRow";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthModuleBoot } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { FakeOrmStatement } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * The store of the two tables of mailed links, the reset links and the

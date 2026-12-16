@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { ConfigurableUsersTable } from "@voltis/modules/Auth/Types/ConfigurableUsersTable";
-import type { NewUser } from "@voltis/modules/Auth/Types/NewUser";
-import type { UsersTableNotDeclared } from "@voltis/modules/Auth/Types/UsersTableNotDeclared";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
-import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { ConfigurableUsersTable } from "#voltis/modules/Auth/Types/ConfigurableUsersTable";
+import type { NewUser } from "#voltis/modules/Auth/Types/NewUser";
+import type { UsersTableNotDeclared } from "#voltis/modules/Auth/Types/UsersTableNotDeclared";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import type { Equal, Expect } from "#voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The types `userColumns()` gives a users table, and the compile errors

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as HttpMain from "@voltis/modules/Http/main";
-import { Cookie, CookieSameSite, CookieProtection } from "@voltis/modules/Http/main";
+import * as HttpMain from "#voltis/modules/Http/main";
+import { Cookie, CookieSameSite, CookieProtection } from "#voltis/modules/Http/main";
 
 /**
  * Export-discipline guard for the cookie surface of `Http/main.ts`.

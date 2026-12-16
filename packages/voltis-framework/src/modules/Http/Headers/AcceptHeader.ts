@@ -1,5 +1,5 @@
-import { AcceptHeaderParser } from "@voltis/modules/Http/Headers/AcceptHeaderParser";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { AcceptHeaderParser } from "#voltis/modules/Http/Headers/AcceptHeaderParser";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
 
 interface MediaRange
 {

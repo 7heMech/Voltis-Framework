@@ -1,9 +1,9 @@
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
-import { resourceForTableStub, resourceStub } from "@voltis/modules/Console/Generators/Stubs/resourceStub";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { NamedTableDeclaration } from "#voltis/modules/Console/Generators/NamedTableDeclaration";
+import { resourceForTableStub, resourceStub } from "#voltis/modules/Console/Generators/Stubs/resourceStub";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:resource` — scaffolds an API resource into

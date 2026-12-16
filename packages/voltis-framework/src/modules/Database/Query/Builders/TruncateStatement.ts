@@ -1,11 +1,11 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { ExplainPlan } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { StatementNode, TruncateStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { StatementBuilder } from "#voltis/modules/Database/Query/Builders/StatementBuilder";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { ExplainPlan } from "#voltis/modules/Database/Query/Execution/Types/ExplainPlan";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { StatementNode, TruncateStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { TruncateOptions } from "#voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 /**
  * `truncate(table, options)`: write-natured, no `where` to guard, the

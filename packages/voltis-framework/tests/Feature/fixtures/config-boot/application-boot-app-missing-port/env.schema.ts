@@ -1,4 +1,4 @@
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 // Mirrors the application-boot fixture's schema so env validation passes
 // with defaults. The `app` namespace this fixture's tests probe comes

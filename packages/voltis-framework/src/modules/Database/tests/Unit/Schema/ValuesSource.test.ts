@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
-import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
-import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { valuesSource } from "#voltis/modules/Database/Schema/Helpers/valuesSource";
+import type { GeneratedExpression } from "#voltis/modules/Database/Schema/Types/GeneratedExpression";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlSpliceable } from "#voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * A `VALUES` list standing as a row source. Its column builders exist

@@ -1,4 +1,4 @@
-import type { AuthInstallationGap } from "@voltis/modules/Auth/Enums/AuthInstallationGap";
+import type { AuthInstallationGap } from "#voltis/modules/Auth/Enums/AuthInstallationGap";
 
 /**
  * One thing signing in needs that the app does not have yet, as an

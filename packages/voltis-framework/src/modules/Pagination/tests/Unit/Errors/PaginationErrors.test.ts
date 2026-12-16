@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigMissingError } from "#voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
 
 /**
  * One row per concrete error class: how to construct a representative
@@ -126,7 +127,7 @@ describe("Pagination module errors", () => {
     });
 
     describe("PaginationConfigMissingError — a required key absent at boot", () => {
-        test("carries the missing key and points the developer at config/pagination.ts and the template to copy", () => {
+        test("carries the missing key and points the developer at config/pagination.ts and where a complete one is", () => {
             const error = new PaginationConfigMissingError("pagination.maxSize");
 
             expect(error.missingKey).toBe("pagination.maxSize");
@@ -134,8 +135,7 @@ describe("Pagination module errors", () => {
                 "Required Pagination config key 'pagination.maxSize' is not set. " +
                 "The Pagination module needs a 'config/pagination.ts' file in your app, " +
                 "exporting the cursor protection and the page-size default and ceiling. " +
-                "Copy the template at 'packages/create-voltis/template/config/pagination.ts' " +
-                "into your app's 'config/' directory and reboot."
+                StarterConfigFile.whereToFind("pagination.ts")
             );
         });
     });

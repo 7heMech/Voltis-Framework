@@ -135,7 +135,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 ### Cross-origin and request limits
 
 - [CORS](./cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides.
-- [Request size limits](./request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, and the `413` contract.
+- [Request size limits](./request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, and the `http.jsonBody` limits on a JSON body's shape.
 
 ---
 

@@ -1,5 +1,5 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * What `.default(...)` recorded: a value or an expression (`now()`).

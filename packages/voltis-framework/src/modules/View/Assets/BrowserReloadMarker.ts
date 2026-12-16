@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname as dirnamePath } from "node:path";
 
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
 
 /**
  * The file through which the `dev` command tells the Vite plugin to

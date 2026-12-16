@@ -1,8 +1,8 @@
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { UnusableTableMessage } from "#voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown when the session table's name reaches something the session

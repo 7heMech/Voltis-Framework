@@ -1,5 +1,5 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Job } from "#voltis/modules/Application/Job";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * A job that logs one record and nothing else, for the cases that read

@@ -2,11 +2,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { NoActiveRequestScopeError } from "#voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
 
 /**
  * Unit coverage for the ambient frame carrier itself: run/read

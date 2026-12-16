@@ -1,5 +1,5 @@
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for this auth email that writes, beside each value the

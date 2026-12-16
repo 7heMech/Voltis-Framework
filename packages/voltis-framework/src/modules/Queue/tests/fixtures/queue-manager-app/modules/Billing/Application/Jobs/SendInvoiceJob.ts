@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 import { QueuedWorkLog } from "../Services/QueuedWorkLog";
 
 export type SendInvoicePayload = {

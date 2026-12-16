@@ -5,8 +5,8 @@ import {
     Resource,
     ResourceError,
     ResourceInvocationError,
-} from "@voltis/modules/Http/main";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+} from "#voltis/modules/Http/main";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 type Post = { readonly id: number; readonly title: string };
 type Author = { readonly name: string };

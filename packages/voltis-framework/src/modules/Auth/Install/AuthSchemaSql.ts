@@ -1,8 +1,8 @@
-import { UserIdReferenceColumn } from "@voltis/modules/Auth/Schema/UserIdReferenceColumn";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { UserIdReferenceColumn } from "#voltis/modules/Auth/Schema/UserIdReferenceColumn";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * The one source of the SQL behind auth's tables, which

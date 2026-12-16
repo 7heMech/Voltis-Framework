@@ -1,5 +1,5 @@
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { StoredUserRow } from "@voltis/modules/Auth/Types/StoredUserRow";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { StoredUserRow } from "#voltis/modules/Auth/Types/StoredUserRow";
 
 /**
  * Makes the copy of a users row that the framework hands out as a

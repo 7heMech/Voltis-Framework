@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import type { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import { ActiveRequestRegistry } from "#voltis/modules/Server/ActiveRequestRegistry";
 
 /**
  * `ActiveRequestRegistry` is the server's ledger of in-flight requests: the

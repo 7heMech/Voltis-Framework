@@ -1,4 +1,4 @@
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 // PROBE_LOG_OUTPUT decides where the app's log records go: `none` (the
 // default) for a case's in-process boot, which must stay out of the test

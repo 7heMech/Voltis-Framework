@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
-import { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
-import { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
-import type { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { bindController } from "#voltis/modules/Http/Controllers/ControllerBinder";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { FallbackRouteScope } from "#voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+import { DuplicateFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
+import { ScopedFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+import type { RouteGroupRegistrar } from "#voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * An application has one fallback route, which answers a `GET` or a

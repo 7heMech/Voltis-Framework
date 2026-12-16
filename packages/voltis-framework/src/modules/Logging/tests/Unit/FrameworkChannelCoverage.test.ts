@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative, sep } from "node:path";
 
-import { FRAMEWORK_CHANNELS, isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
+import { FRAMEWORK_CHANNELS, isFrameworkChannel } from "#voltis/modules/Logging/FrameworkChannels";
 
 /**
  * This test file pins the invariant that **every log record framework code

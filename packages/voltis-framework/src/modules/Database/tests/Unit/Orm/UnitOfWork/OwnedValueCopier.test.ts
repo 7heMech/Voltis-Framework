@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
-import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/OwnedObjectLookup";
-import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
+import { UncopyableEntityError } from "#voltis/modules/Database/Errors/UncopyableEntityError";
+import { OwnedValueCopier } from "#voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { OwnedObjectLookup } from "#voltis/modules/Database/Orm/Types/OwnedObjectLookup";
+import type { RequestOwnership } from "#voltis/modules/Database/Orm/Types/RequestOwnership";
 
 /**
  * The copier behind the way into an object a request owns — every value

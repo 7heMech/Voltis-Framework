@@ -1,9 +1,9 @@
-import { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
-import { RelationArguments } from "@voltis/modules/Database/Orm/Relations/RelationArguments";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationColumn } from "@voltis/modules/Database/Orm/Types/RelationColumn";
-import type { RelationDeclarations, RelationDeclarationsFrom } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { RelationNameRules } from "@voltis/modules/Database/Orm/Types/RelationNameRules";
+import { Relation } from "#voltis/modules/Database/Orm/Relations/Relation";
+import { RelationArguments } from "#voltis/modules/Database/Orm/Relations/RelationArguments";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationColumn } from "#voltis/modules/Database/Orm/Types/RelationColumn";
+import type { RelationDeclarations, RelationDeclarationsFrom } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { RelationNameRules } from "#voltis/modules/Database/Orm/Types/RelationNameRules";
 
 /**
  * Declares a relation through a foreign key on the related table to the

@@ -1,5 +1,5 @@
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * How a signed-in request's session stands as the request ends: whose

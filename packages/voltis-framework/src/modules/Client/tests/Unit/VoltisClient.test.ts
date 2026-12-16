@@ -1,23 +1,23 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { ClientError } from "@voltis/modules/Client/Errors/ClientError";
-import { CrossOriginRequestError } from "@voltis/modules/Client/Errors/CrossOriginRequestError";
-import { CsrfTokenUnavailableError } from "@voltis/modules/Client/Errors/CsrfTokenUnavailableError";
-import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
-import { RedirectedRequestError } from "@voltis/modules/Client/Errors/RedirectedRequestError";
-import { RequestFailedError } from "@voltis/modules/Client/Errors/RequestFailedError";
-import { RequestTimedOutError } from "@voltis/modules/Client/Errors/RequestTimedOutError";
-import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
-import { ValidationFailedError } from "@voltis/modules/Client/Errors/ValidationFailedError";
-import type { ClientRequestOptions } from "@voltis/modules/Client/Types/ClientRequestOptions";
-import type { ClientResponse } from "@voltis/modules/Client/Types/ClientResponse";
-import type { ClientValidationFailure } from "@voltis/modules/Client/Types/ClientValidationFailure";
-import type { VoltisClientOptions } from "@voltis/modules/Client/Types/VoltisClientOptions";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { ScriptedFetch } from "@voltis/modules/Testing/Internal/Client/ScriptedFetch";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { ClientError } from "#voltis/modules/Client/Errors/ClientError";
+import { CrossOriginRequestError } from "#voltis/modules/Client/Errors/CrossOriginRequestError";
+import { CsrfTokenUnavailableError } from "#voltis/modules/Client/Errors/CsrfTokenUnavailableError";
+import { EmailUnverifiedError } from "#voltis/modules/Client/Errors/EmailUnverifiedError";
+import { RedirectedRequestError } from "#voltis/modules/Client/Errors/RedirectedRequestError";
+import { RequestFailedError } from "#voltis/modules/Client/Errors/RequestFailedError";
+import { RequestTimedOutError } from "#voltis/modules/Client/Errors/RequestTimedOutError";
+import { UnauthenticatedError } from "#voltis/modules/Client/Errors/UnauthenticatedError";
+import { ValidationFailedError } from "#voltis/modules/Client/Errors/ValidationFailedError";
+import type { ClientRequestOptions } from "#voltis/modules/Client/Types/ClientRequestOptions";
+import type { ClientResponse } from "#voltis/modules/Client/Types/ClientResponse";
+import type { ClientValidationFailure } from "#voltis/modules/Client/Types/ClientValidationFailure";
+import type { VoltisClientOptions } from "#voltis/modules/Client/Types/VoltisClientOptions";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { ScriptedFetch } from "#voltis/modules/Testing/Internal/Client/ScriptedFetch";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
  * What the browser client sends and what it makes of each answer. A

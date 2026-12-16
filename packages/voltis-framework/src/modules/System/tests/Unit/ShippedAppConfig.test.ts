@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { UnhandledRejectionPolicyResolver } from "@voltis/modules/System/Config/UnhandledRejectionPolicyResolver";
-import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import { UnhandledRejectionPolicyResolver } from "#voltis/modules/System/Config/UnhandledRejectionPolicyResolver";
+import { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
 
 /**
  * Drift guard over the real shipped `config/app.ts` files, for the

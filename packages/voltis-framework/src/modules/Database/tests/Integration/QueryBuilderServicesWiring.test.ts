@@ -1,30 +1,30 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import { makePaginationSettings } from "#voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { archive, teams } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { paginationConfig } from "#voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * What the connection's builder services are wired FROM. Each setting

@@ -1,5 +1,5 @@
-import type { MailQueueOptions } from "@voltis/modules/Mail/Types/MailQueueOptions";
-import type { NoMailProps } from "@voltis/modules/Mail/Types/NoMailProps";
+import type { MailQueueOptions } from "#voltis/modules/Mail/Types/MailQueueOptions";
+import type { NoMailProps } from "#voltis/modules/Mail/Types/NoMailProps";
 
 /**
  * What follows a mail class in `queue()`: its props, which a class that

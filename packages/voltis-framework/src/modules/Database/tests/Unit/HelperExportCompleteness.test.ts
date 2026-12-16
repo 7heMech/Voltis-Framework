@@ -45,7 +45,7 @@ function exportedHelperNamesFrom(relativeDirectory: string): readonly string[]
 {
     const barrel = readFileSync(join(MODULE_ROOT, "main.ts"), "utf-8");
     const exportPattern = new RegExp(
-        `export \\{\\s*([A-Za-z0-9_]+)[^}]*\\}\\s*from\\s*"@voltis/modules/Database/${relativeDirectory}/([A-Za-z0-9_]+)"`,
+        `export \\{\\s*([A-Za-z0-9_]+)[^}]*\\}\\s*from\\s*"#voltis/modules/Database/${relativeDirectory}/([A-Za-z0-9_]+)"`,
         "g"
     );
 
@@ -87,7 +87,7 @@ describe("every helper file is published from the module barrel", () => {
         {
             for (const helperName of helperNamesIn(relativeDirectory))
             {
-                const expectedLine = `export { ${helperName} } from "@voltis/modules/Database/${relativeDirectory}/${helperName}"`;
+                const expectedLine = `export { ${helperName} } from "#voltis/modules/Database/${relativeDirectory}/${helperName}"`;
 
                 if (barrel.includes(expectedLine) === false)
                 {

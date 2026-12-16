@@ -1,19 +1,19 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { KeyColumnTypes } from "@voltis/modules/Database/Orm/Internal/KeyColumnTypes";
-import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
-import { EntityPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
-import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
-import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
-import type { AnyOwnedPart, PartDeclarations } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { KeyColumnTypes } from "#voltis/modules/Database/Orm/Internal/KeyColumnTypes";
+import { getGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { DuplicateTranslator } from "#voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import { EntityPersistence } from "#voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
+import { ManagedColumnResolver } from "#voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
+import { PersistenceBindingAssembler } from "#voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
+import { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { OwnedPartBinding } from "#voltis/modules/Database/Orm/Types/OwnedPartBinding";
+import type { AnyOwnedPart, PartDeclarations } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import { ConstraintDeferrability } from "#voltis/modules/Database/Types/ConstraintDeferrability";
 
 /** The repository a set of parts is bound for: what its objects are tracked as, and its name for messages. */
 type BindingRepository = {

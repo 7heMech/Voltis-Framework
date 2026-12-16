@@ -1,5 +1,5 @@
-import { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
-import type { ShutdownReport, ShutdownStepName } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownError } from "#voltis/modules/System/Shutdown/ShutdownError";
+import type { ShutdownReport, ShutdownStepName } from "#voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * The watchdog fired: the shutdown sequence exceeded

@@ -4,8 +4,8 @@ import {
     DEFAULT_MAX_STRING_LENGTH,
     resetGlobalValidationConfig,
     setGlobalMaxStringLength,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { StringLengthCeiling, type StringCeilingLimits } from "@voltis/modules/Validation/Internal/StringLengthCeiling";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { StringLengthCeiling, type StringCeilingLimits } from "#voltis/modules/Validation/Internal/StringLengthCeiling";
 
 /**
  * The size a string field's value may have before any of its rules

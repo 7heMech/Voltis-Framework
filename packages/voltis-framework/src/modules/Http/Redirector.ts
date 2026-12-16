@@ -1,13 +1,13 @@
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { ReferringPagePolicy } from "@voltis/modules/Http/ReferringPagePolicy";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import type { SessionKey } from "@voltis/modules/Session/SessionKey";
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { ReferringPagePolicy } from "#voltis/modules/Http/ReferringPagePolicy";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import type { SessionKey } from "#voltis/modules/Session/SessionKey";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 
 /**
  * Fluent redirect builder reached via `context.redirect`. Each method configures

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
-import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import type { FromState } from "#voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 
 /**
  * A builder is IMMUTABLE: every method returns a new builder over a new

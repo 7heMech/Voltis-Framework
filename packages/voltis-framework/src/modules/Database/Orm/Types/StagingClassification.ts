@@ -1,4 +1,4 @@
-import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { TrackedObjectEntry } from "#voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 
 /**
  * What the unit of work finds an object to be when it is staged,

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveQueueStore } from "@voltis/modules/Testing/Internal/Queue/LiveQueueStore";
-import { runQueueDriverContract } from "@voltis/modules/Testing/Internal/Queue/QueueDriverContract";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveQueueStore } from "#voltis/modules/Testing/Internal/Queue/LiveQueueStore";
+import { runQueueDriverContract } from "#voltis/modules/Testing/Internal/Queue/QueueDriverContract";
 
 // This file binds the queue driver contract to the database driver, on real
 // Postgres: its cases are the contract's own, declared by

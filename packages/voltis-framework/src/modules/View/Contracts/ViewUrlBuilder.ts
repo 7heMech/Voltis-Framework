@@ -1,5 +1,5 @@
-import type { LinkOptions } from "@voltis/modules/View/Types/LinkOptions";
-import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
+import type { LinkOptions } from "#voltis/modules/View/Types/LinkOptions";
+import type { LinkParameters } from "#voltis/modules/View/Types/LinkParameters";
 
 /**
  * What a view's link helpers build URLs with. The View module declares

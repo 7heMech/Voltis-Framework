@@ -1,4 +1,4 @@
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
 
 /**
  * What `TransactionSession.executeStatement` needs to know about one

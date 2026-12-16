@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
-import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
-import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import { Lockbox } from "@voltis/modules/Encryption/Lockbox";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { BoundLockbox } from "#voltis/modules/Encryption/BoundLockbox";
+import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "#voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { InvalidPayloadError } from "#voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { KeyNotFoundError } from "#voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import { Lockbox } from "#voltis/modules/Encryption/Lockbox";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { TEST_APP_KEY } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 describe("EncryptionManager (engine — top-level API and internal orchestration)", () =>
 {

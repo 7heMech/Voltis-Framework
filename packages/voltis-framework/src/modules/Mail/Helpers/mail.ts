@@ -1,5 +1,5 @@
-import { getGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
+import { getGlobalMailManager } from "#voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
 
 /**
  * Returns the currently bound `MailManager`. The function twin of the

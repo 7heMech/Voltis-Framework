@@ -1,4 +1,4 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when a mailer is asked for by a name `config/mail.ts` does not

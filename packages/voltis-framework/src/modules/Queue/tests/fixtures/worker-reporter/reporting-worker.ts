@@ -1,10 +1,10 @@
-import { WorkerReporter } from "@voltis/modules/Queue/Supervisor/WorkerReporter";
-import { ReporterProbeFiles } from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { WorkerReporter } from "#voltis/modules/Queue/Supervisor/WorkerReporter";
+import { ReporterProbeFiles } from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
 import type {
     ReporterLogRecord,
     ReportingWorkerScenario,
-} from "@voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Queue/tests/fixtures/worker-reporter/ReporterProbeFiles";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // A queue worker's side of its supervisor, started by WorkerReporter.test.ts
 // with a scenario and a result directory as its arguments. It uses the real

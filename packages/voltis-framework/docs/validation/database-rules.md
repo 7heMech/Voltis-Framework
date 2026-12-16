@@ -75,7 +75,7 @@ The check exists because the server refuses a value it cannot read as the column
 
 | Column | Accepts |
 |---|---|
-| `text`, `varchar`, `citext` | any string without a NUL (`\u0000`) and without a lone surrogate: half of a UTF-16 pair, which has no UTF-8 form |
+| `text`, `varchar`, `citext` | any string without a NUL (`\u0000`) and without a lone surrogate: half of a UTF-16 pair, which has no UTF-8 form. A string field refuses a NUL before any rule, so the value check meets one only on a field built with `allowNulCharacter` |
 | `uuid` | PostgreSQL's `uuid` input form, matched as the whole value: 32 hex digits in either case, a hyphen allowed after any group of four, and optional matching braces |
 | `smallint` | a safe integer from −32768 to 32767 |
 | `integer`, `serial` | a safe integer from −2147483648 to 2147483647 |

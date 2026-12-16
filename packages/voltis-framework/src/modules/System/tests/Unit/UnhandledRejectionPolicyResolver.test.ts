@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidUnhandledRejectionPolicyError } from "@voltis/modules/System/Config/InvalidUnhandledRejectionPolicyError";
-import { UnhandledRejectionPolicyResolver } from "@voltis/modules/System/Config/UnhandledRejectionPolicyResolver";
-import { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { InvalidUnhandledRejectionPolicyError } from "#voltis/modules/System/Config/InvalidUnhandledRejectionPolicyError";
+import { UnhandledRejectionPolicyResolver } from "#voltis/modules/System/Config/UnhandledRejectionPolicyResolver";
+import { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * What `app.unhandledRejections` may hold. An absent setting takes the

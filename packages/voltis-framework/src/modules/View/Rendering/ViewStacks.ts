@@ -1,6 +1,6 @@
-import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
-import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
-import type { ViewStack } from "@voltis/modules/View/Types/ViewStack";
+import { ViewStackReason } from "#voltis/modules/View/Enums/ViewStackReason";
+import { ViewStackError } from "#voltis/modules/View/Errors/ViewStackError";
+import type { ViewStack } from "#voltis/modules/View/Types/ViewStack";
 
 /**
  * The stacks of one page render: where each was placed, and what was

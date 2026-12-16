@@ -1,15 +1,15 @@
 import packageDefinition from "../../../../package.json" with { type: "json" };
 
-import { Command } from "@voltis/modules/Console/Command";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { Application } from "@voltis/modules/System/Application";
-import type { BootCheckOutcome } from "@voltis/modules/Database/Types/BootCheckReport";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
-import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ReachableServerUrl } from "@voltis/modules/Console/ServerControl/ReachableServerUrl";
+import { Command } from "#voltis/modules/Console/Command";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { Application } from "#voltis/modules/System/Application";
+import type { BootCheckOutcome } from "#voltis/modules/Database/Types/BootCheckReport";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import type { BoxLine } from "#voltis/modules/Console/Io/BoxRenderer";
+import { ShutdownConsoleReporter } from "#voltis/modules/Console/Rendering/ShutdownConsoleReporter";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/ReachableServerUrl";
 
 /**
  * Implements `voltis serve` — the canonical way to start the HTTP

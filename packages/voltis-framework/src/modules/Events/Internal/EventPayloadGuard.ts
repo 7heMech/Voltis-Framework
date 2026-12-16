@@ -1,4 +1,4 @@
-import type { EventPayloadInspection } from "@voltis/modules/Events/Types/EventPayloadInspection";
+import type { EventPayloadInspection } from "#voltis/modules/Events/Types/EventPayloadInspection";
 
 /**
  * One value waiting to be looked at, with where it sits in the event.

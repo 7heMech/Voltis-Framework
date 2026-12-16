@@ -1,4 +1,4 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
 
 /**
  * Thrown when a domain event is dispatched by hand, or declared on a

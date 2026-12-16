@@ -1,4 +1,4 @@
-import type { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+import type { FallbackRouteScope } from "#voltis/modules/Http/Routing/Enums/FallbackRouteScope";
 
 /**
  * Thrown at route registration when a fallback route is registered in

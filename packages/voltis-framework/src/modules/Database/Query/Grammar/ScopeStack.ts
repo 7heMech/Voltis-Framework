@@ -1,6 +1,6 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { CteNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { ScopeFrame } from "@voltis/modules/Database/Query/Grammar/Types/ScopeFrame";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { CteNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
+import type { ScopeFrame } from "#voltis/modules/Database/Query/Grammar/Types/ScopeFrame";
 
 /**
  * The aliases visible at the current point of emission, one frame per

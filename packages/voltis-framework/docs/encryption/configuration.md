@@ -45,14 +45,14 @@ See [Key management](../console/key-management.md) for the guardrails (existing 
 
 ```bash
 bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"
-# → base64:Xh7Y3kS2QmL9pVnJ4Zg5Wd8Tc1Rj6BqEvHsKa0FxOiU=
+# → base64: followed by 44 characters, different on every run
 ```
 
 Put the whole `base64:...` string (including the prefix) in `.env`:
 
 ```bash
 # .env
-APP_KEY=base64:Xh7Y3kS2QmL9pVnJ4Zg5Wd8Tc1Rj6BqEvHsKa0FxOiU=
+APP_KEY=base64:<your 44-character key>
 ```
 
 > **The `base64:` prefix is mandatory.** It makes the encoding explicit at the call site and leaves room for future prefixes (`hex:`, `kms:...`) to ship without breaking existing keys. Without it, boot fails with `InvalidKeyFormatError` naming the missing prefix.
@@ -220,7 +220,7 @@ APP_NAME=My Voltis App
 APP_ENV=production
 
 # Encryption — generated once, stored securely, rotated when needed.
-APP_KEY=base64:Xh7Y3kS2QmL9pVnJ4Zg5Wd8Tc1Rj6BqEvHsKa0FxOiU=
+APP_KEY=base64:<your 44-character key>
 
 # Optional rotation list — populated when the active APP_KEY changes.
 APP_PREVIOUS_KEYS=

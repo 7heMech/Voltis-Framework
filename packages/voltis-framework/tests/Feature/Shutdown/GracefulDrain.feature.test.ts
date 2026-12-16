@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/main";
+import type { ShutdownReport, ShutdownStepRecord } from "#voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { DrainProbeStore } from "../fixtures/shutdown-app/modules/Drain/Application/Services/DrainProbeStore";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 
 /**
  * Graceful shutdown as a client experiences it: a real app, bound to a real

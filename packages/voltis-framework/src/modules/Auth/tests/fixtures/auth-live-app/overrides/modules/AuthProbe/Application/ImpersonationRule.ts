@@ -1,5 +1,5 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/ImpersonationRule.ts`.
-import type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
+import type { ImpersonationRule } from "#voltis/modules/Auth/Types/ImpersonationRule";
 
 /**
  * The live fixture app's rule for who may sign in as another user, which

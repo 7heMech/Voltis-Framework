@@ -1,46 +1,47 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
-import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
-import { CookieHeaderParser } from "@voltis/modules/Http/Cookies/CookieHeaderParser";
-import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
-import { PlainCookieResolver } from "@voltis/modules/Http/Cookies/PlainCookieResolver";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
-import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
-import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import type { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
-import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
-import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
-import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
-import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
-import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
-import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
-import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
-import { SchemaGuidedCoercer } from "@voltis/modules/Http/Inputs/SchemaGuidedCoercer";
-import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { InvalidHttpDateError } from "#voltis/modules/DateTime/Errors/InvalidHttpDateError";
+import { HttpMethod, isHttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { RequestUrl } from "#voltis/modules/Http/RequestUrl";
+import { CookieHeaderParser } from "#voltis/modules/Http/Cookies/CookieHeaderParser";
+import type { CookieResolver } from "#voltis/modules/Http/Cookies/CookieResolver";
+import { PlainCookieResolver } from "#voltis/modules/Http/Cookies/PlainCookieResolver";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import type { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { TrustedHostNotConfiguredError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
+import { HttpRequestBody } from "#voltis/modules/Http/HttpRequestBody";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
+import type { RequestBodyStream } from "#voltis/modules/Http/Streaming/RequestBodyStream";
+import { AcceptHeader } from "#voltis/modules/Http/Headers/AcceptHeader";
+import { ContentTypeHeader } from "#voltis/modules/Http/Headers/ContentTypeHeader";
+import { MalformedBodyException } from "#voltis/modules/Http/Exceptions/MalformedBodyException";
+import { UnsupportedMediaTypeException } from "#voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { BodyInputs } from "#voltis/modules/Http/Inputs/BodyInputs";
+import type { InputTransformRunner } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { NonCloneableTransformResultError } from "#voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
+import type { InferAsOutput } from "#voltis/modules/Http/Inputs/InferAsOutput";
+import { InputValueCoercer } from "#voltis/modules/Http/Inputs/InputValueCoercer";
+import { SchemaGuidedCoercer } from "#voltis/modules/Http/Inputs/SchemaGuidedCoercer";
+import { QueryInputs } from "#voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 import {
     extractRequestPathDetails,
     hasTrailingSlash,
     normaliseRoutePath,
-} from "@voltis/modules/Http/Routing/RoutePath";
-import { emptyRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import { RouteNamePattern } from "@voltis/modules/Http/Routing/RouteNamePattern";
-import { Uri } from "@voltis/modules/Http/Url/Uri";
-import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import type { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";
+} from "#voltis/modules/Http/Routing/RoutePath";
+import { emptyRouteParameters } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { RouteNamePattern } from "#voltis/modules/Http/Routing/RouteNamePattern";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
+import type { RouteParamValues } from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import type { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import type { InferRequest } from "#voltis/modules/Validation/Types/InferSchema";
 
 type MatchedRoute<RouteParams extends object> = {
     method: HttpMethod;
@@ -102,6 +103,12 @@ export type RequestConnectionOptions = {
      * `http.requestId.enabled` is off. `null` when omitted (direct construction in tests).
      */
     readonly requestId?: string | null;
+    /**
+     * Holds a JSON body to the `http.jsonBody` limits, threaded by the
+     * server from the configured guard. The default limits when omitted
+     * (direct construction in tests), so a request is never without them.
+     */
+    readonly jsonBodyShapeGuard?: JsonBodyShapeGuard;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -207,7 +214,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
         const requestPathDetails = extractRequestPathDetails(bunRequest.url);
         const headers = bunRequest.headers;
-        const body = new HttpRequestBody(bunRequest);
+        const body = new HttpRequestBody(bunRequest, options.jsonBodyShapeGuard ?? JsonBodyShapeGuard.standard());
         const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
         const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();

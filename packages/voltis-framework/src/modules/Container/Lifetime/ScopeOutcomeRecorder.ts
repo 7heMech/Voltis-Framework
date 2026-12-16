@@ -1,4 +1,4 @@
-import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import type { ScopeFailureReason, ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
 
 /**
  * How one request, command or job attempt's scope is ending, gathered

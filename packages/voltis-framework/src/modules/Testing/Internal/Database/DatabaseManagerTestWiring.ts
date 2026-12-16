@@ -1,13 +1,13 @@
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makePaginationSettings } from "#voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
+import type { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 export type DatabaseManagerTestWiringOptions = {
     /** The `database.*` tree the manager reads. */

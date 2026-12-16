@@ -1,5 +1,5 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { TableReference } from "#voltis/modules/Database/Schema/TableReference";
 
 /**
  * Which table reference built a column reference. A column knows its

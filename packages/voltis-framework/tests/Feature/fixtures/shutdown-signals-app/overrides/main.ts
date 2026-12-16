@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `main.ts` (the base carries none).
-import { App } from "@voltis/modules/System/main";
+import { App } from "#voltis/modules/System/main";
 
 // Unlike every other feature fixture, this one has a real entry point: the
 // signal-shutdown tests spawn it as its own OS process so they can observe

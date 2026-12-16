@@ -1,4 +1,4 @@
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
+import type { DatabaseJobHistory } from "#voltis/modules/Queue/History/DatabaseJobHistory";
 
 /**
  * What telling that pruning has fallen behind reads of a connection's job

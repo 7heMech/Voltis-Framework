@@ -1,26 +1,26 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { writeConsoleExceptionReport } from "@voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { writeConsoleExceptionReport } from "#voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
 import {
     getGlobalLogger,
     resetGlobalLogger,
     setGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { Application } from "@voltis/modules/System/Application";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { Application } from "#voltis/modules/System/Application";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 ensureTestLoggerBootstrapped();
 

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { ClassMetadataSerialiser } from "@voltis/modules/Container/Cache/ClassMetadataSerialiser";
+import { ClassMetadataSerialiser } from "#voltis/modules/Container/Cache/ClassMetadataSerialiser";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
 
 describe("ClassMetadataSerialiser", () => {
     describe("serialise then deserialise roundtrip", () => {

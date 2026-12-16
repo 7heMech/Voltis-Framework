@@ -1,26 +1,26 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Controller } from "@voltis/modules/Http/Controllers/Controller";
-import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
-import { controllerActionReferenceBrand } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Controller } from "#voltis/modules/Http/Controllers/Controller";
+import { ControllerActionInvoker } from "#voltis/modules/Http/Controllers/ControllerActionInvoker";
+import { controllerActionReferenceBrand } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import type { ControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // ---------------------------------------------------------------------------
 // Shared exception handlers used across tests

@@ -4,10 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
-import type { ScriptedProcess } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ScriptedProcessSignaller } from "#voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import type { ScriptedProcess } from "#voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 // Two cases genuinely elapse production wait constants with no
 // injection seam — the 5000ms SHUTDOWN_BUDGET_BUFFER_MS on the
@@ -17,10 +17,10 @@ import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate"
 // sibling in the default suite (override-driven budgets, SIGKILL that
 // succeeds).
 const slowTest = test.skipIf(slowTestsEnabled() === false);
-import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { ServerInstanceRecorder } from "#voltis/modules/Server/Instance/ServerInstanceRecorder";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
 
 /**
  * The pid every fixture records. It never names a real process — the

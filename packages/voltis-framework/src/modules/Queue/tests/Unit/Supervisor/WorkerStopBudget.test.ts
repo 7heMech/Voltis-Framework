@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
-import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
-import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import { QueueWorker } from "#voltis/modules/Queue/Worker/QueueWorker";
+import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "#voltis/modules/System/Config/ShutdownConfig";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * `WorkerStopBudget` is how long a worker may take to stop once asked: its

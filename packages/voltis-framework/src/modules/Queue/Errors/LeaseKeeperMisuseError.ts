@@ -1,9 +1,9 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 import type {
     LeaseKeeperIdleThreadState,
     LeaseKeeperMisuse,
     LeaseKeeperMisuseReason,
-} from "@voltis/modules/Queue/Types/LeaseKeeperMisuse";
+} from "#voltis/modules/Queue/Types/LeaseKeeperMisuse";
 
 /**
  * Thrown when the queue worker asks its lease keeper for something the

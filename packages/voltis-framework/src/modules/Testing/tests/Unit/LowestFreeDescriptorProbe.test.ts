@@ -3,8 +3,8 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LowestFreeDescriptorProbe } from "@voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LowestFreeDescriptorProbe } from "#voltis/modules/Testing/Internal/Process/LowestFreeDescriptorProbe";
 
 /**
  * The probe that proves a launcher closed the descriptor it opened for a

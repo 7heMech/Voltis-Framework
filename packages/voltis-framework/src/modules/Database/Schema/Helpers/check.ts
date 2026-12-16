@@ -1,5 +1,5 @@
-import { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { CheckConstraintDefinition } from "#voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * Declares a check constraint under an explicit name —

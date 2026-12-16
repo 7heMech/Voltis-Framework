@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ChaCha20Poly1305Driver } from "@voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
-import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
-import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { ChaCha20Poly1305Driver } from "#voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
+import { TamperedPayloadError } from "#voltis/modules/Encryption/Errors/TamperedPayloadError";
+import { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 function makeDriver(): { driver: ChaCha20Poly1305Driver; ivGenerator: IvGenerator }
 {

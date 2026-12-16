@@ -1,5 +1,5 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * The mechanical edges the session's settings share: what a timer can arm,

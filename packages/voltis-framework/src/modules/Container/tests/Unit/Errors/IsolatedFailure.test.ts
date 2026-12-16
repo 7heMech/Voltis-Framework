@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { IsolatedFailure } from "@voltis/modules/Container/Errors/IsolatedFailure";
+import { IsolatedFailure } from "#voltis/modules/Container/Errors/IsolatedFailure";
 
 /**
  * The mark that tells the uncaught-failure guard a failure handed to the

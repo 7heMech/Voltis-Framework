@@ -1,8 +1,8 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { BindNode, ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { EnumTypeIdentity } from "@voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { BindNode, ExpressionNode, SqlTypeNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { EnumTypeIdentity } from "#voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The enum family: equality, membership, null tests and ordering

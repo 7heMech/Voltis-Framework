@@ -1,4 +1,4 @@
-import { DeliverQueuedMailJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
+import { DeliverQueuedMailJob } from "#voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
 
 /**
  * One of the framework's own jobs: it builds and sends a queued mail that

@@ -31,9 +31,9 @@ export const appConfig = {
     name: env<string>('APP_NAME', 'My Voltis Application'),
     environment: env<ApplicationEnvironment>('APP_ENV', 'development'),
     debug: env<boolean>('APP_DEBUG', false),
-    hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
-    port: env<number>('APP_PORT', 80),
-    url: env<string>('APP_URL', 'http://127.0.0.1:80'),
+    hostname: env<string>('APP_HOSTNAME', '127.0.0.1'),
+    port: env<number>('APP_PORT', 3000),
+    url: env<string>('APP_URL', 'http://127.0.0.1:3000'),
     timezone: env<string>('APP_TIMEZONE', 'UTC'),
     locale: env<string>('APP_LOCALE', 'en-GB'),
 };
@@ -171,12 +171,15 @@ Most calendar-driven UIs in the US start the week on Sunday; the rest of the wor
 ```
 DateTimeConfigMissingError: Required DateTime config key 'datetime.iso.precision'
 is not set. The DateTime module needs a 'config/datetime.ts' file in your app,
-exporting an object with the canonical defaults. Copy the template at
-'packages/create-voltis/template/config/datetime.ts' into your app's 'config/'
-directory and reboot.
+exporting an object with the canonical defaults. A new app made with 'bun create
+voltis' has a complete 'config/datetime.ts', as does the starter in the Voltis
+repository:
+https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@<version>/packages/create-voltis/template/config/datetime.ts.
+Copy the missing setting from it, or the whole file if your app has none, then
+start the app again.
 ```
 
-The fix is always the same — copy the template `config/datetime.ts` into your app's `config/` directory:
+The fix is always the same: copy the missing setting, or the whole file if your app has none, from the starter's `config/datetime.ts`:
 
 ```typescript
 import { IsoPrecision, Weekday } from 'voltis/datetime';
@@ -228,19 +231,6 @@ Some values are deliberately not exposed as config keys because making them conf
 - The Gregorian average constants used by `Duration.compareTo()` and `Duration.total('months' | 'years')` are baked in. They're documented in [Durations](./durations.md) — userland that needs calendar-correct totals applies the duration to an `Instant` instead.
 - The DST disambiguation default (`'compatible'`) is fixed at the API level. Per-call override is the right granularity — a single app-wide default would be the wrong choice for half its call sites.
 - The "just now" threshold for `toHumanRelative()` defaults to 5 seconds and is overridable per call. There's no config key — formatting decisions belong at the call site, not in global config.
-
----
-
-## Sync between example-app and template
-
-The framework ships two reference apps:
-
-- `apps/example-app/` — the development sandbox that exercises new framework features.
-- `packages/create-voltis/template/` — the canonical blueprint scaffolded by `create-voltis`.
-
-Both files (`config/app.ts` and `config/datetime.ts`) are kept byte-for-byte in sync between the two, except for the `APP_NAME` placeholder (`'Voltis Example Application'` in the sandbox, `'{{applicationName}}'` in the template). Userland that runs `create-voltis` gets the same datetime defaults as the example app.
-
-If you need to add a new `datetime.*` config key, update **both** files plus the env schema in lockstep — the example app catches integration issues that an out-of-sync template would only surface to actual users.
 
 ---
 

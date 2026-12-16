@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
 
-import { PublicFileIndex } from "@voltis/modules/Http/PublicFiles/PublicFileIndex";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
+import { PublicFileIndex } from "#voltis/modules/Http/PublicFiles/PublicFileIndex";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
 
 /**
  * The Vite plugin writes the build, the hot file and, through `dev`, the

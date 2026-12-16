@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The library the sanitiser cleans HTML with is an internal detail. One
@@ -45,7 +45,7 @@ describe("the sanitising library's containment", () =>
         const barrelSource = readFileSync(join(graph.modulesRoot, "View", "main.ts"), "utf-8");
 
         expect(barrelSource).not.toContain("sanitize-html");
-        expect([...barrelSource.matchAll(/from "@voltis\/modules\/([^"]+)"/gu)].map((match) => match[1])
+        expect([...barrelSource.matchAll(/from "#voltis\/modules\/([^"]+)"/gu)].map((match) => match[1])
             .filter((modulePath) => importsLibrary(join(graph.modulesRoot, `${modulePath}.ts`)))).toEqual(["View/Sanitisation/HtmlSanitiser"]);
     });
 });

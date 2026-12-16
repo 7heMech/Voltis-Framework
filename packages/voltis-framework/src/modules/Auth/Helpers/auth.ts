@@ -1,5 +1,5 @@
-import type { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { getGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import type { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { getGlobalAuthManager } from "#voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
 
 /**
  * Returns the bound `AuthManager`, the user store, as a function-style

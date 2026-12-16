@@ -1,6 +1,6 @@
-import type { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import type { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Transport — destination for log records. A {@link Logger} fans every record

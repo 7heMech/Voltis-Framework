@@ -1,4 +1,4 @@
-import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
+import { InvalidFormatError } from "#voltis/modules/DateTime/Errors/InvalidFormatError";
 
 /**
  * Descriptive metadata for a single format token. Carried alongside

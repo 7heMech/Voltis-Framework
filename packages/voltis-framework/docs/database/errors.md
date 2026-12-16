@@ -42,9 +42,12 @@ These fire during `Application.boot()` — never mid-request. See [Configuration
 ```
 Required Database config key 'database.default' is not set. The Database module
 needs a 'config/database.ts' file in your app, exporting the connection map (or
-'default: null' for an app with no database). Copy the template at
-'packages/create-voltis/template/config/database.ts' into your app's 'config/'
-directory and reboot.
+'default: null' for an app with no database). A new app made with 'bun create
+voltis' has a complete 'config/database.ts', as does the starter in the Voltis
+repository:
+https://github.com/PointOneLabs/Voltis-Framework/blob/voltis@<version>/packages/create-voltis/template/config/database.ts.
+Copy the missing setting from it, or the whole file if your app has none, then
+start the app again.
 ```
 
 **Resolution:** create (or restore) `config/database.ts` — every config file is part of the app contract, including in production deployments.
@@ -479,7 +482,7 @@ Voltis).
 |---|---|
 | `code` | `"database-sql-compilation-failed"` |
 | Fields | `parameterName: string \| null` |
-| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, a value outside the database value domain (a class instance or a promise, which the driver would otherwise serialise as a JSON document, a function, or a string holding a lone surrogate, alone, in an array or in a JSON document), `$n` mixed into named mode, an invalid `identifier()`. The query builder raises it too, as a statement compiles, for a lone surrogate in a bind it did not judge at the call — full-text search text, a JSON key or path, a `stringAgg()` delimiter, an encrypted column's cell — naming the placeholder: `Bound parameter $2 is a string holding a lone surrogate, not a database value — …`. See [Values and types — the value domain](./values-and-types.md#the-value-domain). |
+| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, a value outside the database value domain (a class instance or a promise, which the driver would otherwise serialise as a JSON document, a function, or a string holding a lone surrogate or a NUL character, alone, in an array or in a JSON document), `$n` mixed into named mode, an invalid `identifier()`. The query builder raises it too, as a statement compiles, for a lone surrogate or a NUL in a bind it did not judge at the call — full-text search text, a JSON key or path, a `stringAgg()` delimiter, an encrypted column's cell — naming the placeholder: `Bound parameter $2 is a string holding a lone surrogate, not a database value — …`. See [Values and types — the value domain](./values-and-types.md#the-value-domain). |
 
 ```
 Named parameter :tenantId has no matching key in the parameters object.

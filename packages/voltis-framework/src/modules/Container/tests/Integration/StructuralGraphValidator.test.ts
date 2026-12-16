@@ -1,23 +1,23 @@
 import { describe, expect, mock, test } from "bun:test";
-import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
-import { UnplaceableRootClassError } from "@voltis/modules/Container/Errors/UnplaceableRootClassError";
-import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
-import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
-import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
-import { BindingKind } from "@voltis/modules/Container/Types/Binding";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+import { BindingRegistry } from "#voltis/modules/Container/BindingRegistry";
+import { CaptiveDependencyError } from "#voltis/modules/Container/Errors/CaptiveDependencyError";
+import { UnplaceableRootClassError } from "#voltis/modules/Container/Errors/UnplaceableRootClassError";
+import { FrameworkFactoryRegistrationBook } from "#voltis/modules/Container/FrameworkFactoryRegistrationBook";
+import { FrameworkInstanceRegistry } from "#voltis/modules/Container/FrameworkInstanceRegistry";
+import { StructuralGraphValidator } from "#voltis/modules/Container/StructuralGraphValidator";
+import { BindingKind } from "#voltis/modules/Container/Types/Binding";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "#voltis/modules/Container/Types/CompiledClassRegistry";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
 import {
     createTestClassMetadata,
     createTestDependencyMap,
     createTestParameterMetadata,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class RootServiceClass
 {

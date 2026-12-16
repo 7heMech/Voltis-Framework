@@ -3,16 +3,16 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import * as domainBarrel from "@voltis/modules/Domain/main";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { DomainModelError } from "@voltis/modules/Domain/Errors/DomainModelError";
-import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
-import { InvalidEntityKeyError } from "@voltis/modules/Domain/Errors/InvalidEntityKeyError";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { ValueObject } from "@voltis/modules/Domain/ValueObject";
-import type { EntityKey, InvalidEntityKeyReason } from "@voltis/modules/Domain/main";
+import * as domainBarrel from "#voltis/modules/Domain/main";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { DomainModelError } from "#voltis/modules/Domain/Errors/DomainModelError";
+import { EntityIdentityNotAssignedError } from "#voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
+import { InvalidEntityKeyError } from "#voltis/modules/Domain/Errors/InvalidEntityKeyError";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { ValueObject } from "#voltis/modules/Domain/ValueObject";
+import type { EntityKey, InvalidEntityKeyReason } from "#voltis/modules/Domain/main";
 
 describe("voltis/domain export surface", () => {
     test("the runtime surface is exactly the deliberate public API — additions and leaks both fail here", () => {

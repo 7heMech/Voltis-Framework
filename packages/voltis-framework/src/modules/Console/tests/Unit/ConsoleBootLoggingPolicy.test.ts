@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { ConsoleBootLoggingPolicy } from "#voltis/modules/Console/ConsoleBootLoggingPolicy";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * The argv → console-log-floor mapping used by `Application.bootForCommand()`:

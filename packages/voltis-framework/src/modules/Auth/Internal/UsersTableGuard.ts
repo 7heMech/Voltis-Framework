@@ -1,10 +1,10 @@
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
-import type { RequiredUserColumn } from "@voltis/modules/Auth/Types/RequiredUserColumn";
-import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthUsersTableError } from "#voltis/modules/Auth/Errors/AuthUsersTableError";
+import type { RequiredUserColumn } from "#voltis/modules/Auth/Types/RequiredUserColumn";
+import type { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * Checks, when `Auth.configure()` is called, that the table it was

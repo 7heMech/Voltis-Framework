@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Errands/Interface/Routes/errands.routes.ts`.
-import type { Router } from "@voltis/modules/Http/main";
-import { Queue, queue } from "@voltis/modules/Queue/main";
+import type { Router } from "#voltis/modules/Http/main";
+import { Queue, queue } from "#voltis/modules/Queue/main";
 import { RunErrandJob } from "../../Application/Jobs/RunErrandJob";
 import { ErrandsController } from "../Controllers/ErrandsController";
 

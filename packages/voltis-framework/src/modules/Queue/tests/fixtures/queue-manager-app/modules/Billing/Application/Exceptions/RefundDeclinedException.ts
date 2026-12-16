@@ -1,4 +1,4 @@
-import { AppException } from "@voltis/modules/ExceptionHandling/AppException";
+import { AppException } from "#voltis/modules/ExceptionHandling/AppException";
 
 // What the fixture's refund job throws: a failure an application maps to
 // a handler in its job kernel.

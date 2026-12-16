@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** What the framework hands a magic sign-in email. */
 export type MagicLinkMailProps = {

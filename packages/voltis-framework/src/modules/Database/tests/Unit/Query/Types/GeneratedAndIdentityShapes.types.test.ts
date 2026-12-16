@@ -1,28 +1,28 @@
 import { describe, expect, test } from "bun:test";
 
-import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
-import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
-import type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
-import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
-import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
+import { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import { uuidPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import type { BigintColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { GeneratedExpression } from "#voltis/modules/Database/Schema/Types/GeneratedExpression";
+import type { IdentityColumnOptions } from "#voltis/modules/Database/Schema/Types/IdentityColumnOptions";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { NumericColumnDefinition } from "#voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { SoftDeleteColumns } from "#voltis/modules/Database/Schema/Types/SoftDeleteColumns";
+import type { TextColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import type { TimestampColumns } from "#voltis/modules/Database/Schema/Types/TimestampColumns";
 
 /**
  * The phantom states of the generated and identity declarations, and

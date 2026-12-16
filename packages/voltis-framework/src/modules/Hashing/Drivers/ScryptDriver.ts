@@ -1,11 +1,11 @@
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
-import { CryptoUtilities } from "@voltis/modules/Hashing/Internal/CryptoUtilities";
-import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
-import type { ScryptConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { HashDriver } from "#voltis/modules/Hashing/Drivers/HashDriver";
+import { CryptoUtilities } from "#voltis/modules/Hashing/Internal/CryptoUtilities";
+import { PhcStringParser } from "#voltis/modules/Hashing/Internal/PhcStringParser";
+import type { ScryptConfig } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { HashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * scrypt driver. Backed by `node:crypto.scrypt` (BoringSSL-backed in

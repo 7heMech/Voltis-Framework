@@ -1,10 +1,10 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
-import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { MalformedRouteParameterException } from "#voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+import { UnsafeRouteParameterException } from "#voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for path-parameter URL-DECODING. The router exposes route

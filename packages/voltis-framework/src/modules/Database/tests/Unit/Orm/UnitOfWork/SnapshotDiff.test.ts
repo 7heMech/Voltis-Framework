@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { SnapshotDiff } from "@voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import { SnapshotDiff } from "#voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
  * The comparison behind a commit's UPDATE and the request-end report:

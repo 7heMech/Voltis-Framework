@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Application/Events/LedgerPublisher.ts`.
-import type { PublicationRegistrar } from "@voltis/modules/Events/main";
+import type { PublicationRegistrar } from "#voltis/modules/Events/main";
 
 import { Publisher } from "../../../../shared/Application/Events/Publisher";
 import { AccountRenamed } from "../../Domain/Events/AccountRenamed";

@@ -1,4 +1,4 @@
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
 
 /**
  * Canonical `queue.*` config payload for framework test fixtures.
@@ -12,7 +12,7 @@ import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig"
  * Re-export this from each fixture's `config/queue.ts`:
  *
  * ```ts
- * export { queueConfig } from "@voltis/modules/Testing/Internal/Queue/QueueFixtureDefaults";
+ * export { queueConfig } from "#voltis/modules/Testing/Internal/Queue/QueueFixtureDefaults";
  * ```
  *
  * A fixture that genuinely needs to vary queue config writes its own

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { PublicFileNameRule } from "@voltis/modules/Http/PublicFiles/PublicFileNameRule";
+import { PublicFileNameRule } from "#voltis/modules/Http/PublicFiles/PublicFileNameRule";
 
 /**
  * The name rule is the second guard on what the public folder serves:

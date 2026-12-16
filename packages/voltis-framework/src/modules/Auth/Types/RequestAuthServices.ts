@@ -1,14 +1,14 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { ImpersonationRuleCheck } from "@voltis/modules/Auth/Internal/ImpersonationRuleCheck";
-import type { PasswordSignIn } from "@voltis/modules/Auth/Internal/PasswordSignIn";
-import type { RequestSessionControl } from "@voltis/modules/Auth/Internal/RequestSessionControl";
-import type { UserSessionRevoker } from "@voltis/modules/Auth/Internal/UserSessionRevoker";
-import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
-import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import type { EmailAddressChange } from "@voltis/modules/Auth/Internal/EmailAddressChange";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import type { AuthTransactionGate } from "#voltis/modules/Auth/Internal/AuthTransactionGate";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { ImpersonationRuleCheck } from "#voltis/modules/Auth/Internal/ImpersonationRuleCheck";
+import type { PasswordSignIn } from "#voltis/modules/Auth/Internal/PasswordSignIn";
+import type { RequestSessionControl } from "#voltis/modules/Auth/Internal/RequestSessionControl";
+import type { UserSessionRevoker } from "#voltis/modules/Auth/Internal/UserSessionRevoker";
+import type { MagicLinkManager } from "#voltis/modules/Auth/MagicLinkManager";
+import type { PasswordManager } from "#voltis/modules/Auth/PasswordManager";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import type { EmailAddressChange } from "#voltis/modules/Auth/Internal/EmailAddressChange";
 
 /**
  * The services every request's `context.auth` works through. They are

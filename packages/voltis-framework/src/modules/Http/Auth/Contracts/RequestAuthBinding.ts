@@ -1,7 +1,7 @@
-import type { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
+import type { RequestAuth } from "#voltis/modules/Auth/RequestAuth";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ServedRoute } from "#voltis/modules/Http/Routing/Types/ServedRoute";
 
 /**
  * What the HTTP module needs of the auth system, as a contract of its

@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text, timestamptz } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text, timestamptz } from "#voltis/modules/Database/main";
 
 // The shared-only root: nothing under `modules/`, and the one
 // declaration is registered under the export name `default`.

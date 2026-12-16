@@ -1,20 +1,20 @@
-import type { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthMailNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
-import { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
-import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
-import type { AuthMailSender } from "@voltis/modules/Auth/Internal/AuthMailSender";
-import type { AuthTransactionGate } from "@voltis/modules/Auth/Internal/AuthTransactionGate";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { AuthMailHandOverReport } from "@voltis/modules/Auth/Types/AuthMailHandOverReport";
-import type { SendAuthMailRequest } from "@voltis/modules/Auth/Types/SendAuthMailRequest";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import type { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthMailHandOverOutcome } from "#voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthMailNotConfiguredError } from "#voltis/modules/Auth/Errors/AuthMailNotConfiguredError";
+import { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
+import { SendAuthMailJob } from "#voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import type { AuthMailSender } from "#voltis/modules/Auth/Internal/AuthMailSender";
+import type { AuthTransactionGate } from "#voltis/modules/Auth/Internal/AuthTransactionGate";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { AuthMailHandOverReport } from "#voltis/modules/Auth/Types/AuthMailHandOverReport";
+import type { SendAuthMailRequest } from "#voltis/modules/Auth/Types/SendAuthMailRequest";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 
 /**
  * Where a call that asks for an auth email hands it on: to the queue,

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import { uuidv7 } from "@voltis/modules/Database/Query/Helpers/uuidv7";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { genRandomUuid } from "#voltis/modules/Database/Query/Helpers/genRandomUuid";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import { uuidv7 } from "#voltis/modules/Database/Query/Helpers/uuidv7";
 
 /**
  * The text family. Its one piece of real logic is LIKE escaping: the

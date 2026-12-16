@@ -1,4 +1,4 @@
-import type { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
 
 /**
  * The per-route security-headers metadata holder. `mode` stays mutable

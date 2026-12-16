@@ -1,4 +1,4 @@
-import { ContentTypeHeaderParser } from "@voltis/modules/Http/Headers/ContentTypeHeaderParser";
+import { ContentTypeHeaderParser } from "#voltis/modules/Http/Headers/ContentTypeHeaderParser";
 
 export interface ParsedMediaRange
 {

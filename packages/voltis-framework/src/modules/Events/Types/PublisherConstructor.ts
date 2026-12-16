@@ -1,4 +1,4 @@
-import type { PublicationRegistrar } from "@voltis/modules/Events/PublicationRegistrar";
+import type { PublicationRegistrar } from "#voltis/modules/Events/PublicationRegistrar";
 
 /**
  * A publisher class: a class extending the application layer's

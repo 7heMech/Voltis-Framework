@@ -1,14 +1,14 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { TextOperators } from "@voltis/modules/Database/Query/Expressions/Types/TextOperators";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { TextOperators } from "#voltis/modules/Database/Query/Expressions/Types/TextOperators";
 
 /**
  * The text family. Patterns always bind — `startsWith` / `endsWith` /

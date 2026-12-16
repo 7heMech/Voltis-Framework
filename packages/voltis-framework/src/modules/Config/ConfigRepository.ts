@@ -1,8 +1,8 @@
-import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
-import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
-import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
-import type { ConfigTree } from "@voltis/modules/Config/Types/ConfigTree";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { ConfigKeyMissingError } from "#voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNamespaceCollisionError } from "#voltis/modules/Config/ConfigNamespaceCollisionError";
+import { ConfigSetError } from "#voltis/modules/Config/ConfigSetError";
+import type { ConfigTree } from "#voltis/modules/Config/Types/ConfigTree";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 type LookupResult =
     | { readonly found: true; readonly value: unknown }

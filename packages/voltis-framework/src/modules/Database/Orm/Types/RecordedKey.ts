@@ -1,4 +1,4 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * An object's primary key as the unit of work records it: the key's

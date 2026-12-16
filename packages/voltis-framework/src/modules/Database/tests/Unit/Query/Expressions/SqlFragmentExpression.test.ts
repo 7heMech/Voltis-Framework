@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { archive, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { archive, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
 
 /**
  * `sql` inside the builder is the escape hatch to an expression the

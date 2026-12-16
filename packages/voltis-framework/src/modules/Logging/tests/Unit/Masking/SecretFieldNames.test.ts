@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { SecretFieldNames } from "@voltis/modules/Logging/Masking/SecretFieldNames";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { SecretFieldNames } from "#voltis/modules/Logging/Masking/SecretFieldNames";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * Which field names a log treats as secret. Masking hides a field by its

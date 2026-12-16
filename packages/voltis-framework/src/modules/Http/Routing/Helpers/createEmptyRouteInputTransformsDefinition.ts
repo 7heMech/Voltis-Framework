@@ -1,4 +1,4 @@
-import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import type { RouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Types/RouteInputTransforms";
 
 /**
  * A fresh per-route input-transforms holder in the starting state: nothing

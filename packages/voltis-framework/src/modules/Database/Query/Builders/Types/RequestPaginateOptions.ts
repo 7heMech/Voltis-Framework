@@ -1,5 +1,5 @@
-import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
+import type { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import type { KeysetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
 
 /**
  * What `paginate(request, …)` takes beside the request: everything the

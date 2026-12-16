@@ -1,14 +1,14 @@
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionTargetDescriber } from "@voltis/modules/Database/Internal/ConnectionTargetDescriber";
-import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
-import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
-import { PgTlsOptionsMapper } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTlsOptionsMapper";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { ConnectionTargetResolution } from "@voltis/modules/Database/Types/ConnectionTargetResolution";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
-import type { DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionTargetDescriber } from "#voltis/modules/Database/Internal/ConnectionTargetDescriber";
+import { PgClientAdapter } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
+import { PgErrorTranslator } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import { PgTlsOptionsMapper } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgTlsOptionsMapper";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { ConnectionTargetResolution } from "#voltis/modules/Database/Types/ConnectionTargetResolution";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
+import type { DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /**
  * The Postgres driver: resolves one side's merged configuration into

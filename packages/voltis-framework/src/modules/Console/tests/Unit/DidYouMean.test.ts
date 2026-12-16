@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DidYouMean } from "@voltis/modules/Console/Rendering/DidYouMean";
+import { DidYouMean } from "#voltis/modules/Console/Rendering/DidYouMean";
 
 /**
  * The suggestion contract: namespace completion (`key` suggests every

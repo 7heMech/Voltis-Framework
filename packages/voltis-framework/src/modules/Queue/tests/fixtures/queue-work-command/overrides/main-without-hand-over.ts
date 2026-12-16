@@ -3,7 +3,7 @@
 // runFromCommandLine(), so it never hands a lease thread over: with no
 // arguments it boots and serves, which is what a lease thread running
 // this file would try to do. With arguments it runs the command.
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "#voltis/modules/System/Application";
 
 const application = new Application({ basePath: import.meta.dir });
 const commandArguments = process.argv.slice(2);

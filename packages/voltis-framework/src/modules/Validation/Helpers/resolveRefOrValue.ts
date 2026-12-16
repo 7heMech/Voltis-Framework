@@ -1,5 +1,5 @@
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import { FieldReference, isFieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
 
 /**
  * Resolve a comparand: if it's a `FieldReference`, walk `context.rootData`

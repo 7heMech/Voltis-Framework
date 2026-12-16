@@ -1,15 +1,15 @@
 import { type IanaTimeZone, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
-import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { resolveDefaultZone } from "#voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { resolveDefaultLocale } from "#voltis/modules/DateTime/Internal/DefaultsResolver";
+import { FormatTokens } from "#voltis/modules/DateTime/Internal/FormatTokens";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
 
 /**
  * The single seam between the Validation module and the DateTime
  * module's internals (`FormatTokens`, `LuxonAdapter`,
  * `DefaultsResolver`, `DefaultZoneResolver`). Every other file in
  * `Validation/` is DateTime-internal-unaware; only this class is
- * permitted to reach for `@voltis/modules/DateTime/Internal/*`.
+ * permitted to reach for `#voltis/modules/DateTime/Internal/*`.
  *
  * Validation field classes (`InstantField`, `LocalDateField`,
  * `LocalDateTimeField`, `LocalTimeField`, `ZonedDateTimeField`) call

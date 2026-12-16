@@ -1,11 +1,11 @@
-import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
-import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
-import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { FacadeLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "#voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "#voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotKindCollisionError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { kebabCaseSlotSegment } from "#voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 export type GlobalServiceSlotOptions = {
     /** The `Symbol.for(...)` registry key — an explicit literal, unique per slot. */
@@ -58,7 +58,7 @@ type BindsSealedFlag = {
  *
  * The framework bundle and dynamically-imported userland files can each
  * carry their own physical copy of a framework module at runtime: a
- * production build inlines `@voltis/modules/*` into the bundle, while
+ * production build inlines `#voltis/modules/*` into the bundle, while
  * files loaded via dynamic `import()` from disk (e.g. userland
  * `config/*.ts`) resolve the same modules against the workspace/package
  * graph. Each copy gets its own module scope, so a module-scoped `let`

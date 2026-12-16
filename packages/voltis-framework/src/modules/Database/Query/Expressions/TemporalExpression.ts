@@ -1,23 +1,23 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import { TemporalPartNodes } from "@voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
-import { ZonedTemporalExpression } from "@voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlTypeNodeFactory } from "#voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import { TemporalPartNodes } from "#voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
+import { ZonedTemporalExpression } from "#voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { OrderItemNode } from "#voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { OrderedOperators } from "#voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
 
 /**
  * The temporal family. The runtime class carries every part and

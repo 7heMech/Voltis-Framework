@@ -3,9 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { CaptureLogSeeder } from "@voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { CaptureLogSeeder } from "#voltis/modules/Testing/Internal/Console/CaptureLogSeeder";
 
 /**
  * Seeding the text an earlier run left in a capture log, which a launcher

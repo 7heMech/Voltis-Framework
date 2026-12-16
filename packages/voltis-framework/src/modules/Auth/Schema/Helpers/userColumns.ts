@@ -1,12 +1,12 @@
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import type { UserColumns } from "@voltis/modules/Auth/Types/UserColumns";
-import type { UserColumnsOptions } from "@voltis/modules/Auth/Types/UserColumnsOptions";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import type { UserColumns } from "#voltis/modules/Auth/Types/UserColumns";
+import type { UserColumnsOptions } from "#voltis/modules/Auth/Types/UserColumnsOptions";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { genRandomUuid } from "#voltis/modules/Database/Query/Helpers/genRandomUuid";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuidPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
 
 /**
  * The framework's part of a users table, spread into the app's own

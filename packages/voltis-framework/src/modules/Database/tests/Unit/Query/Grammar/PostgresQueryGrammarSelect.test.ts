@@ -1,28 +1,28 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import { archive, audit, memberships, notes, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
-import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
-import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
-import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
-import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
-import type { SelectStatementNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import { archive, audit, memberships, notes, posts, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { alias } from "#voltis/modules/Database/Schema/Helpers/alias";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { exists } from "#voltis/modules/Database/Query/Helpers/exists";
+import { mergeAction } from "#voltis/modules/Database/Query/Helpers/mergeAction";
+import { recursive } from "#voltis/modules/Database/Query/Helpers/recursive";
+import { rowNumber } from "#voltis/modules/Database/Query/Helpers/rowNumber";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import type { CompiledQuery } from "#voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { FromState } from "#voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { SelectStatementNode, StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /**
  * The grammar is where SQL text is asserted, byte for byte, and this

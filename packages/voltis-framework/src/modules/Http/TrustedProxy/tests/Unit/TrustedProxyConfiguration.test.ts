@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import { InvalidCidrRangeError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
-import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { InvalidCidrRangeError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
+import { InvalidTrustedHeaderError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
 
 function trusts(configuration: TrustedProxyConfiguration, ip: string): boolean
 {

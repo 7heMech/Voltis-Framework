@@ -1,0 +1,37 @@
+# Dependencies, which `bun install` puts back.
+node_modules/
+
+# bun.lock is the app's lockfile, and is committed. These are the
+# lockfiles other package managers write when one is run by mistake.
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# This machine's settings and secrets. .env.example, which lists every
+# variable, is committed in their place.
+.env
+.env.local
+.env.*.local
+
+# What the app writes as it runs. The folders are kept, so each .gitkeep
+# inside them can be committed.
+storage/**
+!storage/**/
+!storage/**/.gitkeep
+
+# The build: the server, which `bun voltis build` writes to dist/, and
+# the front end, which it writes to public/build/.
+dist/
+public/build/
+
+# Caches and reports: TypeScript's incremental builds, and the coverage
+# report `bun test --coverage` can write.
+*.tsbuildinfo
+coverage/
+
+# Claude Code's settings for one person's machine.
+.claude/settings.local.json
+
+# Files the operating system and editors write.
+.DS_Store
+.idea/

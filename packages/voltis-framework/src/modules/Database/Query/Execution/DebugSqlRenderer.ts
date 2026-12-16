@@ -1,12 +1,12 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The one surface that renders VALUES into SQL text — `toDebugSql()`

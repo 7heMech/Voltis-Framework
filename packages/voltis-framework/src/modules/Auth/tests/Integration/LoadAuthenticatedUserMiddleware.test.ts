@@ -1,24 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
-import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { SentRequest } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
-import type { SeededSession } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { SignInMethod } from "#voltis/modules/Auth/Enums/SignInMethod";
+import { ImpersonationEndedEvent } from "#voltis/modules/Auth/Events/ImpersonationEndedEvent";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { LoadAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { SentRequest } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { SeededSession } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `LoadAuthenticatedUserMiddleware`, through the real kernel: who a

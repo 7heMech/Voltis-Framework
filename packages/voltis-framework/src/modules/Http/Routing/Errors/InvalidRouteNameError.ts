@@ -1,4 +1,4 @@
-import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+import { RouteUrlGenerationError } from "#voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
 
 /**
  * Thrown at registration when a route name (from `.name(...)` or a group's

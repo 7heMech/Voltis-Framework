@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ScriptedSourceChangeWatcher } from "@voltis/modules/Testing/Internal/Console/ScriptedSourceChangeWatcher";
+import { ScriptedSourceChangeWatcher } from "#voltis/modules/Testing/Internal/Console/ScriptedSourceChangeWatcher";
 
 /**
  * `voltis dev`'s supervisor is tested against this watcher: the case

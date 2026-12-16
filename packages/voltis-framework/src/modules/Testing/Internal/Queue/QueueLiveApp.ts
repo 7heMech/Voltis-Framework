@@ -2,18 +2,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessExit } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessExit } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /** One line a probe job wrote, with the process that wrote it and when. */
 export type ProbeNote = Readonly<Record<string, unknown>> & { readonly pid: number; readonly at: number };
@@ -79,9 +79,26 @@ export class QueueLiveApp
 {
     public static readonly displayName: string = "QueueLiveApp";
 
+    private static readonly FIXTURES_ROOT_PATH: string = fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url));
+
+    /**
+     * The fixture, and the `package.json` every composition of it adds.
+     * An app root holds a `package.json`, which the `queue:start` and
+     * `server:*` commands look for, but the committed tree cannot: a
+     * `package.json` there would make the fixture a package of its own,
+     * and a file loaded from the tree where it sits would no longer
+     * resolve the imports the framework's `package.json` declares for
+     * the framework's own files. So it is committed as
+     * `overrides/app-root-package.json` and composed in.
+     */
     public static readonly BASE: LiveAppBase = {
-        fixturesRootPath: fileURLToPath(new URL("../../../Queue/tests/fixtures", import.meta.url)),
+        fixturesRootPath: QueueLiveApp.FIXTURES_ROOT_PATH,
         fixtureName: "queue-live-app",
+        filesEveryCompositionAdds: {
+            "package.json": {
+                copyFrom: joinPath(QueueLiveApp.FIXTURES_ROOT_PATH, "queue-live-app", "overrides", "app-root-package.json"),
+            },
+        },
     };
 
     /** The database connection `compose()` makes the default, which the fixture's `database` queue connection writes through. */
@@ -183,7 +200,7 @@ export class QueueLiveApp
             "config/database.ts": {
                 // Generated from the harness's coordinates, which no committed file can hold.
                 inlineSource: `// Composed over \`${QueueLiveApp.BASE.fixtureName}\` as \`config/database.ts\` (generated from the live harness coordinates).\n`
-                    + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
+                    + "import type { DatabaseConfigShape } from \"#voltis/modules/Database/Config/DatabaseConfig\";\n\n"
                     + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`,
             },
         };

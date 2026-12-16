@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { OutputPreferences } from "#voltis/modules/Console/Io/OutputPreferences";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * ConsoleIo write-side coverage: the synchronous write verbs, their

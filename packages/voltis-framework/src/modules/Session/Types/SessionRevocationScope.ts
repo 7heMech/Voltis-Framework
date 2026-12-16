@@ -1,4 +1,4 @@
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Which sessions a revocation covered:

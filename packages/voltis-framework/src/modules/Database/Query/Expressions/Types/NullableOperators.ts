@@ -1,4 +1,4 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * On EVERY column, nullable or not: the left-join anti-join idiom

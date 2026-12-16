@@ -1,17 +1,17 @@
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
-import { AuthConfiguredTooLateError } from "@voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
-import { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
-import { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
-import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
-import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import { AuthMailClassReader } from "@voltis/modules/Auth/Internal/AuthMailClassReader";
-import { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import { UsersTableGuard } from "@voltis/modules/Auth/Internal/UsersTableGuard";
-import type { FrameworkUsersTable } from "@voltis/modules/Auth/Types/FrameworkUsersTable";
-import type { ImpersonationRule } from "@voltis/modules/Auth/Types/ImpersonationRule";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import type { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthAlreadyConfiguredError } from "#voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
+import { AuthConfiguredTooLateError } from "#voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
+import { AuthNotConfiguredError } from "#voltis/modules/Auth/Errors/AuthNotConfiguredError";
+import { AuthUsersTableError } from "#voltis/modules/Auth/Errors/AuthUsersTableError";
+import { InvalidAuthOptionError } from "#voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import type { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { AuthMailClassReader } from "#voltis/modules/Auth/Internal/AuthMailClassReader";
+import { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import { UsersTableGuard } from "#voltis/modules/Auth/Internal/UsersTableGuard";
+import type { FrameworkUsersTable } from "#voltis/modules/Auth/Types/FrameworkUsersTable";
+import type { ImpersonationRule } from "#voltis/modules/Auth/Types/ImpersonationRule";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
 
 /**
  * What the app told the framework with `Auth.configure()`, kept for the

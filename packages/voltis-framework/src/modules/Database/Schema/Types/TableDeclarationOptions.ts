@@ -1,4 +1,4 @@
-import type { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import type { ColumnNaming } from "#voltis/modules/Database/Types/ColumnNaming";
 
 /**
  * `TableOptions` as `TableDefinition` consumes it: the primary key is

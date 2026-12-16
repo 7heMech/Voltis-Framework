@@ -4,8 +4,8 @@ import type {
     EnvNumberFieldDefinition,
     EnvBooleanFieldDefinition,
     EnvEnumFieldDefinition,
-} from "@voltis/modules/Config/Env/Types/EnvFieldDefinition";
-import type { EnvSchemaDefinition } from "@voltis/modules/Config/Env/Types/EnvSchemaDefinition";
+} from "#voltis/modules/Config/Env/Types/EnvFieldDefinition";
+import type { EnvSchemaDefinition } from "#voltis/modules/Config/Env/Types/EnvSchemaDefinition";
 
 type ResolveFieldType<FieldType extends EnvFieldDefinition> =
     FieldType extends EnvStringFieldDefinition ? string :

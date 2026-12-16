@@ -1,4 +1,4 @@
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * What a `DriverConnection.execute(...)` call hands back —

@@ -1,5 +1,5 @@
-import type { ScopeFailureReason } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { ScopeFailureReason } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
 
 /**
  * Tells work that unwound because its request was aborted apart from

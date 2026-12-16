@@ -1,5 +1,5 @@
-import type { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import type { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import type { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import type { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
 
 /**
  * The resolved per-invocation output contract handed to `ConsoleIo`.

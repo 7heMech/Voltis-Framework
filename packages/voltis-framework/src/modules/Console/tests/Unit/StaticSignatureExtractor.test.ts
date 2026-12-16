@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { StaticSignatureExtractor } from "@voltis/modules/Console/Manifest/StaticSignatureExtractor";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
-import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import type { CommandManifestCommand } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { StaticSignatureExtractor } from "#voltis/modules/Console/Manifest/StaticSignatureExtractor";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { ClassDefinitionExtractor } from "#voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { SourceFileParser } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 const fixtureRelativePath = "modules/Email/Interface/Commands/SendEmailCommand.ts";
 

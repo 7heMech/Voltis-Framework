@@ -1,6 +1,6 @@
-import { BoxDrawingCharacters } from "@voltis/modules/Console/Io/BoxDrawingCharacters";
-import type { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
+import { BoxDrawingCharacters } from "#voltis/modules/Console/Io/BoxDrawingCharacters";
+import type { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
 
 /**
  * A box content line: a verbatim string, or a `{ label, value }` pair

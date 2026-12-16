@@ -1,21 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
-import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
-import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
-import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
-import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { RawSqlCompiler } from "#voltis/modules/Database/Sql/RawSqlCompiler";
+import { ReadWriteRouter } from "#voltis/modules/Database/Internal/ReadWriteRouter";
+import { TaggedSqlCompiler } from "#voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { TransactionOptionsInvalidError } from "#voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionRunner } from "#voltis/modules/Database/Transactions/TransactionRunner";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { ManualTransactionOptions, TransactionOptions } from "#voltis/modules/Database/Types/TransactionOptions";
 
 // The runner narrates its lifecycle on the Database channel; the cases
 // that legally RUN a transaction need a logger bound (idempotent — an

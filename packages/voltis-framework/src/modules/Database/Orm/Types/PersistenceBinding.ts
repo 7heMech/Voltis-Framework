@@ -1,14 +1,14 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
-import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
-import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DuplicateTranslator } from "#voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import type { AppliedStoredValues } from "#voltis/modules/Database/Orm/Types/AppliedStoredValues";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
+import type { OwnedPartBinding } from "#voltis/modules/Database/Orm/Types/OwnedPartBinding";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { RecordedKey } from "#voltis/modules/Database/Orm/Types/RecordedKey";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * Which table, and as what, the unit of work writes an object to — what

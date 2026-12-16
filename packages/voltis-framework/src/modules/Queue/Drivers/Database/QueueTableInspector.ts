@@ -1,11 +1,11 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
 import type {
     QueueTableKey,
     ResolvedQueueTableNames,
-} from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import type { QueueTableState } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableState";
+} from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import type { QueueTableState } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableState";
 
 /**
  * Reads what each of the queue's table names reaches on the connection's

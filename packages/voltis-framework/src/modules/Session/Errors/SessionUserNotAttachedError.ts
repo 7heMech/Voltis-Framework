@@ -1,4 +1,4 @@
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown by `session.revokeOthers()` when the session has no user: there

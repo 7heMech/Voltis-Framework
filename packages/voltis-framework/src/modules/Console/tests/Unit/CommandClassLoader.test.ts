@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandClassLoader } from "@voltis/modules/Console/Invocation/CommandClassLoader";
-import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { CommandClassLoader } from "#voltis/modules/Console/Invocation/CommandClassLoader";
+import type { CommandManifestCommand } from "#voltis/modules/Console/Manifest/CommandManifestEntry";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 import {
     createTestClassMetadata,
     createTestServiceContainer,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 const manifestClassKey = "modules/Reporting/Interface/Commands/GenerateReportCommand.ts#GenerateReportCommand";
 

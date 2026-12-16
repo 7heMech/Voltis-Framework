@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { Application } from "@voltis/modules/System/Application";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { Application } from "#voltis/modules/System/Application";
 
 // ---------------------------------------------------------------------------
 // Helpers

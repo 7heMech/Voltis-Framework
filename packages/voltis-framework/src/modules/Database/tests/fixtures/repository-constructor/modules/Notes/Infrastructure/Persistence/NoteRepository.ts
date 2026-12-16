@@ -1,4 +1,4 @@
-import type { MutableRow } from "@voltis/modules/Database/main";
+import type { MutableRow } from "#voltis/modules/Database/main";
 
 import { TableRepository } from "../../../../shared/Infrastructure/Persistence/TableRepository";
 import { NoteSearchIndex } from "../Services/NoteSearchIndex";

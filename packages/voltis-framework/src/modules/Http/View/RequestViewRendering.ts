@@ -1,9 +1,9 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ContentSecurityPolicyNonce } from "@voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { HttpViewRenderContext } from "@voltis/modules/Http/View/HttpViewRenderContext";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import type { View } from "@voltis/modules/View/View";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ContentSecurityPolicyNonce } from "#voltis/modules/Http/SecurityHeaders/ContentSecurityPolicyNonce";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { HttpViewRenderContext } from "#voltis/modules/Http/View/HttpViewRenderContext";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import type { View } from "#voltis/modules/View/View";
 
 /**
  * Renders views for one request's response. `Context.create` builds one

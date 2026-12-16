@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
+import { SavepointScopeFrame } from "#voltis/modules/Database/Transactions/SavepointScopeFrame";
 
 describe("SavepointScopeFrame", () => {
     describe("nesting", () => {

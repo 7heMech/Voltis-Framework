@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/StreamLog/StreamLogModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerStreamLogRoutes } from "./Interface/Routes/stream-log.routes";
 
 // A module whose streamed response logs from inside its producer, which

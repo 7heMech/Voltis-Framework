@@ -1,11 +1,11 @@
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { DefaultJobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
-import { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { DefaultJobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/DefaultJobExceptionHandler";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import { MailFailureReason } from "#voltis/modules/Mail/Enums/MailFailureReason";
+import { MailOutcomeReporter } from "#voltis/modules/Mail/Internal/MailOutcomeReporter";
 
 /**
  * Decides what happens to a queued mail whose attempt failed, before the

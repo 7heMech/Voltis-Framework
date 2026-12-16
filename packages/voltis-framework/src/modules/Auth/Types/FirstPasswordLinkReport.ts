@@ -1,5 +1,5 @@
-import type { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
-import type { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
+import type { FirstPasswordLinkOutcome } from "#voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
+import type { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
 
 /**
  * What `Passwords.sendFirstPasswordLink()` did: its `outcome`, and,

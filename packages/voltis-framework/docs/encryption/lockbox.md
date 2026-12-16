@@ -231,11 +231,11 @@ if (result.ok) {
 Replace the bound manager. The DI-resolved `EncryptionManager` is a singleton — re-binding affects the static facade only, not previously-resolved injected references. Use primarily in tests to inject a stub manager.
 
 ```typescript
-// Illustrative — framework-internal test code: an app cannot import @voltis/*
+// Illustrative — framework-internal test code: an app cannot import #voltis/*
 import { afterEach, beforeEach } from 'bun:test';
 import { Lockbox } from 'voltis/encryption';
-import { resetGlobalEncryptionManager } from '@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor';
-import { makeEncryptionManager } from '@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers';
+import { resetGlobalEncryptionManager } from '#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor';
+import { makeEncryptionManager } from '#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers';
 
 beforeEach(() => {
     Lockbox.bind(makeEncryptionManager({ appKey: 'base64:...' }));
@@ -247,7 +247,7 @@ afterEach(() => {
 });
 ```
 
-This is the framework's own test code. `makeEncryptionManager(overrides?)`, which builds a manager with sensible defaults, is a framework test helper, and `resetGlobalEncryptionManager()` clears the facade's slot. Both live under `@voltis/*`, outside the public API, so an app cannot import either. A way for an app's own tests to build a manager and reset the facade belongs with the userland testing helpers, which are planned (*Not yet implemented*).
+This is the framework's own test code. `makeEncryptionManager(overrides?)`, which builds a manager with sensible defaults, is a framework test helper, and `resetGlobalEncryptionManager()` clears the facade's slot. Both live under `#voltis/*`, outside the public API, so an app cannot import either. A way for an app's own tests to build a manager and reset the facade belongs with the userland testing helpers, which are planned (*Not yet implemented*).
 
 ### `Lockbox.current()`
 

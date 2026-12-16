@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { StubRenderingError } from "@voltis/modules/Console/Errors/StubRenderingError";
-import { StubRenderer } from "@voltis/modules/Console/Generators/StubRenderer";
-import { commandStub } from "@voltis/modules/Console/Generators/Stubs/commandStub";
-import { controllerStub } from "@voltis/modules/Console/Generators/Stubs/controllerStub";
-import { middlewareStub } from "@voltis/modules/Console/Generators/Stubs/middlewareStub";
-import { requestStub } from "@voltis/modules/Console/Generators/Stubs/requestStub";
+import { StubRenderingError } from "#voltis/modules/Console/Errors/StubRenderingError";
+import { StubRenderer } from "#voltis/modules/Console/Generators/StubRenderer";
+import { commandStub } from "#voltis/modules/Console/Generators/Stubs/commandStub";
+import { controllerStub } from "#voltis/modules/Console/Generators/Stubs/controllerStub";
+import { middlewareStub } from "#voltis/modules/Console/Generators/Stubs/middlewareStub";
+import { requestStub } from "#voltis/modules/Console/Generators/Stubs/requestStub";
 
 function renderExpectingStubRenderingError(
     template: string,

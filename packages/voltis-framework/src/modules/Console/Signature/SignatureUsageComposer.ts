@@ -1,5 +1,5 @@
-import type { SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
-import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import type { SignatureGrammarView } from "#voltis/modules/Console/Signature/SignatureDefinitions";
+import { ArgumentKind } from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 /**
  * Structured help text for one command, derived entirely from its

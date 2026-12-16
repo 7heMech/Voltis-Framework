@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * The body cap is set deliberately small (1 KiB) so a modest over-the-wire

@@ -1,11 +1,11 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import type { PlainDataClaim } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
-import type { PlainDataRestoration } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { IsoPrecision } from "#voltis/modules/DateTime/Types/IsoPrecision";
+import type { PlainDataClaim } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import type { PlainDataRestoration } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
 
 /**
  * How the temporal values travel through `PlainDataCodec`: an

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import { InMemoryMailDriver } from "#voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * What the in-memory mail driver offers beyond the mail driver contract,

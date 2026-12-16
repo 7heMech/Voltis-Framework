@@ -1,8 +1,8 @@
 // Composed over `app` as `modules/Seam/SeamModule.ts`.
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
-import { Events } from "@voltis/modules/Events/Events";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { EventDispatcherWiringError } from "#voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { Events } from "#voltis/modules/Events/Events";
 import { BootTrail } from "../Zeta/Application/BootTrail";
 
 /**

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { RequestBodyStream } from "#voltis/modules/Http/Streaming/RequestBodyStream";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import {
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
     flushTestLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 // The discard path logs at debug level, so a default logger must exist —
 // the same bootstrap createTestHttpKernel performs for the kernel's error

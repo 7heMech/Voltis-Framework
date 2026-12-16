@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+import { ValidationRun } from "#voltis/modules/Validation/ValidationRun";
 
 /**
  * The state one validation run carries: the database checks already

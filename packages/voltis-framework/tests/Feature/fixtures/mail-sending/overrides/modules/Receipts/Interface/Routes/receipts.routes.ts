@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/Receipts/Interface/Routes/receipts.routes.ts`.
-import { HttpStatus } from "@voltis/modules/Http/main";
-import type { QueryValue, Router } from "@voltis/modules/Http/main";
-import { log } from "@voltis/modules/Logging/main";
-import { Mail } from "@voltis/modules/Mail/main";
+import { HttpStatus } from "#voltis/modules/Http/main";
+import type { QueryValue, Router } from "#voltis/modules/Http/main";
+import { log } from "#voltis/modules/Logging/main";
+import { Mail } from "#voltis/modules/Mail/main";
 import { ReceiptMail } from "../../Application/Mail/ReceiptMail";
 
 /**

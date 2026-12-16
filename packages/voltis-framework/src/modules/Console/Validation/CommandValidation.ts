@@ -1,6 +1,6 @@
-import { ArgvSchemaCoercer } from "@voltis/modules/Console/Validation/ArgvSchemaCoercer";
-import type { InferValidation } from "@voltis/modules/Validation/Types/InferSchema";
-import { ValidationDefinition } from "@voltis/modules/Validation/ValidationDefinition";
+import { ArgvSchemaCoercer } from "#voltis/modules/Console/Validation/ArgvSchemaCoercer";
+import type { InferValidation } from "#voltis/modules/Validation/Types/InferSchema";
+import { ValidationDefinition } from "#voltis/modules/Validation/ValidationDefinition";
 
 /**
  * Constructor reference for a `CommandValidation` subclass, declared on

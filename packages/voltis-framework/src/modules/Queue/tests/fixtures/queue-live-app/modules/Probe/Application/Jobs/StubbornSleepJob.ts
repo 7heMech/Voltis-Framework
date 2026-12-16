@@ -1,5 +1,5 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
+import { Job } from "#voltis/modules/Application/Job";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
 import { ProbeNotes } from "../Services/ProbeNotes";
 import type { ProbeJobPayload } from "./ProbeJobPayload";
 

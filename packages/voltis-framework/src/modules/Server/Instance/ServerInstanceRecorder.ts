@@ -1,12 +1,12 @@
 import { Clock } from "voltis/datetime";
 
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ServerAlreadyRunningError } from "#voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /** Identity known at boot time, before the listener binds. */
 export type ServerInstanceMetadata = {

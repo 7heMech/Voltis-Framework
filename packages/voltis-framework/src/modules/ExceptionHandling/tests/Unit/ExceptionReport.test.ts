@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
 
 describe("ExceptionReport", () => {
     describe("factory methods — level and suppression", () => {

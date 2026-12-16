@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeDetachedProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDetachedProcessSpawner";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDetachedProcessSpawner } from "#voltis/modules/Testing/Internal/Process/FakeDetachedProcessSpawner";
 
 /**
  * The spawner the server's and the queue's launchers run against in their

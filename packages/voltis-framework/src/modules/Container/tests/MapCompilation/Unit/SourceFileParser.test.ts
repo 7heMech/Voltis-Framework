@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
-import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
+import { SourceFileParser } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
 
 describe("SourceFileParser", () => {
     describe("parse", () => {

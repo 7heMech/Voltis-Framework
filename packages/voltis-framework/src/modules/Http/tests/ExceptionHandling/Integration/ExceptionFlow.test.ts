@@ -1,32 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
-import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "#voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "#voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "#voltis/modules/Http/Exceptions/GoneException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 import { Instant } from "voltis/datetime";
-import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
-import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { TooManyRequestsException } from "#voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { ServiceUnavailableException } from "#voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createJsonRequestContext, createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import {
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { InternalServerErrorException } from "#voltis/modules/Http/Exceptions/InternalServerErrorException";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 async function readJson(response: Response): Promise<Record<string, unknown>>
 {

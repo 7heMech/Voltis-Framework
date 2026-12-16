@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { TrappableSignal } from "#voltis/modules/Console/Types/TrappableSignal";
 
 /**
  * Emission safety: `process.emit(...)` runs only the JavaScript

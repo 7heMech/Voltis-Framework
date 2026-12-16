@@ -29,7 +29,7 @@ Spawns the app entry as a detached child (`serve --detached` in its own session)
 Starting detached server from 'main.ts'...
 
 Server running — pid 43210
-HTTP responding at http://0.0.0.0:3000/ — 200, 12ms
+HTTP responding at http://127.0.0.1:3000/ — 200, 12ms
 Entry: main.ts
 Log: /srv/app/storage/logs/app.log
 Console capture: /srv/app/storage/logs/server-console.log
@@ -84,7 +84,7 @@ Read-only, and scriptable by exit code: `0` means serving, non-zero means not.
 │                                                             │
 │   Status      running — pid 43210                           │
 │   App         My Application (production)                   │
-│   Address     http://0.0.0.0:3000/                          │
+│   Address     http://127.0.0.1:3000/                        │
 │   HTTP        responding (200, 9ms)                         │
 │   Uptime      2h 14m                                        │
 │   Requests    18452 served, 3 active                        │

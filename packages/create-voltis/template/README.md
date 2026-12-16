@@ -20,7 +20,8 @@ shared/               ← what every module shares
 public/               ← files served as they are, such as the favicon
 storage/              ← files the app writes as it runs, such as logs
 vite.config.ts        ← the front end's build
-…                     ← package.json, .env.example and the TypeScript settings
+…                     ← package.json, .env.example, the TypeScript settings, and AGENTS.md and
+                        CLAUDE.md, which point AI agents to Voltis's guidance
 ```
 
 - **`modules/`** holds one folder per feature, with everything the feature owns inside it, in layers: `Domain/` for its business rules, `Application/` for what it does, `Infrastructure/` for its tables and the other systems it talks to, `Interface/` for its routes, controllers and commands, and `resources/` for its Vue pages. A feature uses only the layers it needs. The app finds each module when it starts, so adding one never means editing a central list.
@@ -33,14 +34,15 @@ The documentation's **Project structure** and **Module structure** pages go thro
 
 ## Running it
 
+`bun create voltis` has installed the dependencies, written `.env` from `.env.example` and set the app's key in it, so the app is ready to start:
+
 ```bash
-bun install
-cp .env.example .env
-bun voltis key:generate
 bun run dev
 ```
 
-`bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints to see the welcome page.
+If you made the app with `--no-install`, run `bun install` and `bun voltis key:generate` first.
+
+`bun run dev` starts the server and Vite's development server together, restarts the server when you change its code, and reloads the page. Open the address it prints, `http://127.0.0.1:3000` unless `.env` sets another, to see the welcome page.
 
 Signing in needs a Postgres database. Point `.env` at one, with `DB_URL` or the `DB_*` settings, then install the tables:
 
@@ -61,7 +63,8 @@ bun voltis db:migrate
 | --- | --- |
 | `bun run dev` | The server and the front end, for development |
 | `bun run build` | A production build: the front end into `public/build/`, and the server into `dist/` |
-| `bun run start:prod` | The production build |
+| `bun run start` | Runs the production build, `dist/main.compiled.js` |
+| `bun run typecheck:server` | Checks the server's types, which running the app does not |
 | `bun run typecheck:resources` | Checks the front end's types, which a build does not |
 
 ## Where to read next

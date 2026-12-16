@@ -1,4 +1,4 @@
-import type { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import type { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
 
 export type CorsAllowedOrigins = "*" | readonly string[];
 export type CorsAllowedMethods = "*" | readonly HttpMethod[];

@@ -1,15 +1,15 @@
-import { AesCbcHmacDriver } from "@voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
-import { AesGcmDriver } from "@voltis/modules/Encryption/Drivers/AesGcmDriver";
-import { ChaCha20Poly1305Driver } from "@voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
-import type { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
-import type { AesCbcHmacConfig, EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
-import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+import { AesCbcHmacDriver } from "#voltis/modules/Encryption/Drivers/AesCbcHmacDriver";
+import { AesGcmDriver } from "#voltis/modules/Encryption/Drivers/AesGcmDriver";
+import { ChaCha20Poly1305Driver } from "#voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
+import type { EncryptionDriver } from "#voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { IvGenerator } from "#voltis/modules/Encryption/Internal/IvGenerator";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
+import type { AesCbcHmacConfig, EncryptionConfigShape } from "#voltis/modules/Encryption/Config/EncryptionConfig";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import type { KeyMaterial } from "#voltis/modules/Encryption/Types/KeyMaterial";
+import { TEST_APP_KEY } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
 
 /**
  * Per-construction overrides for {@link makeEncryptionManager}.

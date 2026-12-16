@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CanonicalTypeKeyResolver } from "@voltis/modules/Container/MapCompilation/CanonicalTypeKeyResolver";
-import { ImportResolutionMapBuilder } from "@voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
-import { ImportSpecifierResolver } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
-import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
-import type { ParsedSourceFile } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
+import { CanonicalTypeKeyResolver } from "#voltis/modules/Container/MapCompilation/CanonicalTypeKeyResolver";
+import { ImportResolutionMapBuilder } from "#voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
+import { ImportSpecifierResolver } from "#voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
+import { SourceFileParser } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
+import type { ParsedSourceFile } from "#voltis/modules/Container/MapCompilation/SourceFileParser";
 
 function parse(relativePath: string, sourceText: string): ParsedSourceFile
 {

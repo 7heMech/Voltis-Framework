@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Duration, Instant } from "voltis/datetime";
-import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
+import { UnsupportedDurationUnitError } from "#voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
 
 /**
  * `Duration.test.ts` already covers ISO 8601 parsing edge cases

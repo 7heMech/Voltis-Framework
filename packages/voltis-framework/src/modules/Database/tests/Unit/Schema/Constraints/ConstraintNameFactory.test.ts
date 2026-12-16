@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstraintNameFactory } from "@voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { ConstraintNameFactory } from "#voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * `ConstraintNameFactory` is the one naming site for indexes and

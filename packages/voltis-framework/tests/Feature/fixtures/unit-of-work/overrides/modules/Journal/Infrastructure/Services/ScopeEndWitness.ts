@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Journal/Infrastructure/Services/ScopeEndWitness.ts`.
-import { RequestScope } from "@voltis/modules/Container/main";
-import { log } from "@voltis/modules/Logging/main";
+import { RequestScope } from "#voltis/modules/Container/main";
+import { log } from "#voltis/modules/Logging/main";
 
 // Logs one record on the Witness channel when the request or command
 // scope it is called in ends, with the outcome the scope ended with.

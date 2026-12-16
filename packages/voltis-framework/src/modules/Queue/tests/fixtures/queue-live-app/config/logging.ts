@@ -1,5 +1,5 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * A spawned worker (PROBE_LOG_OUTPUT=console) writes JSON lines on the

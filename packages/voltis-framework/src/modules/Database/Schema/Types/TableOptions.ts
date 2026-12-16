@@ -1,9 +1,9 @@
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
-import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
-import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
-import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
-import type { TableConstraintCallbacks } from "@voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ColumnNaming } from "#voltis/modules/Database/Types/ColumnNaming";
+import type { SoftDeleteColumns } from "#voltis/modules/Database/Schema/Types/SoftDeleteColumns";
+import type { Table } from "#voltis/modules/Database/Schema/Types/Table";
+import type { TimestampColumns } from "#voltis/modules/Database/Schema/Types/TimestampColumns";
+import type { TableConstraintCallbacks } from "#voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
 
 /**
  * The third argument of `table()`. `primaryKey` is typed to the

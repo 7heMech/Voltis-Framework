@@ -1,26 +1,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Listener } from "@voltis/modules/Application/Listener";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { AfterCommitHookError } from "#voltis/modules/Database/Errors/AfterCommitHookError";
+import { UnitOfWorkUnavailableError } from "#voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { UntrackedRowError } from "#voltis/modules/Database/Errors/UntrackedRowError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
     Basket,
     BasketCreated,
     BasketRenamed,
     BasketReportedEvent,
     BasketRepository,
-} from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
+} from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
 
 /**
  * Events after a commit stay with the request that committed: a listener

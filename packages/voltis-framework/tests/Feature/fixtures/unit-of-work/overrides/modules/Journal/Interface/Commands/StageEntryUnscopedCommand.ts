@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Journal/Interface/Commands/StageEntryUnscopedCommand.ts`.
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 import { JournalEntryRepository } from "../../Infrastructure/Persistence/JournalEntryRepository";
 
 // Stages a journal entry with no request scope: it declares

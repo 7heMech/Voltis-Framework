@@ -1,6 +1,6 @@
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { RoutePlainHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 
 /**
  * Invokes a plain-function route handler and validates its return value against

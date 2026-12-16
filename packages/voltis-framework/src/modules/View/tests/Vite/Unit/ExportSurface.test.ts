@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import * as viteBarrel from "@voltis/modules/View/Vite/main";
-import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/main";
-import { voltis } from "@voltis/modules/View/Vite/Helpers/voltis";
+import * as viteBarrel from "#voltis/modules/View/Vite/main";
+import type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/main";
+import { voltis } from "#voltis/modules/View/Vite/Helpers/voltis";
 
 /**
  * `voltis/vite`, which an application's `vite.config.ts` imports: the

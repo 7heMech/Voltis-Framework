@@ -1,5 +1,5 @@
-import { ValueKind } from "@voltis/modules/View/Errors/ValueKind";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ValueKind } from "#voltis/modules/View/Errors/ValueKind";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown when the renderer is handed something to render that is neither

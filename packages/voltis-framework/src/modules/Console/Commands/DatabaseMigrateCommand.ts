@@ -1,13 +1,13 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { MigrationFolder } from "@voltis/modules/Database/Migrations/MigrationFolder";
-import { MigrationRunner } from "@voltis/modules/Database/Migrations/MigrationRunner";
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { Command } from "#voltis/modules/Console/Command";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { MigrationFolder } from "#voltis/modules/Database/Migrations/MigrationFolder";
+import { MigrationRunner } from "#voltis/modules/Database/Migrations/MigrationRunner";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 
 /**
  * Implements `voltis db:migrate`: runs the app's migrations in

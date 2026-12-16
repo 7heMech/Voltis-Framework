@@ -1,4 +1,4 @@
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { RepositoryReadOperation } from "#voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 
 /**
  * A call that needs the unit of work, named as the caller wrote it —

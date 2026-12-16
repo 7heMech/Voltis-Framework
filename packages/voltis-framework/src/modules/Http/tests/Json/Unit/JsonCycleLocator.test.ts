@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 
-import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
-import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { JsonCycleLocator } from "#voltis/modules/Http/Json/JsonCycleLocator";
+import type { JsonCycle } from "#voltis/modules/Http/Json/Types/JsonCycle";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
 
 /**
  * Where a value refers back to itself, as `response.json()` reports it:

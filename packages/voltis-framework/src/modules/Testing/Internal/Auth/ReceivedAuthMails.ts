@@ -1,7 +1,7 @@
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import type { ReadAuthMail } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import type { ReceivedMail } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import type { ReadAuthMail } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { ReceivedMail } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /** What `waitForNextSentTo()` may be told beyond the server and the address. */
 export type NextMailWait = {

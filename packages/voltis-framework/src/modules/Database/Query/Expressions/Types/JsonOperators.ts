@@ -1,6 +1,6 @@
-import type { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
-import type { JsonLeafExpression } from "@voltis/modules/Database/Query/Expressions/JsonLeafExpression";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { JsonExpression } from "#voltis/modules/Database/Query/Expressions/JsonExpression";
+import type { JsonLeafExpression } from "#voltis/modules/Database/Query/Expressions/JsonLeafExpression";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /**
  * What a `json` column gives: exactly what Postgres gives the type —

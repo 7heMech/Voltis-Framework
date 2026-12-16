@@ -1,21 +1,21 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { resolveDefaultLocale, resolveWeekStart } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
-import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import type { CalendarDateFields } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
-import type { LocalDateHumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
-import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { resolveDefaultZone } from "#voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { resolveDefaultLocale, resolveWeekStart } from "#voltis/modules/DateTime/Internal/DefaultsResolver";
+import { HumanRelativeFormatter } from "#voltis/modules/DateTime/Internal/HumanRelativeFormatter";
+import { IsoParser } from "#voltis/modules/DateTime/Internal/IsoParser";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import type { CalendarDateFields } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { DurationFields } from "#voltis/modules/DateTime/Types/DurationFields";
+import type { LocalDateHumanRelativeOptions } from "#voltis/modules/DateTime/Types/HumanRelativeOptions";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { Weekday } from "#voltis/modules/DateTime/Types/Weekday";
+import type { ZonedDateTimeOptions } from "#voltis/modules/DateTime/Types/ZonedDateTimeOptions";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * The list of `Weekday` values in ISO order (Monday first). Used to

@@ -1,4 +1,4 @@
-import type { DependencyPathStep } from "@voltis/modules/Container/Types/DependencyPathStep";
+import type { DependencyPathStep } from "#voltis/modules/Container/Types/DependencyPathStep";
 
 type CaptiveResolutionErrorOptions = {
     readonly singletonLabel: string;

@@ -15,16 +15,16 @@ import { basename, dirname, join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import type { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
-import { RotationLock } from "@voltis/modules/Logging/Transports/Rotation/RotationLock";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
-import { createTempLogDirectory, removeTempLogDirectory } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import type { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
+import { RotationLockSetAsideError } from "#voltis/modules/Logging/Errors/RotationLockSetAsideError";
+import { RotationLock } from "#voltis/modules/Logging/Transports/Rotation/RotationLock";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FileStamps } from "#voltis/modules/Testing/Internal/FileSystem/FileStamps";
+import { createTempLogDirectory, removeTempLogDirectory } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // Permission bits do not stop the superuser from renaming or removing a file.
 const unprivilegedTest = test.skipIf(process.getuid?.() === 0);

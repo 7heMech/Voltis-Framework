@@ -1,4 +1,4 @@
-import type { NoMailProps } from "@voltis/modules/Mail/Types/NoMailProps";
+import type { NoMailProps } from "#voltis/modules/Mail/Types/NoMailProps";
 
 /**
  * What follows a mail class in `send()`: its props, which a class that

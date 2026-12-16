@@ -1,8 +1,8 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
-import type { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Job } from "#voltis/modules/Application/Job";
+import { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
+import type { AuthTokenPruner } from "#voltis/modules/Auth/Internal/AuthTokenPruner";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * One of the framework's own jobs: it deletes the reset links, magic

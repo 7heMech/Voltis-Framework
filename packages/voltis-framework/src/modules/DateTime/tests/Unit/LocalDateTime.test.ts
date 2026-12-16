@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { LocalDateTime } from "voltis/datetime";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
 
 describe("LocalDateTime.tryParse — field range validation", () =>
 {

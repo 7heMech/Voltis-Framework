@@ -95,7 +95,7 @@ const rows = thirdPartyParser(rawText);
 PrototypeSafeJson.sanitise(rows, { dangerousKeys: 'strip' });
 ```
 
-`sanitise` walks **in place** and returns the same reference. It carries a cycle guard, so non-JSON object graphs (self-referencing structures) settle instead of recursing forever.
+`sanitise` walks **in place** and returns the same reference. It carries a cycle guard, so non-JSON object graphs (self-referencing structures) settle instead of walking forever, and it keeps its own stack rather than calling itself, so a document nested deeper than the call stack allows, which `JSON.parse` reads, is sanitised like any other.
 
 One refusal survives even under `strip`: a dangerous key on a **frozen or sealed** carrier cannot be deleted, and handing the value back still armed would silently break the guarantee this class exists to give — freezing the *source* defuses nothing, because a polluting merge reads the source and writes the target. So `sanitise` throws `UnremovableJsonKeyError` (a `DangerousJsonKeyError` subclass, also exported from `voltis/utilities`) naming the key and its path. Sanitise a mutable copy (`structuredClone(value)`) when a third-party parser freezes its output. `parse()` can never hit this — `JSON.parse` output is always fresh and fully configurable.
 

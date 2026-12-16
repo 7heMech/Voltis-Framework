@@ -9,8 +9,8 @@ import {
     sep as pathSeparator,
 } from "node:path";
 
-import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
-import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { GeneratorPathEscapeError } from "#voltis/modules/Console/Errors/GeneratorPathEscapeError";
+import { NotAVoltisAppRootError } from "#voltis/modules/Console/Errors/NotAVoltisAppRootError";
 
 export type TargetPathResolverOptions = {
     /**

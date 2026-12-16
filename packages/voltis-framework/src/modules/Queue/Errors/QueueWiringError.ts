@@ -1,5 +1,5 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import type { QueueWiringReason } from "@voltis/modules/Queue/Types/QueueWiringReason";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import type { QueueWiringReason } from "#voltis/modules/Queue/Types/QueueWiringReason";
 
 /**
  * The queue's own wiring is wrong: a job was queued on a sync connection

@@ -1,9 +1,9 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { TsQueryNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { TsQueryNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
 
 /** A parsed full-text query — the right-hand side of `matches` and the argument of the rank functions. */
 export class TsQueryExpression<Refs extends string> extends Expression<string, Refs>

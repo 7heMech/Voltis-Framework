@@ -1,4 +1,4 @@
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Formatter — turns a {@link WrittenLogRecord} into a string suitable for a transport

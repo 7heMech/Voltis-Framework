@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { basename, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AuthFrameworkModule } from "@voltis/modules/Auth/AuthFrameworkModule";
-import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
-import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
-import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
-import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
-import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
-import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
+import { AuthFrameworkModule } from "#voltis/modules/Auth/AuthFrameworkModule";
+import { DatabaseFrameworkModule } from "#voltis/modules/Database/DatabaseFrameworkModule";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { HashingFrameworkModule } from "#voltis/modules/Hashing/HashingFrameworkModule";
+import { MailFrameworkModule } from "#voltis/modules/Mail/MailFrameworkModule";
+import { PaginationFrameworkModule } from "#voltis/modules/Pagination/PaginationFrameworkModule";
+import { QueueFrameworkModule } from "#voltis/modules/Queue/QueueFrameworkModule";
+import { SessionFrameworkModule } from "#voltis/modules/Session/SessionFrameworkModule";
+import { frameworkModules } from "#voltis/modules/System/FrameworkModules";
 
 /**
  * The order dependencies the framework module array carries, pinned by class

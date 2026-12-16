@@ -1,10 +1,10 @@
-import type { QueueConfigShape } from "@voltis/modules/Queue/Config/QueueConfig";
-import { QueueSchemaSql } from "@voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
-import { QueueTables } from "@voltis/modules/Queue/Drivers/Database/QueueTables";
-import type { QueueTableKey } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { QueueConfigInvalidError } from "@voltis/modules/Queue/Errors/QueueConfigInvalidError";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
+import type { QueueConfigShape } from "#voltis/modules/Queue/Config/QueueConfig";
+import { QueueSchemaSql } from "#voltis/modules/Queue/Drivers/Database/QueueSchemaSql";
+import { QueueTables } from "#voltis/modules/Queue/Drivers/Database/QueueTables";
+import type { QueueTableKey } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { QueueConfigInvalidError } from "#voltis/modules/Queue/Errors/QueueConfigInvalidError";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueValueRule } from "#voltis/modules/Queue/Types/QueueValueRule";
 
 /**
  * Checks the `queue.*` tree at boot, so a mistake surfaces as a clear

@@ -1,5 +1,5 @@
-import type { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceFactory } from "#voltis/modules/Container/Types/ServiceFactory";
 
 /**
  * A single entry in the framework factory registry, representing one framework-owned

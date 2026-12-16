@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { ClosedVocabulary } from "@voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
-import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
-import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
-import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
-import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
-import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
-import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
-import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
-import { VectorDistanceOperator } from "@voltis/modules/Database/Query/Ast/VectorDistanceOperator";
-import { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
+import { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { ClosedVocabulary } from "#voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
+import { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
+import { FrameBoundKind } from "#voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { FrameMode } from "#voltis/modules/Database/Query/Ast/FrameMode";
+import { JoinKind } from "#voltis/modules/Database/Query/Ast/JoinKind";
+import { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
+import { LockWait } from "#voltis/modules/Database/Query/Ast/LockWait";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { MergeMatch } from "#voltis/modules/Database/Query/Ast/MergeMatch";
+import { NullPlacement } from "#voltis/modules/Database/Query/Ast/NullPlacement";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SetOperator } from "#voltis/modules/Database/Query/Ast/SetOperator";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
+import { UnaryOperator } from "#voltis/modules/Database/Query/Ast/UnaryOperator";
+import { VectorDistanceOperator } from "#voltis/modules/Database/Query/Ast/VectorDistanceOperator";
+import { WindowFunctionName } from "#voltis/modules/Database/Query/Ast/WindowFunctionName";
 
 /**
  * The vocabularies are the whole answer to "can a caller-supplied

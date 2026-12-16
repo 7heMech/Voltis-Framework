@@ -1,19 +1,19 @@
 import { closeSync } from "node:fs";
 
-import { DetachedQueueStopper, type StatusFileStanding } from "@voltis/modules/Console/QueueControl/DetachedQueueStopper";
-import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { WorkerSlotState } from "@voltis/modules/Queue/Enums/WorkerSlotState";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
-import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { DetachedQueueStopper, type StatusFileStanding } from "#voltis/modules/Console/QueueControl/DetachedQueueStopper";
+import { DetachedProcessSpawner } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import type { SpawnedDetachedProcess } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import { EntryResolver, type ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { WorkerSlotState } from "#voltis/modules/Queue/Enums/WorkerSlotState";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import { QueueSupervisor } from "#voltis/modules/Queue/Supervisor/QueueSupervisor";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 export type QueueLaunchReport =
     | { readonly outcome: "entry-missing"; readonly attemptedPath: string }

@@ -17,12 +17,12 @@ import { join, relative } from "node:path";
  * contain the text `voltis/http` inside template STRING LITERALS —
  * that is generated userland code, not a framework-internal import,
  * and the userland alias differs from the internal
- * `@voltis/modules/Http` prefix this guard bans.
+ * `#voltis/modules/Http` prefix this guard bans.
  */
 
 const CONSOLE_MODULE_ROOT = new URL("../../", import.meta.url).pathname;
 
-const FORBIDDEN_IMPORT_PREFIX = "@voltis/modules/Http";
+const FORBIDDEN_IMPORT_PREFIX = "#voltis/modules/Http";
 
 function collectTypeScriptFiles(directory: string): string[]
 {
@@ -56,7 +56,7 @@ function collectTypeScriptFiles(directory: string): string[]
 }
 
 describe("Console → Http module boundary", () => {
-    test("no Console source file references @voltis/modules/Http — the console channel is not an HTTP client", () => {
+    test("no Console source file references #voltis/modules/Http — the console channel is not an HTTP client", () => {
         const consoleFiles = collectTypeScriptFiles(CONSOLE_MODULE_ROOT);
 
         // Sanity check the scanner: the kernel must be in the walked

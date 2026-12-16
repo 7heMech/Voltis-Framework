@@ -1,5 +1,5 @@
-import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
-import type { View } from "@voltis/modules/View/View";
+import type { NoViewProps } from "#voltis/modules/View/Types/NoViewProps";
+import type { View } from "#voltis/modules/View/View";
 
 /**
  * A view class that is built with props: what `response.view()` takes

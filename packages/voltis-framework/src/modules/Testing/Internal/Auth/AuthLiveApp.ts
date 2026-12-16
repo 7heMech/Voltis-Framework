@@ -1,25 +1,25 @@
 import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveAppBase } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { AuthLiveStore } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveAppBase } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /** What a case states about the auth live app it composes; everything else is the fixture's. */
 export type AuthLiveAppOptions = {

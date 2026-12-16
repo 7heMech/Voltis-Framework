@@ -3,12 +3,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
-import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
-import { DataNormaliser } from "@voltis/modules/Validation/Normalisation/DataNormaliser";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import type { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { DateTimeFieldParser } from "#voltis/modules/Validation/Internal/DateTimeFieldParser";
+import { StringPatterns } from "#voltis/modules/Validation/Internal/StringPatterns";
+import { DataNormaliser } from "#voltis/modules/Validation/Normalisation/DataNormaliser";
 
 /**
  * The time the Validation module's own regular expressions take on

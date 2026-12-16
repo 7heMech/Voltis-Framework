@@ -1,4 +1,4 @@
-import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
+import { DateTimeError } from "#voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
  * Thrown when a string fails strict parsing as an RFC 7231 §7.1.1.1

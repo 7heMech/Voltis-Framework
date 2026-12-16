@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
-import { CookieTooLargeError } from "@voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
-import { InvalidCookiePrefixError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
+import { CookieTooLargeError } from "#voltis/modules/Http/Cookies/Errors/CookieTooLargeError";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
+import { InvalidCookiePrefixError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookiePrefixError";
 
 /**
  * Unit tests for the cookie error family.

@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import { EncryptedColumn } from "#voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
 
 /**
  * The encrypted column's own refusals. The rule they all serve: the

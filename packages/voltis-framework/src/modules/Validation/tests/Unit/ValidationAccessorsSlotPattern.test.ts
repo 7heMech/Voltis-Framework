@@ -4,22 +4,22 @@ import {
     getGlobalRuleRegistry,
     resetGlobalRuleRegistry,
     setGlobalRuleRegistry,
-} from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+} from "#voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import {
     getGlobalNamedRuleResolver,
     resetGlobalNamedRuleResolver,
     setGlobalNamedRuleResolver,
-} from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+} from "#voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 import {
     getGlobalMaxArrayItems,
     getGlobalMaxStringLength,
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
     setGlobalMaxStringLength,
-} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
-import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+} from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
+import type { ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
 
 /**
  * The three validation-internal accessors

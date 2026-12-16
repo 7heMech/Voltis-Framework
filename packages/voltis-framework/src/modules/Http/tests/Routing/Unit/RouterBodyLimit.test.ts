@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RoutePlainHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createRequestContext } from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Route-level body-limit coverage: the `.maxBodySize(...)` builder method,

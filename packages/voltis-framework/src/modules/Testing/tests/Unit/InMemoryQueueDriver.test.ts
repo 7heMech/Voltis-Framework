@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
-import { InMemoryQueueDriver } from "@voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
-import { TestJobEnvelopes } from "@voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import type { LeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
+import { InMemoryQueueDriver } from "#voltis/modules/Testing/Internal/Queue/InMemoryQueueDriver";
+import { TestJobEnvelopes } from "#voltis/modules/Testing/Internal/Queue/TestJobEnvelopes";
 
 /**
  * What the in-memory driver offers beside the driver contract, which

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { DynamicRoutePatternCompiler } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
-import { RoutePatternSegmentKind } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import { DynamicRoutePatternCompiler } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
+import { RoutePatternSegmentKind } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
 
 describe("DynamicRoutePatternCompiler", () => {
     describe("compile", () => {

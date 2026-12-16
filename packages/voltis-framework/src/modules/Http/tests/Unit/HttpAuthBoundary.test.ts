@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The HTTP kernel reaches the signed-in user through a contract of
@@ -47,7 +47,7 @@ describe("Http and the Auth module", () =>
     test("Http's files that name the Auth module do so for types alone, and the context and the binding contract are among them", () =>
     {
         const httpFilesNamingAuth = httpSourceFiles()
-            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier.startsWith("@voltis/modules/Auth/")));
+            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier.startsWith("#voltis/modules/Auth/")));
 
         expect(httpFilesNamingAuth.map((filePath) => graph.relativeToModules(filePath))).toEqual(
             expect.arrayContaining(["Http/Context.ts", "Http/Auth/Contracts/RequestAuthBinding.ts"])
@@ -55,7 +55,7 @@ describe("Http and the Auth module", () =>
 
         for (const filePath of httpFilesNamingAuth)
         {
-            expect([graph.relativeToModules(filePath), graph.runtimeSpecifiersOf(filePath).filter((specifier) => specifier.startsWith("@voltis/modules/Auth/"))])
+            expect([graph.relativeToModules(filePath), graph.runtimeSpecifiersOf(filePath).filter((specifier) => specifier.startsWith("#voltis/modules/Auth/"))])
                 .toEqual([graph.relativeToModules(filePath), []]);
         }
     });

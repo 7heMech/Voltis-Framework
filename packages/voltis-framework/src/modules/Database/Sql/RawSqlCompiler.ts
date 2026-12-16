@@ -1,11 +1,11 @@
-import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
-import type { SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { NamedQueryParameters, QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import { DatabaseValueDomain } from "#voltis/modules/Database/Sql/DatabaseValueDomain";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import { SqlLexer } from "#voltis/modules/Database/Sql/SqlLexer";
+import type { SqlScanResult } from "#voltis/modules/Database/Types/SqlScanResult";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { NamedQueryParameters, QueryParameters } from "#voltis/modules/Database/Types/QueryParameters";
 
 /**
  * Compiles raw SQL text + parameters into the `CompiledStatement` IR,

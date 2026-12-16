@@ -1,6 +1,6 @@
-import type { Application } from "@voltis/modules/System/Application";
-import { SessionLiveApp } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
-import type { SessionLiveAnswer, SessionLiveRequest } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { Application } from "#voltis/modules/System/Application";
+import { SessionLiveApp } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import type { SessionLiveAnswer, SessionLiveRequest } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /** A server the browser talks to by its address, such as a built app run as a process of its own. */
 export type LiveServerAddress = {

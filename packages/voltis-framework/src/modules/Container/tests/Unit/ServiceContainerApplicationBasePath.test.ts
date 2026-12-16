@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /**
  * A framework module whose services read files kept under the

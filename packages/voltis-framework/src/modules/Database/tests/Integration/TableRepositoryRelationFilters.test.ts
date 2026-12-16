@@ -1,26 +1,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
-import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
-import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
-import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { belongsTo } from "#voltis/modules/Database/Orm/Helpers/belongsTo";
+import { belongsToMany } from "#voltis/modules/Database/Orm/Helpers/belongsToMany";
+import { hasMany } from "#voltis/modules/Database/Orm/Helpers/hasMany";
+import { relations } from "#voltis/modules/Database/Orm/Helpers/relations";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { boolean } from "#voltis/modules/Database/Schema/Helpers/boolean";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * How a table repository filters its rows by a relation: `whereHas()`,

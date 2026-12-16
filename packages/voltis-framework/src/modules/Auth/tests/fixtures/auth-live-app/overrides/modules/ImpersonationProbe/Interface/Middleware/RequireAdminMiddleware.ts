@@ -1,9 +1,9 @@
 // Composed over `queue-live-app` as `modules/ImpersonationProbe/Interface/Middleware/RequireAdminMiddleware.ts`.
-import type { Context } from "@voltis/modules/Http/Context";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { Context } from "#voltis/modules/Http/Context";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { AdminRole } from "../../Domain/AdminRole";
 
 /**

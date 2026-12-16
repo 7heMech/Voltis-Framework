@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseManagerTestWiringOptions, WiredDatabaseManager } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
+import { DatabaseManagerTestWiring } from "#voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManagerTestWiringOptions, WiredDatabaseManager } from "#voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 
 /**
  * The one place the fake database and the live tier assemble a

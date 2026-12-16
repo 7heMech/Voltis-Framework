@@ -2,8 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import * as nodeCrypto from "node:crypto";
 
-import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
-import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import { ApplicationKeyGenerator } from "#voltis/modules/Console/Env/ApplicationKeyGenerator";
+import { KeyManager } from "#voltis/modules/Encryption/KeyManager";
 
 /**
  * The APP_KEY factory behind `key:generate` / `key:rotate`. The

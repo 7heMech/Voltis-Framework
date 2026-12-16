@@ -1,14 +1,14 @@
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import type { QueueTableNames } from "@voltis/modules/Queue/Config/QueueConfig";
-import type { JobFieldName } from "@voltis/modules/Queue/Drivers/Database/Types/JobFieldName";
-import type { ResolvedQueueTableNames } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { boolean } from "#voltis/modules/Database/Schema/Helpers/boolean";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import type { QueueTableNames } from "#voltis/modules/Queue/Config/QueueConfig";
+import type { JobFieldName } from "#voltis/modules/Queue/Drivers/Database/Types/JobFieldName";
+import type { ResolvedQueueTableNames } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
 
 /**
  * The tables a database queue connection keeps, declared at runtime because an

@@ -1,26 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
-import { InvalidRequestIdConfigError } from "@voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import { HttpConfigMissingError } from "#voltis/modules/Http/Config/HttpConfigMissingError";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { InvalidExpansionLimitError } from "#voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { InvalidJsonBodyLimitError } from "#voltis/modules/Http/Config/InvalidJsonBodyLimitError";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import { InvalidRequestIdConfigError } from "#voltis/modules/Http/RequestId/Errors/InvalidRequestIdConfigError";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import {
     MaxNestingDepthExceededError,
     MaxFieldCountExceededError,
-} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+} from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Boot-time validation of the `http` config namespace. `config/http.ts`
@@ -590,5 +593,95 @@ describe("InvalidExpansionLimitError — class contract", () => {
         const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxDepth' config value", 0, { cause: underlying });
 
         expect(error.cause).toBe(underlying);
+    });
+});
+
+/**
+ * The `http.jsonBody` block. `register()` always registers a
+ * {@link JsonBodyShapeGuard}, which the kernel threads into each request
+ * so a JSON body is held to the limits as soon as it is parsed. A limit
+ * given must be a positive whole number no larger than the largest safe
+ * integer, or the boot fails, naming the setting; a limit left out takes
+ * the guard's default. The cases exercise the registered guard, so they
+ * show the configured limits reach it.
+ */
+function httpConfigWithJsonBody(jsonBody: unknown): Record<string, unknown>
+{
+    return { maxBodySize: 16777216, trustedProxies: "", jsonBody };
+}
+
+async function registeredJsonBodyGuard(httpConfig: Record<string, unknown>): Promise<JsonBodyShapeGuard>
+{
+    return await registerWithHttpConfigReturningContainer(httpConfig).resolve(JsonBodyShapeGuard);
+}
+
+/** `depth` arrays nested one inside another. */
+function nestedArrays(depth: number): unknown
+{
+    let value: unknown = 1;
+
+    for (let level = 0; level < depth; level += 1)
+    {
+        value = [value];
+    }
+
+    return value;
+}
+
+describe("HttpFrameworkModule.register() — the JSON body guard's registration and validation", () => {
+    test("with no jsonBody block, the guard is registered with the default limits", async () => {
+        const guard = await registeredJsonBodyGuard({ maxBodySize: 16777216, trustedProxies: "" });
+
+        expect(() => guard.refuseOversizedShape(nestedArrays(JsonBodyShapeGuard.DEFAULT_MAX_DEPTH))).not.toThrow();
+        expect(() => guard.refuseOversizedShape(nestedArrays(JsonBodyShapeGuard.DEFAULT_MAX_DEPTH + 1))).toThrow(MalformedInputException);
+    });
+
+    test("configured limits reach the registered guard, each on its own", async () => {
+        const guard = await registeredJsonBodyGuard(httpConfigWithJsonBody({ maxDepth: 2, maxValues: 4 }));
+
+        expect(() => guard.refuseOversizedShape(nestedArrays(2))).not.toThrow();
+        expect(() => guard.refuseOversizedShape(nestedArrays(3))).toThrow("'http.jsonBody.maxDepth'");
+        expect(() => guard.refuseOversizedShape([1, 2, 3])).not.toThrow();
+        expect(() => guard.refuseOversizedShape([1, 2, 3, 4])).toThrow("'http.jsonBody.maxValues'");
+    });
+
+    test("a limit left out takes its default while the other is configured", async () => {
+        const guard = await registeredJsonBodyGuard(httpConfigWithJsonBody({ maxValues: 4 }));
+
+        expect(() => guard.refuseOversizedShape(nestedArrays(3))).not.toThrow();
+    });
+
+    describe.each(["maxDepth", "maxValues"])("%s validation, which fails the boot", (limitName) => {
+        test.each([
+            ["zero", 0, "0"],
+            ["a negative number", -1, "-1"],
+            ["a fraction", 1.5, "1.5"],
+            ["NaN", Number.NaN, "NaN"],
+            ["Infinity", Number.POSITIVE_INFINITY, "Infinity"],
+            ["a number past the largest safe integer", 2 ** 53, "9007199254740992"],
+            ["a number written as text", "64", "the text '64'"],
+            ["null", null, "null"],
+        ])("refuses %s with InvalidJsonBodyLimitError naming the setting and the value", (_label, badValue, renderedValue) => {
+            const build = () => registerWithHttpConfigReturningContainer(httpConfigWithJsonBody({ [limitName]: badValue }));
+
+            expect(build).toThrow(InvalidJsonBodyLimitError);
+            expect(build).toThrow(`The 'http.jsonBody.${limitName}' setting in config/http.ts must be a positive whole number no larger than 9007199254740991, and was given ${renderedValue}.`);
+        });
+
+        test("accepts the largest safe integer, the edge of a whole number counted exactly", async () => {
+            const guard = await registeredJsonBodyGuard(httpConfigWithJsonBody({ [limitName]: Number.MAX_SAFE_INTEGER }));
+
+            expect(guard).toBeInstanceOf(JsonBodyShapeGuard);
+        });
+    });
+
+    test("InvalidJsonBodyLimitError carries its code, its name and the setting and value it was given", () => {
+        const error = new InvalidJsonBodyLimitError("http.jsonBody.maxDepth", 0);
+
+        expect(error.code).toBe("http-invalid-json-body-limit");
+        expect(error.name).toBe("InvalidJsonBodyLimitError");
+        expect(InvalidJsonBodyLimitError.displayName).toBe("InvalidJsonBodyLimitError");
+        expect(error.settingName).toBe("http.jsonBody.maxDepth");
+        expect(error.offendingValue).toBe(0);
     });
 });

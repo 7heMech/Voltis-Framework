@@ -1,4 +1,4 @@
-import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
+import type { DriverCursorBatch } from "#voltis/modules/Database/Types/DriverCursorBatch";
 
 /**
  * The pull handle `DriverConnection.openCursor()` returns: one open

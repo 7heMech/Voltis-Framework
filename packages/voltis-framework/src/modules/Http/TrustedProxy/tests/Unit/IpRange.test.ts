@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
-import { IpRange } from "@voltis/modules/Http/TrustedProxy/Ip/IpRange";
-import { InvalidCidrRangeError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
+import { IpAddress } from "#voltis/modules/Http/TrustedProxy/Ip/IpAddress";
+import { IpRange } from "#voltis/modules/Http/TrustedProxy/Ip/IpRange";
+import { InvalidCidrRangeError } from "#voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
 
 function contains(range: string, candidate: string): boolean
 {

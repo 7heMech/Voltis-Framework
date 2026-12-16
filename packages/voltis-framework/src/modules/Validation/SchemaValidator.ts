@@ -1,19 +1,19 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
 import {
     type FieldValidationOutcome,
     FieldValidator,
     type NamedRuleResolver,
     resolveAttributeName,
-} from "@voltis/modules/Validation/FieldValidator";
-import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
-import { RuleRunner } from "@voltis/modules/Validation/RuleRunner";
-import type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
-import type { InferSchema, InferSchemaOutput } from "@voltis/modules/Validation/Types/InferSchema";
-import { failure, success, type ValidationResult } from "@voltis/modules/Validation/ValidationResult";
-import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+} from "#voltis/modules/Validation/FieldValidator";
+import { formatMessage } from "#voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "#voltis/modules/Validation/Helpers/wildcardMatcher";
+import { RuleRunner } from "#voltis/modules/Validation/RuleRunner";
+import type { SchemaRefinement } from "#voltis/modules/Validation/Refinement/SchemaRefinement";
+import type { InferSchema, InferSchemaOutput } from "#voltis/modules/Validation/Types/InferSchema";
+import { failure, success, type ValidationResult } from "#voltis/modules/Validation/ValidationResult";
+import { ValidationRun } from "#voltis/modules/Validation/ValidationRun";
 
 /**
  * The shape map a `SchemaValidator` accepts: a record of field

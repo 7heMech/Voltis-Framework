@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CacheControlDirectives } from "@voltis/modules/Http/Headers/CacheControlDirectives";
+import { CacheControlDirectives } from "#voltis/modules/Http/Headers/CacheControlDirectives";
 
 /**
  * `CacheControlDirectives` reads a `Cache-Control` value back from the

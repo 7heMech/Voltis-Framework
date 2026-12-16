@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ServerSentEvent } from "@voltis/modules/Http/Streaming/ServerSentEvent";
-import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
-import { InvalidServerSentEventError } from "@voltis/modules/Http/Streaming/Errors/InvalidServerSentEventError";
+import { ServerSentEvent } from "#voltis/modules/Http/Streaming/ServerSentEvent";
+import { HttpStreamingError } from "#voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { InvalidServerSentEventError } from "#voltis/modules/Http/Streaming/Errors/InvalidServerSentEventError";
 
 /**
  * Runs a construction that is expected to fail validation and returns the

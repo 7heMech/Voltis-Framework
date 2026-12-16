@@ -1,22 +1,22 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
-import { MailComposer } from "@voltis/modules/Mail/Composition/MailComposer";
-import { UnqueueableMailReason } from "@voltis/modules/Mail/Enums/UnqueueableMailReason";
-import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
-import { MailQueueUnavailableError } from "@voltis/modules/Mail/Errors/MailQueueUnavailableError";
-import { UnqueueableMailError } from "@voltis/modules/Mail/Errors/UnqueueableMailError";
-import { DeliverQueuedMailJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
-import { DeliverQueuedMailOnceJob } from "@voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailOnceJob";
-import { MailQueueOptionResolver } from "@voltis/modules/Mail/Internal/MailQueueOptionResolver";
-import { QueuedMailPayload } from "@voltis/modules/Mail/Internal/QueuedMailPayload";
-import type { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
-import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
-import type { PlacedMailClass } from "@voltis/modules/Mail/Types/PlacedMailClass";
-import type { QueuedMailContent, QueuedMailData } from "@voltis/modules/Mail/Types/QueuedMailData";
-import type { ResolvedMailQueueOptions } from "@voltis/modules/Mail/Types/ResolvedMailQueueOptions";
-import { FrameworkJobQueue } from "@voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { JobPayloadCodec } from "#voltis/modules/Job/Payload/JobPayloadCodec";
+import { MailComposer } from "#voltis/modules/Mail/Composition/MailComposer";
+import { UnqueueableMailReason } from "#voltis/modules/Mail/Enums/UnqueueableMailReason";
+import { InvalidMailQueueOptionError } from "#voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
+import { MailQueueUnavailableError } from "#voltis/modules/Mail/Errors/MailQueueUnavailableError";
+import { UnqueueableMailError } from "#voltis/modules/Mail/Errors/UnqueueableMailError";
+import { DeliverQueuedMailJob } from "#voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailJob";
+import { DeliverQueuedMailOnceJob } from "#voltis/modules/Mail/FrameworkJobs/DeliverQueuedMailOnceJob";
+import { MailQueueOptionResolver } from "#voltis/modules/Mail/Internal/MailQueueOptionResolver";
+import { QueuedMailPayload } from "#voltis/modules/Mail/Internal/QueuedMailPayload";
+import type { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { InlineMail } from "#voltis/modules/Mail/Types/InlineMail";
+import type { MailEnvelopeDraft } from "#voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { PlacedMailClass } from "#voltis/modules/Mail/Types/PlacedMailClass";
+import type { QueuedMailContent, QueuedMailData } from "#voltis/modules/Mail/Types/QueuedMailData";
+import type { ResolvedMailQueueOptions } from "#voltis/modules/Mail/Types/ResolvedMailQueueOptions";
+import { FrameworkJobQueue } from "#voltis/modules/Queue/FrameworkJobs/FrameworkJobQueue";
 
 /** What one `queue()` call asks to be queued, its mail class already checked. */
 type MailToQueue = {

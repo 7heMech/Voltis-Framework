@@ -1,9 +1,9 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
 
 /**
  * Wires the View module into the framework:

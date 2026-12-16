@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
+import { EntryResolver } from "#voltis/modules/Console/ServerControl/EntryResolver";
 
 /**
  * EntryResolver's `resolve()` is pure path maths: it decides what file

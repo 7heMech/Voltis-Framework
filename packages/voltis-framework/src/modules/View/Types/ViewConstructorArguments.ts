@@ -1,4 +1,4 @@
-import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
+import type { NoViewProps } from "#voltis/modules/View/Types/NoViewProps";
 
 /**
  * The arguments a view's constructor takes: its props, which may be left

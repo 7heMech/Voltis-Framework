@@ -1,32 +1,32 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { index } from "@voltis/modules/Database/Schema/Helpers/index";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import type { Application } from "@voltis/modules/System/Application";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
+import { backendStates, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { index } from "#voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { softDeletes } from "#voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import type { Application } from "#voltis/modules/System/Application";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { SchemaShape } from "#voltis/modules/Validation/SchemaValidator";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * The `unique()` and `exists()` validation rules against a real
@@ -775,7 +775,9 @@ describe("database validation rules against Postgres", () => {
                         wideNumber: Number.MAX_SAFE_INTEGER + 1,
                     },
                     {
-                        email: v.string().unique(members.email),
+                        // Built to let a NUL through, which a string field refuses by
+                        // default before any rule, so the rule's own value check meets it.
+                        email: v.string({ allowNulCharacter: true }).unique(members.email),
                         handle: v.string().exists(members.handle),
                         token: v.string().exists(samples.token),
                         seat: v.number().unique(samples.seat),
@@ -817,8 +819,10 @@ describe("database validation rules against Postgres", () => {
 
     describe("the value check against the server's own input rules", () => {
         liveTest.each([
-            ["a NUL character in a text value", "22021", async (connection: DatabaseConnection): Promise<unknown> =>
-                await connection.from(members).where(members.email.eq(EMAIL_WITH_NUL)).exists()],
+            // Sent past the framework, whose builder refuses a NUL before any
+            // statement, so the server's own refusal is what is read.
+            ["a NUL character in a text value", "22021", async (): Promise<unknown> =>
+                await harness.adminExecute("select 1 from voltis_live_validation_members where email = $1", [EMAIL_WITH_NUL])],
             ["a uuid one hex digit short", "22P02", async (connection: DatabaseConnection): Promise<unknown> =>
                 await connection.from(samples).where(samples.token.eq(TOKEN_ONE_DIGIT_SHORT)).exists()],
             ["an integer one past the int4 range", "22003", async (connection: DatabaseConnection): Promise<unknown> =>

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ConsolePrompter, type ChoiceOption } from "@voltis/modules/Console/Prompts/ConsolePrompter";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { PromptCancelledError } from "#voltis/modules/Console/Errors/PromptCancelledError";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ConsolePrompter, type ChoiceOption } from "#voltis/modules/Console/Prompts/ConsolePrompter";
 
 /** Broken-library warnings are exercised in LazyLibraryDegradation.test.ts — these tests discard them. */
 const discardWarning = (_message: string): void => {};

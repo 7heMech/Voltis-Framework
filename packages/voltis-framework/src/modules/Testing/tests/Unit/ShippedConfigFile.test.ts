@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ShippedConfigFile } from "@voltis/modules/Testing/Internal/Config/ShippedConfigFile";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ShippedConfigFile } from "#voltis/modules/Testing/Internal/Config/ShippedConfigFile";
 
 /**
  * `ShippedConfigFile` is what the shipped-config tests list a config

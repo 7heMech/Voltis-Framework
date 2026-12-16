@@ -1,9 +1,9 @@
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
 
 /**
  * Thrown by the `voltis()` Vite plugin when the browser's code imports
  * server code: a framework path other than `voltis/client`, a
- * `@voltis/` path, one of Bun's or Node's own modules, or a file only
+ * `#voltis/` path, one of Bun's or Node's own modules, or a file only
  * the server reads, which is the app's configuration (`config/`, or a
  * module's `config/`), its environment (`env.schema.ts`, `.env` and
  * `.env.*`) or a file that starts it (`bootstrap/`, `main.ts`). Vite

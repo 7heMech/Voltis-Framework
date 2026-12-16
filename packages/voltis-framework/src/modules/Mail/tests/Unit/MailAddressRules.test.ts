@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import { InvalidMailAddressError } from "@voltis/modules/Mail/Errors/InvalidMailAddressError";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import { InvalidMailAddressError } from "#voltis/modules/Mail/Errors/InvalidMailAddressError";
 
 /**
  * What the Mail module takes as an address. An address is often a

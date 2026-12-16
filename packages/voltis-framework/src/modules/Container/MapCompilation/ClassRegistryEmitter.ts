@@ -1,11 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
-import { compareByCodeUnits } from "@voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
-import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
-import { userlandModuleFilePattern } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
+import { compareByCodeUnits } from "#voltis/modules/Container/MapCompilation/Helpers/compareByCodeUnits";
+import { RelativeEsmImportSpecifier } from "#voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { ClassMetadata } from "#voltis/modules/Container/Types/ClassMetadata";
+import type { DependencyMap } from "#voltis/modules/Container/Types/DependencyMap";
+import { userlandModuleFilePattern } from "#voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 const defaultRegistryRelativePath = "storage/framework/cache/class-registry.generated.ts";
 

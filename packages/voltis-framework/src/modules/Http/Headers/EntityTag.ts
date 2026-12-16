@@ -1,4 +1,4 @@
-import { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
+import { InvalidEntityTagError } from "#voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
 
 /**
  * Immutable value object for an HTTP entity-tag (RFC 9110 §8.8.3).

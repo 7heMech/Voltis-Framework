@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { RuleLifetimeMismatchError } from "@voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
-import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
-import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { RuleLifetimeMismatchError } from "#voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
+import { RuleRegistry } from "#voltis/modules/Validation/Registry/RuleRegistry";
+import { RuleResolver } from "#voltis/modules/Validation/Registry/RuleResolver";
 
 // Regression: rules resolved with no request store even inside a request,
 // so a request-scoped service a rule's constructor took was a fresh,

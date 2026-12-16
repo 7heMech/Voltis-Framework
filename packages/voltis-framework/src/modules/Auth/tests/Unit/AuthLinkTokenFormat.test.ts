@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
+import { AuthLinkTokenFormat } from "#voltis/modules/Auth/Links/AuthLinkTokenFormat";
 
 /**
  * The token a mailed link carries: how one is made, and how a candidate

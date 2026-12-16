@@ -1,6 +1,6 @@
-import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHandler";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import { ExceptionHandler } from "#voltis/modules/ExceptionHandling/ExceptionHandler";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /**
  * Userland-facing abstract base for **job-channel** exception handlers,

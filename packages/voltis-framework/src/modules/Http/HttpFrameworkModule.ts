@@ -1,33 +1,36 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
-import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
-import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { InvalidMethodSpoofingSettingError } from "@voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
-import { RequestIdPolicy } from "@voltis/modules/Http/RequestId/RequestIdPolicy";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
-import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import type { NormalisedSecurityHeadersPolicy } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { FactoryResolutionContext } from "#voltis/modules/Container/Types/ServiceFactory";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { ValidateSignatureMiddleware } from "#voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
+import { TrimStrings } from "#voltis/modules/Http/Inputs/Transforms/TrimStrings";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
+import { HttpConfigMissingError } from "#voltis/modules/Http/Config/HttpConfigMissingError";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { InvalidMethodSpoofingSettingError } from "#voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
+import { RequestIdPolicy } from "#voltis/modules/Http/RequestId/RequestIdPolicy";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { InvalidExpansionLimitError } from "#voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { InvalidJsonBodyLimitError } from "#voltis/modules/Http/Config/InvalidJsonBodyLimitError";
+import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
+import type { JsonBodyLimits } from "#voltis/modules/Http/Inputs/Types/JsonBodyLimits";
+import { InvalidHeartbeatIntervalError } from "#voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import type { NormalisedSecurityHeadersPolicy } from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Wires the HTTP module's trusted-proxy resolution into the framework.
@@ -248,6 +251,16 @@ export class HttpFrameworkModule extends FrameworkModule
             "BracketKeyExpander"
         );
 
+        // The JSON body guard, which the kernel threads into each request, holds
+        // a JSON body to the http.jsonBody limits as soon as it is parsed. Its
+        // limits are validated here, as the expansion limits are; a key left
+        // out takes the guard's own default.
+        container.registerFrameworkSingleton(
+            JsonBodyShapeGuard,
+            new JsonBodyShapeGuard(HttpFrameworkModule.validateJsonBodyLimits(httpConfig.jsonBody)),
+            "JsonBodyShapeGuard"
+        );
+
         // The optional SSE heartbeat interval (`http.streaming.heartbeatIntervalMs`)
         // is validated eagerly like the expansion limits above — a malformed
         // tuning value fails the boot here rather than surfacing as broken
@@ -436,6 +449,36 @@ export class HttpFrameworkModule extends FrameworkModule
         }
 
         return value;
+    }
+
+    /**
+     * The `http.jsonBody` limits present in the config, each a positive
+     * whole number no larger than the largest safe integer, or the boot
+     * fails with `InvalidJsonBodyLimitError`. A key left out is left out
+     * of the result, so the guard applies its own default.
+     */
+    private static validateJsonBodyLimits(jsonBodyConfig: HttpConfigShape["jsonBody"]): Partial<JsonBodyLimits>
+    {
+        const limits: { maxDepth?: number; maxValues?: number } = {};
+
+        for (const limitName of ["maxDepth", "maxValues"] as const)
+        {
+            const value: unknown = jsonBodyConfig?.[limitName];
+
+            if (value === undefined)
+            {
+                continue;
+            }
+
+            if (typeof value !== "number" || Number.isSafeInteger(value) === false || value <= 0)
+            {
+                throw new InvalidJsonBodyLimitError(`http.jsonBody.${limitName}`, value);
+            }
+
+            limits[limitName] = value;
+        }
+
+        return limits;
     }
 
     // `app.url` is the request-independent base every absolute URL is built

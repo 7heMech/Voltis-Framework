@@ -3,7 +3,7 @@
 | | Command | What runs |
 | --- | --- | --- |
 | **Development** | `bun run dev` | The server from the app's source, started again on each change, and the Vite development server beside it for the front end |
-| **Production** | `bun run build`, then `bun dist/main.compiled.js` | The built front end in `public/build/`, served by the built server bundle |
+| **Production** | `bun run build`, then `bun run start` | The built front end in `public/build/`, served by the built server bundle, `dist/main.compiled.js` |
 
 These are the recommended commands. A production server can also run the app from its source, with no build of the server, when you need to: see [Running the source instead](#running-the-source-instead).
 
@@ -18,7 +18,7 @@ bun run dev
 ```
 
 - **It is the command to use whenever the app has a front end,** and for an app without one too, where it runs the server alone and restarts it on each change.
-- **Open the address it prints:** `The application is at http://127.0.0.1/.` That is the app's address, `APP_URL`. Vite prints an address of its own, which serves the front end's files to the pages, not the pages.
+- **Open the address it prints:** `The application is at http://127.0.0.1:3000/.` That is the address the server listens on, which a new app sets to `127.0.0.1:3000` in `.env`. Vite prints an address of its own, which serves the front end's files to the pages, not the pages.
 - **A change to a server file** (a controller, a view, a config file, anything under `modules/`, `shared/`, `config/`, `bootstrap/` or `public/`, and `main.ts`, `env.schema.ts` and `.env`) restarts the server, which finishes the requests in flight first, and then reloads the open pages.
 - **A change to a browser file**, under a `resources/` folder, is Vite's: it updates the page in place, with no restart.
 - **A server that fails to boot** is left stopped, with its error and the line it points at on the terminal, and the next save starts it again.
@@ -35,17 +35,27 @@ bun run dev
 Bun runs TypeScript without checking its types, and so does Vite's build. Check them yourself, as an editor does as you write:
 
 ```bash
+bun run typecheck:server
+```
+
+checks the server's code, and
+
+```bash
 bun run typecheck:resources
 ```
 
 checks the browser's code, `.vue` files included ([What browser code may import](../frontend/browser-and-server-code.md#the-type-checks)).
+
+Both checks read the framework's types from the declaration files the installed `voltis` package carries, and none of its source. So the type-checking settings in `tsconfig.json` are yours to change: a stricter one, such as `noUncheckedIndexedAccess` or `exactOptionalPropertyTypes`, reports errors in your own code and never inside the framework.
+
+The settings that say how code is compiled are different. Bun reads `tsconfig.json` when it runs the app, and it compiles the framework's files by it too. Keep `target`, `module` and `moduleResolution` as the app was made with them, and never set `useDefineForClassFields` to `false`: it changes how the framework's classes are compiled, and the framework is not tested that way.
 
 ### In a container, and on macOS
 
 `dev` runs on Ubuntu Linux and macOS, on the machine or in a container. In a container, the server listens on `APP_HOSTNAME=0.0.0.0`, both ports are published, and `server: { host: true }` is uncommented in `vite.config.ts`. `APP_URL` is the address the browser uses in each environment, so it differs between a container and a Mac; set it in the environment to switch:
 
 ```bash
-APP_URL=http://127.0.0.1:80 bun voltis dev --vite-port=5183
+APP_URL=http://127.0.0.1:3000 bun voltis dev --vite-port=5183
 ```
 
 The details, and why the address is never read from the request, are on [`voltis dev` — In a container, and on macOS](../console/dev.md#in-a-container-and-on-macos).
@@ -78,8 +88,14 @@ The server needs, beside the bundle:
 dist/main.compiled.js    ← the server
 public/                  ← the files it serves, the front end's build in public/build/ among them
 config/                  ← every config file, which the bundle does not hold
-database/migrations/     ← the app's migrations, which db:migrate reads on the server
 env.schema.ts
+tsconfig.json            ← the app's @ aliases, which a config file may import through
+modules/                 ← the app files a config file imports: the starter kit's
+                           config/auth.ts imports its page paths from modules/Users/
+node_modules/            ← the framework, which the config files import from disk:
+                           bun install --production, on the server or in the image
+package.json             ← what that install reads
+database/migrations/     ← the app's migrations, which db:migrate reads on the server
 .env                     ← or the variables set by the environment
 storage/                 ← writable: logs and the running server's files
 ```
@@ -92,7 +108,7 @@ When the release adds migrations, run them before it starts, since its code expe
 
 From the app's root, with `APP_ENV=production` set in `.env` or the environment, in one of these ways:
 
-- **In the foreground:** `bun dist/main.compiled.js`, which serves when given no command, until `Ctrl+C` or a `SIGTERM` stops it with its [graceful shutdown](../system/shutdown.md).
+- **In the foreground:** `bun run start`, which runs `bun dist/main.compiled.js`: the bundle serves when given no command, until `Ctrl+C` or a `SIGTERM` stops it with its [graceful shutdown](../system/shutdown.md).
 - **In the background:** `bun voltis server:start --dist` starts the bundle detached and manages it: `server:status` shows it, `server:restart --dist` restarts it, and `server:stop` stops it ([Detached server management](../console/detached-server.md)).
 - **Under a process manager** (systemd, Docker, Kubernetes): give it `bun dist/main.compiled.js`, in the foreground, and let the manager restart and stop the server. Not a background start, which exits once the server is running, so the manager would take the service for ended.
 
@@ -268,3 +284,4 @@ A server-rendered app keeps its views in `Interface/Views/` and can still load a
 - [Assets and Vite](../frontend/assets-and-vite.md) — the front end in development and from a build.
 - [Serve and production](../console/serve-and-production.md) — `voltis serve`, and commands from the bundle.
 - [Quick start](./quick-start.md) — the first run, and a first page.
+- [Installation](./installation.md) — making an app with `bun create voltis`, and upgrading Voltis.

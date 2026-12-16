@@ -1,4 +1,4 @@
-import { AppException } from "@voltis/modules/ExceptionHandling/AppException";
+import { AppException } from "#voltis/modules/ExceptionHandling/AppException";
 
 // What the tree's job throws when its payload asks it to fail, naming the
 // run by its label.

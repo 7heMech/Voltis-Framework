@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { type IanaTimeZone, Instant, InvalidZoneError, ZonedDateTime } from "voltis/datetime";
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
 
 const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
 const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;

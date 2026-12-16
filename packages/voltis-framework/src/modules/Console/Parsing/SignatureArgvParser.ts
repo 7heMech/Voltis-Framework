@@ -1,17 +1,17 @@
-import { ArgvTokeniser, ArgvTokenKind, type ArgvToken } from "@voltis/modules/Console/Parsing/ArgvTokeniser";
+import { ArgvTokeniser, ArgvTokenKind, type ArgvToken } from "#voltis/modules/Console/Parsing/ArgvTokeniser";
 import type {
     ParsedArgumentValue,
     SignatureParseOutcome,
-} from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
+} from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
 import {
     SignatureParseIssueKind,
     type SignatureParseIssue,
-} from "@voltis/modules/Console/Parsing/SignatureParseIssue";
+} from "#voltis/modules/Console/Parsing/SignatureParseIssue";
 import {
     ArgumentKind,
     type OptionDefinition,
     type SignatureGrammarView,
-} from "@voltis/modules/Console/Signature/SignatureDefinitions";
+} from "#voltis/modules/Console/Signature/SignatureDefinitions";
 
 /**
  * Schema-driven argv parser: it already knows, from the command's

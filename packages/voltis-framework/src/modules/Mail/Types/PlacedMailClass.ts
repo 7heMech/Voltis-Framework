@@ -1,4 +1,4 @@
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
 
 /**
  * A mail class `MailClassGuard` has passed: the class, the key the

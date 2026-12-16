@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { OffsetPageFields } from "@voltis/modules/Pagination/OffsetPage";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { OffsetPageUrlBuilder } from "#voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { OffsetPageFields } from "#voltis/modules/Pagination/OffsetPage";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The numbered page that carries its links and can name the URL of any

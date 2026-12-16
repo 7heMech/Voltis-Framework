@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { Duration } from "@voltis/modules/DateTime/Duration";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
 
 /**
  * `AuthSettings.fromConfig()`, which turns the `auth.*` tree into the

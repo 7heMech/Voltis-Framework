@@ -1,7 +1,7 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
-import type { QueuedListenerQueue } from "@voltis/modules/Events/Types/QueuedListenerQueue";
-import type { RegistrationOrigin } from "@voltis/modules/Events/Types/RegistrationOrigin";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
+import type { QueuedListenerQueue } from "#voltis/modules/Events/Types/QueuedListenerQueue";
+import type { RegistrationOrigin } from "#voltis/modules/Events/Types/RegistrationOrigin";
 
 /**
  * A listener class as the registry holds it, its event type erased.

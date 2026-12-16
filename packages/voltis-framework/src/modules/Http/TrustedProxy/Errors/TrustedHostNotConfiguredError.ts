@@ -1,4 +1,4 @@
-import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
+import { TrustedProxyError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
 
 /**
  * Surfaced by `request.trustedHost()` (thrown) and `request.tryTrustedHost()`

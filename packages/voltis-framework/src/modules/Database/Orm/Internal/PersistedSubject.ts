@@ -1,6 +1,6 @@
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import type { PersistenceMapping } from "#voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * How the unit of work's errors and reports name what they are about:

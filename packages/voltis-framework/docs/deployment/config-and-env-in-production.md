@@ -60,27 +60,44 @@ When you run `voltis build`, the absolute path to your application root is **emb
 This means:
 
 - The **path must still exist on the server** — at the same absolute location used when the build ran.
-- If you build on machine A and deploy to machine B at a different path (e.g. `/home/app` instead of `/Users/luke/Projects/myapp`), config loading will fail.
+- If you build on machine A and deploy to machine B at a different path (e.g. `/home/app` instead of `/Users/you/Projects/myapp`), config loading will fail.
 
 **The recommended deployment pattern** is to build and run from a consistent path, such as `/app` on a Docker container or a fixed deployment directory on a bare-metal server.
 
 ### Example: Docker deployment
 
 ```dockerfile
-FROM oven/bun:latest
+FROM oven/bun:1.4
 WORKDIR /app
 
 # Copy source tree (config, env.schema.ts, main.ts, modules, etc.)
 COPY . .
 
+# Install the dependencies: the build needs the development ones too
+RUN bun install
+
 # Build — embeds /app as applicationBasePath
 RUN bun voltis build --minify
+
+# Listen beyond the container: a new app listens on 127.0.0.1, which answers only inside it
+ENV APP_HOSTNAME=0.0.0.0
+EXPOSE 3000
 
 # Production start
 CMD ["bun", "dist/main.compiled.js"]
 ```
 
-The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them.
+The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them. The image is on the Bun 1.4 line, which this version of Voltis supports ([The Bun version](../getting-started/running-your-app.md#the-bun-version)), and `APP_HOSTNAME=0.0.0.0` lets the server be reached from outside the container, on the port `APP_PORT` names (`3000` in a new app).
+
+### What your config files import
+
+A config file is TypeScript the bundle loads from disk, so its imports are resolved on the server, not from the bundle:
+
+- **The framework** (`voltis/config` and the like) is found in `node_modules/`, so the app's dependencies are installed there: `bun install --production`.
+- **An `@` alias** is mapped by `tsconfig.json`, so that file is there too.
+- **A file of the app** a config file imports is there as well. The starter kit's `config/auth.ts` imports its page paths from `modules/Users/`.
+
+A server missing one of these stops as it boots, naming the import it could not find. [Production builds](./production-builds.md#what-the-server-needs-beside-the-bundle) lists everything a bundle needs beside it.
 
 ---
 
@@ -166,6 +183,7 @@ An app that signs users in also works through [Authentication — Going to produ
 - [ ] **For a bundle, `public/` is deployed beside `dist/`, from the same `voltis build`.** The bundle does not hold it: the server serves its files from disk, and reads the front end's manifest from `public/build/` as it starts, so a manifest that cannot be read stops the server. See [Static files](../core-concepts/http/static-files.md) and [Assets and Vite](../frontend/assets-and-vite.md#deploying).
 - [ ] **For a bundle:** `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
 - [ ] **For a bundle:** `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
+- [ ] **For a bundle:** what the config files import is on the server: `node_modules/` (installed with `bun install --production`), `tsconfig.json`, and each app file a config file imports. See [What your config files import](#what-your-config-files-import).
 - [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
 - [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
@@ -190,6 +208,7 @@ An app that signs users in also works through [Authentication — Going to produ
 - [ ] **`annotations.enabled` is understood before it is switched on.** With it on, every statement carries the app name, framework version, route or command name and request id as a trailing SQL comment — names and ids reach the server's logs and `pg_stat_activity`, never parameter values. See [Database — Monitoring](../database/monitoring.md#statement-annotations).
 - [ ] **If you enable HSTS (it is opt-in), `TRUSTED_PROXIES` must be set when TLS terminates at your proxy — or the header never emits.** `Strict-Transport-Security` is only sent on requests that resolve as secure, and behind an untrusted proxy every request looks like plain HTTP; the boot warns about exactly this configuration. Understand `includeSubDomains`' cross-subdomain reach before enabling from an apex domain. See [Security response headers — the nginx walkthrough](../core-concepts/http/security-headers.md#hsts-behind-a-tls-terminating-reverse-proxy-nginx).
 - [ ] **`HTTP_MAX_BODY_SIZE` is sized for your real payloads** (16 MiB default) — oversized requests are rejected with `413` before handlers or validation run, and routes that genuinely accept more declare their own `.maxBodySize(...)`. See [Request size limits](../core-concepts/http/request-size-limits.md).
+- [ ] **The `http.jsonBody` limits suit your largest JSON request** (64 levels and 100,000 values by default) — a JSON body past either is refused with `400` before any transform or handler reads it, since every value is walked on the server's one thread. Raise `maxValues` only as far as your largest batch needs. See [Request size limits — The shape of a JSON body](../core-concepts/http/request-size-limits.md#the-shape-of-a-json-body).
 - [ ] **Fields that take long text declare it.** Every `v.string()` and `v.password()` field is refused past `validation.maxStringLength` (65,536 characters by default) before any rule runs; a field that legitimately takes more, such as an article body, declares `.max(n)` or `v.string({ maxBytes })` rather than the whole app raising the setting. See [Schemas and fields — framework-level string ceiling](../validation/schemas-and-fields.md#framework-level-string-ceiling).
 - [ ] **`HTTP_SSE_HEARTBEAT_MS` sits below your proxy's read timeout** (15 000 ms default, comfortably under Nginx's 60-second `proxy_read_timeout`) if the app serves event streams — heartbeats are what keep quiet streams alive through the proxy and what detect dead connections. See [Server-sent events — Heartbeats](../core-concepts/http/server-sent-events.md#heartbeats).
 - [ ] **Your orchestrator's termination grace period exceeds `APP_SHUTDOWN_TIMEOUT_MS`** (30 000 ms default) — under Kubernetes, `terminationGracePeriodSeconds` must sit comfortably above the framework's shutdown ceiling, or the orchestrator's `SIGKILL` lands before the framework can finish draining, log its diagnosis, and exit on its own. Tune the drain window itself with `APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS` (10 000 ms default). See [Graceful shutdown — Configuration](../system/shutdown.md#configuration).

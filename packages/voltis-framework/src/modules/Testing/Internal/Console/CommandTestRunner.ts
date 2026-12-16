@@ -1,12 +1,12 @@
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import type { Command } from "@voltis/modules/Console/Command";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { Application } from "@voltis/modules/System/Application";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import type { Command } from "#voltis/modules/Console/Command";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { ParsedArgumentValues } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import type { AnyCommandSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { Application } from "#voltis/modules/System/Application";
 
 /** What a command run in a test ended with: the exit code `handle()` returned, or the failure `this.fail()` threw. */
 export type CommandRunOutcome =

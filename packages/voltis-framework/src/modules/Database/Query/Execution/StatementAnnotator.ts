@@ -1,11 +1,11 @@
 import packageDefinition from "../../../../../package.json" with { type: "json" };
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 export type StatementAnnotatorOptions = {
     readonly enabled: boolean;

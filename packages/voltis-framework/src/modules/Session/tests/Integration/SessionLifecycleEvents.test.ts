@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionClosedError } from "@voltis/modules/Session/Errors/SessionClosedError";
-import { SessionInvalidatedEvent } from "@voltis/modules/Session/Events/SessionInvalidatedEvent";
-import { SessionRegeneratedEvent } from "@voltis/modules/Session/Events/SessionRegeneratedEvent";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import { SessionStartedEvent } from "@voltis/modules/Session/Events/SessionStartedEvent";
-import { SessionUserAttachedEvent } from "@voltis/modules/Session/Events/SessionUserAttachedEvent";
-import { SessionUserDetachedEvent } from "@voltis/modules/Session/Events/SessionUserDetachedEvent";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionSchema } from "@voltis/modules/Session/SessionSchema";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionEventRecording } from "@voltis/modules/Testing/Internal/Session/SessionEventRecording";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import type { SessionKernelHarnessOptions } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionClosedError } from "#voltis/modules/Session/Errors/SessionClosedError";
+import { SessionInvalidatedEvent } from "#voltis/modules/Session/Events/SessionInvalidatedEvent";
+import { SessionRegeneratedEvent } from "#voltis/modules/Session/Events/SessionRegeneratedEvent";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import { SessionStartedEvent } from "#voltis/modules/Session/Events/SessionStartedEvent";
+import { SessionUserAttachedEvent } from "#voltis/modules/Session/Events/SessionUserAttachedEvent";
+import { SessionUserDetachedEvent } from "#voltis/modules/Session/Events/SessionUserDetachedEvent";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionSchema } from "#voltis/modules/Session/SessionSchema";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionEventRecording } from "#voltis/modules/Testing/Internal/Session/SessionEventRecording";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import type { SessionKernelHarnessOptions } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * The events a request's session dispatches, through the real kernel and

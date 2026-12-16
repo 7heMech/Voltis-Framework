@@ -1,5 +1,5 @@
-import { EmailVerificationMail } from "@voltis/modules/Auth/Mail/EmailVerificationMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { EmailVerificationMail } from "#voltis/modules/Auth/Mail/EmailVerificationMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The fixture app's own mail class for this auth email. Its text body

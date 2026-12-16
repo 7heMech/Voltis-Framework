@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { SessionSettings } from "#voltis/modules/Session/SessionSettings";
 
 /**
  * Drift guard over the real shipped file a new app starts from: the

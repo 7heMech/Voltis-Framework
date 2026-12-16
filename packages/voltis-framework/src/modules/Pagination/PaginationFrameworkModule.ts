@@ -1,12 +1,12 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
-import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
-import { PaginationConfigValidator } from "@voltis/modules/Pagination/Internal/PaginationConfigValidator";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { PaginationConfigShape } from "#voltis/modules/Pagination/Config/PaginationConfig";
+import { PaginationConfigMissingError } from "#voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { PaginationConfigValidator } from "#voltis/modules/Pagination/Internal/PaginationConfigValidator";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys this module requires at boot — the whole of

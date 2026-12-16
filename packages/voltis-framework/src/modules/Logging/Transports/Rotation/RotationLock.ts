@@ -2,9 +2,9 @@ import { closeSync, fstatSync, linkSync, lstatSync, openSync, renameSync, statSy
 
 import { Clock } from "voltis/datetime";
 
-import { RotationLockSetAsideError } from "@voltis/modules/Logging/Errors/RotationLockSetAsideError";
-import { fileSystemErrorCodeOf } from "@voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
-import type { FileIdentity } from "@voltis/modules/Logging/Transports/Types/LiveFileObservation";
+import { RotationLockSetAsideError } from "#voltis/modules/Logging/Errors/RotationLockSetAsideError";
+import { fileSystemErrorCodeOf } from "#voltis/modules/Logging/Transports/Rotation/fileSystemErrorCodeOf";
+import type { FileIdentity } from "#voltis/modules/Logging/Transports/Types/LiveFileObservation";
 
 /**
  * One process's claim on rotating a log file that several processes share:

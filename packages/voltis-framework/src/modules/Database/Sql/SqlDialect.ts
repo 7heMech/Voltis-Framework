@@ -1,5 +1,5 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { TransactionBeginModes } from "#voltis/modules/Database/Types/TransactionBeginModes";
 
 /**
  * The dialect seam beneath the SQL compilers — everything about

@@ -1,6 +1,6 @@
 import ts from "typescript";
-import type { TypeReferenceNormaliser } from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
-import type { UnresolvedParameter } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
+import type { TypeReferenceNormaliser } from "#voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+import type { UnresolvedParameter } from "#voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 
 export class MethodParameterExtractor
 {

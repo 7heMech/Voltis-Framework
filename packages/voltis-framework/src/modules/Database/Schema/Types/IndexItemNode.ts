@@ -1,6 +1,6 @@
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
-import type { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { NullPlacement } from "#voltis/modules/Database/Query/Ast/NullPlacement";
+import type { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
 
 /**
  * One item of a resolved index: the indexed expression, with a direction

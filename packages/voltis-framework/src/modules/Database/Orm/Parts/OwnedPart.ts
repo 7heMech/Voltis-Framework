@@ -1,12 +1,12 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
-import type { OwnedPartDeclaration } from "@voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
-import type { OnePartOrNull } from "@voltis/modules/Database/Orm/Types/OnePartOrNull";
-import type { PartCardinality } from "@voltis/modules/Database/Orm/Types/PartCardinality";
-import type { PartDeclarations, PartDeclarationsOf } from "@voltis/modules/Database/Orm/Types/PartDeclarations";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ColumnOf } from "#voltis/modules/Database/Orm/Types/ColumnOf";
+import type { OwnedPartDeclaration } from "#voltis/modules/Database/Orm/Types/OwnedPartDeclaration";
+import type { OnePartOrNull } from "#voltis/modules/Database/Orm/Types/OnePartOrNull";
+import type { PartCardinality } from "#voltis/modules/Database/Orm/Types/PartCardinality";
+import type { PartDeclarations, PartDeclarationsOf } from "#voltis/modules/Database/Orm/Types/PartDeclarations";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Any part declaration `ownsMany()` / `ownsOne()` hand over, whatever
@@ -49,12 +49,19 @@ export class OwnedPart<
 {
     public static readonly displayName: string = "OwnedPart";
 
-    // Type-only: no value at runtime, read by the compiler alone. Each
-    // makes the compiler check a type parameter it would otherwise
-    // ignore: `children` takes the owner the part is declared for, and
-    // `toDomain` produces the part type.
-    declare private readonly ownerVariance: (owner: OwnerType) => void;
-    declare private readonly partVariance: () => PartType;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. Each
+     * makes the compiler check a type parameter it would otherwise
+     * ignore: `children` takes the owner the part is declared for, and
+     * `toDomain` produces the part type.
+     *
+     * Each is `protected`, never `private`. An installed application
+     * reads the framework's types from declaration files, and a
+     * declaration file keeps a private member's name but drops its
+     * type, so a private field would check nothing there.
+     */
+    declare protected readonly ownerVariance: (owner: OwnerType) => void;
+    declare protected readonly partVariance: () => PartType;
 
     public readonly table: PartTable;
     public readonly cardinality: Cardinality;

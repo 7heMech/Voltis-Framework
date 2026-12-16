@@ -1,31 +1,31 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { sql } from "#voltis/modules/Database/Query/Helpers/sql";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { FakeOrmDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * The fake the ORM suites run against: it answers a select from a held

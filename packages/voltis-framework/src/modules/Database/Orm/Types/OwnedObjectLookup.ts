@@ -1,4 +1,4 @@
-import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
+import type { RequestOwnership } from "#voltis/modules/Database/Orm/Types/RequestOwnership";
 
 /**
  * What the value copier asks the unit of work about each object it

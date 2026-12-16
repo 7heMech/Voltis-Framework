@@ -1,12 +1,12 @@
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { MailTextRules } from "@voltis/modules/Mail/Composition/MailTextRules";
-import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
-import { MailHistoryStatus } from "@voltis/modules/Mail/Enums/MailHistoryStatus";
-import { MailFailedEvent } from "@voltis/modules/Mail/Events/MailFailedEvent";
-import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
-import type { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
-import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { MailTextRules } from "#voltis/modules/Mail/Composition/MailTextRules";
+import { MailFailureReason } from "#voltis/modules/Mail/Enums/MailFailureReason";
+import { MailHistoryStatus } from "#voltis/modules/Mail/Enums/MailHistoryStatus";
+import { MailFailedEvent } from "#voltis/modules/Mail/Events/MailFailedEvent";
+import { MailSentEvent } from "#voltis/modules/Mail/Events/MailSentEvent";
+import type { MailHistory } from "#voltis/modules/Mail/History/MailHistory";
+import type { MailOutcome } from "#voltis/modules/Mail/Types/MailOutcome";
 
 /**
  * Reports what became of a mail, once that is known: the one place a

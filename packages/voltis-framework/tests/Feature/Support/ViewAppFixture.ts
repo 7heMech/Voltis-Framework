@@ -1,6 +1,6 @@
-import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import type { ApplicationKernels } from "@voltis/modules/System/main";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import type { ApplicationKernels } from "#voltis/modules/System/main";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 import { ViewAppErrorView } from "./ViewAppErrorView";
 

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { AdminRole } from "@voltis/modules/Auth/tests/fixtures/auth-live-app/overrides/modules/ImpersonationProbe/Domain/AdminRole";
-import { ImpersonationProbeApp } from "@voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
-import type { FixtureOverride } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { AdminRole } from "#voltis/modules/Auth/tests/fixtures/auth-live-app/overrides/modules/ImpersonationProbe/Domain/AdminRole";
+import { ImpersonationProbeApp } from "#voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
+import type { FixtureOverride } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
  * The auth live suites about signing in as another user, open streams

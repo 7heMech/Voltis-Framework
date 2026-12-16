@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import type { SubprocessExit } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import type { SubprocessExit } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * The SMTP driver with `pool` on, against a mail server on the machine:

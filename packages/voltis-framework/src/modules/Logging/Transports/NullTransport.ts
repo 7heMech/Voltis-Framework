@@ -1,7 +1,7 @@
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ImmediateWriteOutcome } from "@voltis/modules/Logging/Enums/ImmediateWriteOutcome";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ImmediateWriteOutcome } from "#voltis/modules/Logging/Enums/ImmediateWriteOutcome";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Discards every record it receives. Useful in tests that want to silence

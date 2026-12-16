@@ -1,13 +1,13 @@
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { PromptCancelledError } from "#voltis/modules/Console/Errors/PromptCancelledError";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * The framework's console safety floor — always runs last, always

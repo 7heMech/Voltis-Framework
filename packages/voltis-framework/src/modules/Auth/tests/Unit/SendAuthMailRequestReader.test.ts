@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
-import { AuthMailRequestError } from "@voltis/modules/Auth/Errors/AuthMailRequestError";
-import { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { SendAuthMailRequestReader } from "@voltis/modules/Auth/Internal/SendAuthMailRequestReader";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import type { AuthMailRequestField } from "@voltis/modules/Auth/Types/AuthMailRequestField";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
+import { AuthMailRequestError } from "#voltis/modules/Auth/Errors/AuthMailRequestError";
+import { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { SendAuthMailRequestReader } from "#voltis/modules/Auth/Internal/SendAuthMailRequestReader";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import type { AuthMailRequestField } from "#voltis/modules/Auth/Types/AuthMailRequestField";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The payload of a queued auth email, read as untrusted. A queue's rows

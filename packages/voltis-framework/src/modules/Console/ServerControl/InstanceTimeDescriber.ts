@@ -1,4 +1,4 @@
-import { InstanceHeartbeat } from "@voltis/modules/Server/Instance/InstanceHeartbeat";
+import { InstanceHeartbeat } from "#voltis/modules/Server/Instance/InstanceHeartbeat";
 
 /**
  * Renders the timestamps a detached process records in its status file

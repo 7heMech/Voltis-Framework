@@ -2,22 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { FrameworkJobRegistrationError } from "@voltis/modules/Job/Errors/FrameworkJobRegistrationError";
-import { InvalidBackoffError } from "@voltis/modules/Job/Errors/InvalidBackoffError";
-import { InvalidJobClassError } from "@voltis/modules/Job/Errors/InvalidJobClassError";
-import { InvalidJobOutcomeError } from "@voltis/modules/Job/Errors/InvalidJobOutcomeError";
-import { JobClassNotFoundError } from "@voltis/modules/Job/Errors/JobClassNotFoundError";
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
-import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
-import type { FrameworkJobRegistrationReason } from "@voltis/modules/Job/Types/FrameworkJobRegistrationReason";
-import type { InvalidJobClassReason } from "@voltis/modules/Job/Types/InvalidJobClassReason";
-import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
-import type { QueuedClassRole } from "@voltis/modules/Job/Types/QueuedClassRole";
-import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
+import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { FrameworkJobRegistrationError } from "#voltis/modules/Job/Errors/FrameworkJobRegistrationError";
+import { InvalidBackoffError } from "#voltis/modules/Job/Errors/InvalidBackoffError";
+import { InvalidJobClassError } from "#voltis/modules/Job/Errors/InvalidJobClassError";
+import { InvalidJobOutcomeError } from "#voltis/modules/Job/Errors/InvalidJobOutcomeError";
+import { JobClassNotFoundError } from "#voltis/modules/Job/Errors/JobClassNotFoundError";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { JobTimedOutError } from "#voltis/modules/Job/Errors/JobTimedOutError";
+import { JobWorkerLostError } from "#voltis/modules/Job/Errors/JobWorkerLostError";
+import type { FrameworkJobRegistrationReason } from "#voltis/modules/Job/Types/FrameworkJobRegistrationReason";
+import type { InvalidJobClassReason } from "#voltis/modules/Job/Types/InvalidJobClassReason";
+import type { JobPayloadRefusalReason } from "#voltis/modules/Job/Types/JobPayloadRefusalReason";
+import type { QueuedClassRole } from "#voltis/modules/Job/Types/QueuedClassRole";
+import type { WorkerLossReason } from "#voltis/modules/Job/Types/WorkerLossReason";
 
 /**
  * The Job module's errors, as one family: each concrete class carries

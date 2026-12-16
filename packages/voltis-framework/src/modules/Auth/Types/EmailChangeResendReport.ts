@@ -1,5 +1,5 @@
-import type { EmailChangeResendOutcome } from "@voltis/modules/Auth/Enums/EmailChangeResendOutcome";
-import type { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
+import type { EmailChangeResendOutcome } from "#voltis/modules/Auth/Enums/EmailChangeResendOutcome";
+import type { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
 
 /**
  * What `context.auth.resendEmailChangeCode()` did: its `outcome`, and,

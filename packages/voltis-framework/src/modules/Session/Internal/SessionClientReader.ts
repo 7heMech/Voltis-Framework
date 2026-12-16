@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { SessionClient } from "@voltis/modules/Session/Types/SessionClient";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { SessionClient } from "#voltis/modules/Session/Types/SessionClient";
 
 /**
  * Reads what a session stores about a request's client. Both values

@@ -1,21 +1,21 @@
-import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import type { ErrorBag } from "#voltis/modules/Validation/ErrorBag";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
 import {
     type FieldValidationOutcome,
     FieldValidator,
     type NamedRuleResolver,
     resolveAttributeName,
-} from "@voltis/modules/Validation/FieldValidator";
-import type { InferFieldOutput } from "@voltis/modules/Validation/Types/InferSchema";
-import { getGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
-import { RuleRunner, type RuleEntry } from "@voltis/modules/Validation/RuleRunner";
+} from "#voltis/modules/Validation/FieldValidator";
+import type { InferFieldOutput } from "#voltis/modules/Validation/Types/InferSchema";
+import { getGlobalMaxArrayItems } from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { RuleRunner, type RuleEntry } from "#voltis/modules/Validation/RuleRunner";
 import {
     BetweenLengthArrayRule,
     MaxLengthArrayRule,
     MinLengthArrayRule,
     SizeArrayRule,
     UniqueItemsRule,
-} from "@voltis/modules/Validation/Rules/ArrayRules";
+} from "#voltis/modules/Validation/Rules/ArrayRules";
 
 /**
  * Chainable array field validator. Each item is validated against the

@@ -1,6 +1,6 @@
-import type { ArrayExpression } from "@voltis/modules/Database/Query/Expressions/ArrayExpression";
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { ArrayExpression } from "#voltis/modules/Database/Query/Expressions/ArrayExpression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /** The array family's operators (one dimension). */
 export interface ArrayOperators<Refs extends string, Element>

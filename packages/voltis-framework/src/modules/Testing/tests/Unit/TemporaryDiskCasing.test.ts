@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
+import { TemporaryDiskCasing } from "#voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
 
 /**
  * The probe a suite gates its disk-dependent cases on. A wrong answer

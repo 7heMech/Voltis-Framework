@@ -1,4 +1,4 @@
-import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
+import { HttpHeaderError } from "#voltis/modules/Http/Headers/Errors/HttpHeaderError";
 
 /**
  * Thrown when a `Cache-Control` directive is given an invalid argument —

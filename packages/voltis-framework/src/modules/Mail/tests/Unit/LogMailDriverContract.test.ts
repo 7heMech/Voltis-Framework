@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, test } from "bun:test";
 
-import { LogMailDriver } from "@voltis/modules/Mail/Drivers/Log/LogMailDriver";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runMailDriverContract } from "@voltis/modules/Testing/Internal/Mail/MailDriverContract";
+import { LogMailDriver } from "#voltis/modules/Mail/Drivers/Log/LogMailDriver";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runMailDriverContract } from "#voltis/modules/Testing/Internal/Mail/MailDriverContract";
 
 /**
  * The `log` driver held to the mail driver contract. It hands a mail to

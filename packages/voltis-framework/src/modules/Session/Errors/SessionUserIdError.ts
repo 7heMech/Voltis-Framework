@@ -1,5 +1,5 @@
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionError } from "@voltis/modules/Session/Errors/SessionError";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionError } from "#voltis/modules/Session/Errors/SessionError";
 
 /**
  * Thrown when a session is given a user id that the `user_id` column

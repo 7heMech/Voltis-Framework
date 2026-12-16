@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DeclaredUniqueKey } from "@voltis/modules/Database/Orm/Types/DeclaredUniqueKey";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DeclaredUniqueKey } from "#voltis/modules/Database/Orm/Types/DeclaredUniqueKey";
 
 /**
  * Reads the unique keys a table declares — what a repository matches a

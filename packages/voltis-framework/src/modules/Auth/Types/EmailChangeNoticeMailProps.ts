@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /** What the framework hands the notice sent to the address an account had before a change. */
 export type EmailChangeNoticeMailProps = {

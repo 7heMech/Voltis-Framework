@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 
 // `BracketKeyExpander.expand(entries)` turns flat bracket-notation `[key, value]` tuples into a
 // nested object / array tree. This file owns the ARRAY half of its grammar: the `[]` append marker,

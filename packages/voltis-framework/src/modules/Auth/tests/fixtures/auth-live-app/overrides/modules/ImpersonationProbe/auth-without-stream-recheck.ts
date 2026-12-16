@@ -1,5 +1,5 @@
 // Composed over `queue-live-app` as `config/auth.ts`.
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
 
 /**
  * The auth live fixture's settings with no recheck of open streams, so a

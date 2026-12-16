@@ -1,7 +1,7 @@
 import type { Plugin } from "vite";
 
-import type { VoltisVitePluginOptions } from "@voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
-import { VoltisVitePlugin } from "@voltis/modules/View/Vite/VoltisVitePlugin";
+import type { VoltisVitePluginOptions } from "#voltis/modules/View/Vite/Types/VoltisVitePluginOptions";
+import { VoltisVitePlugin } from "#voltis/modules/View/Vite/VoltisVitePlugin";
 
 /**
  * The Vite plugin for a Voltis application, for the `plugins` list of

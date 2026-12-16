@@ -1,11 +1,11 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
 // Loaded for what loading it does: it registers the system clock as the
 // one `Clock.now()` reads until an app binds its own, so an event made
 // before any app boots — in a unit test — is stamped with the real time,
 // as `voltis/datetime`'s entry point stamps it.
-import "@voltis/modules/DateTime/SystemClock";
+import "#voltis/modules/DateTime/SystemClock";
 
 /**
  * The root of every event: something that happened, which listeners

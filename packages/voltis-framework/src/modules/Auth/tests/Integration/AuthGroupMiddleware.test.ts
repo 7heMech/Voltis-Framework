@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { AuthNotStartedError } from "@voltis/modules/Auth/Errors/AuthNotStartedError";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
-import { RequireGuestMiddleware } from "@voltis/modules/Auth/Middleware/RequireGuestMiddleware";
-import { RequireVerifiedEmailMiddleware } from "@voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { SessionBrowser } from "@voltis/modules/Testing/Internal/Session/SessionBrowser";
+import { AuthNotStartedError } from "#voltis/modules/Auth/Errors/AuthNotStartedError";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { RequireAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
+import { RequireGuestMiddleware } from "#voltis/modules/Auth/Middleware/RequireGuestMiddleware";
+import { RequireVerifiedEmailMiddleware } from "#voltis/modules/Auth/Middleware/RequireVerifiedEmailMiddleware";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { SessionBrowser } from "#voltis/modules/Testing/Internal/Session/SessionBrowser";
 
 /**
  * The middleware that guard a route by who is signed in:

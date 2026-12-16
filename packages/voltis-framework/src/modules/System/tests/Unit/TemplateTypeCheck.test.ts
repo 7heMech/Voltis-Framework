@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join as joinPath, relative as relativePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "#voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
 
 /**
  * The template a new app is scaffolded from compiles: every TypeScript

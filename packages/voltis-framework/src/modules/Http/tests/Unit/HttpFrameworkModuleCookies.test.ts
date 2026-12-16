@@ -1,16 +1,16 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The cookie-registration seam of `HttpFrameworkModule.register()`. The module

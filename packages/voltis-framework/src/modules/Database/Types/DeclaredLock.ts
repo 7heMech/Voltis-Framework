@@ -1,4 +1,4 @@
-import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import type { LockStrength } from "#voltis/modules/Database/Types/LockStrength";
 
 /**
  * A row-lock clause a builder declared inside a statement — at the top

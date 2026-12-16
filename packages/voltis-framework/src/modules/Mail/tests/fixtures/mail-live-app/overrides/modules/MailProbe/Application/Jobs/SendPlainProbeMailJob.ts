@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/MailProbe/Application/Jobs/SendPlainProbeMailJob.ts`.
-import { Job } from "@voltis/modules/Application/Job";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
+import { Job } from "#voltis/modules/Application/Job";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
 import { PlainProbeMail } from "../Mail/PlainProbeMail";
 
 /**

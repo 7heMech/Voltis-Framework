@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { runDriverConnectionContract } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { runDriverConnectionContract } from "#voltis/modules/Testing/Internal/Database/DriverConnectionContract";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
 
 /**
  * The live half of the fidelity guarantee: the SAME behavioural

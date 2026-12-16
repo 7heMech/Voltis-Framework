@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventDispatcherWiringError } from "@voltis/modules/Events/Errors/EventDispatcherWiringError";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
-import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventDispatcherWiringError } from "#voltis/modules/Events/Errors/EventDispatcherWiringError";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistryClosedError } from "#voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { hasGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
 
 /**
  * The dispatcher a suite builds outside a boot: the registration window

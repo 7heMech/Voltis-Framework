@@ -4,22 +4,22 @@ import { tmpdir } from "node:os";
 import { basename, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import { MailView } from "@voltis/modules/Mail/MailView";
-import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { createTestServiceContainerWith } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import type { Template } from "@voltis/modules/View/Template";
-import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import { MailView } from "#voltis/modules/Mail/MailView";
+import type { InlineMail } from "#voltis/modules/Mail/Types/InlineMail";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { createTestServiceContainerWith } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { MailTestWiring } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import { UnrenderableValueError } from "#voltis/modules/View/Errors/UnrenderableValueError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import type { Template } from "#voltis/modules/View/Template";
+import type { AttributeMap } from "#voltis/modules/View/Types/AttributeMap";
 import { RenderingFilesMail } from "../fixtures/mail-classes-app/modules/Rendering/Application/Mail/RenderingFilesMail";
 
 /**

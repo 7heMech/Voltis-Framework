@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
 
 describe("MediaType", () =>
 {

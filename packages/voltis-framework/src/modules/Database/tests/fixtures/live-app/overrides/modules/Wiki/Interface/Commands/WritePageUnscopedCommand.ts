@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Interface/Commands/WritePageUnscopedCommand.ts`.
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
 import { WritePageAction } from "../../Application/Actions/WritePage/WritePageAction";
 import { WritePageHandler } from "../../Application/Actions/WritePage/WritePageHandler";
 

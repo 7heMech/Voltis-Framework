@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SupportedAlgorithms } from "@voltis/modules/Hashing/Internal/SupportedAlgorithms";
-import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { SupportedAlgorithms } from "#voltis/modules/Hashing/Internal/SupportedAlgorithms";
+import { DigestAlgorithm } from "#voltis/modules/Hashing/Types/DigestAlgorithm";
 
 describe("SupportedAlgorithms", () => {
     describe("isDigestSupported (the type-guard at every Hasher boundary)", () => {

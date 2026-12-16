@@ -4,8 +4,8 @@
 // shutdown after it have finished. A case reads that line to see the
 // shutdown reopen the slots a worker sealed. The lease thread runs this
 // file too, and prints nothing.
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { Application } from "@voltis/modules/System/Application";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { Application } from "#voltis/modules/System/Application";
 
 const exitCode = await new Application({ basePath: import.meta.dir }).runFromCommandLine();
 

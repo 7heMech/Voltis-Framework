@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { PhoneFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/PhoneFieldNotSupportedError";
-import { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { PhoneFieldNotSupportedError } from "#voltis/modules/Validation/Fields/Errors/PhoneFieldNotSupportedError";
+import { PhoneField } from "#voltis/modules/Validation/Fields/PhoneField";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * `v.phone()` while phone-number validation is not supported. The

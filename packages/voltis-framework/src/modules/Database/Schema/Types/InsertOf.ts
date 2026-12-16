@@ -1,6 +1,6 @@
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { WritableKeys } from "#voltis/modules/Database/Schema/Types/WritableKeys";
 
 /** The property names an insert MUST supply: writable, and neither nullable, nor defaulted, nor serial. */
 export type RequiredInsertKeys<Definitions extends ColumnDefinitions> = {

@@ -1,4 +1,4 @@
-import { Listener } from "@voltis/modules/Application/Listener";
+import { Listener } from "#voltis/modules/Application/Listener";
 import type { InvoiceIssuedEvent } from "../Events/InvoiceIssuedEvent";
 import { QueuedWorkLog } from "../Services/QueuedWorkLog";
 

@@ -1,6 +1,6 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { HandedOutCell } from "@voltis/modules/Database/Orm/Types/HandedOutCell";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { HandedOutCell } from "#voltis/modules/Database/Orm/Types/HandedOutCell";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /**
  * A row as a table repository hands it out: the table's row with every

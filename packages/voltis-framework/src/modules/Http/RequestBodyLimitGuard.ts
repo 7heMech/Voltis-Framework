@@ -1,5 +1,5 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import type { Context } from "#voltis/modules/Http/Context";
+import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/PayloadTooLargeException";
 
 /**
  * The kernel's `Content-Length` pre-check — the cheapest layer of the

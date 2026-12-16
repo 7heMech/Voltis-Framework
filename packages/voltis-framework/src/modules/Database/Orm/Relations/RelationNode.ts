@@ -1,15 +1,15 @@
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { ForeignKeyResolver } from "@voltis/modules/Database/Orm/Relations/ForeignKeyResolver";
-import { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { DeclaredRelationKeys } from "@voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
-import type { AnyRelation, RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
-import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
-import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
-import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { ForeignKeyResolver } from "#voltis/modules/Database/Orm/Relations/ForeignKeyResolver";
+import { Relation } from "#voltis/modules/Database/Orm/Relations/Relation";
+import { PrimaryKeyMatcher } from "#voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { RowPersistence } from "#voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { DeclaredRelationKeys } from "#voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
+import type { AnyRelation, RelationDeclarations } from "#voltis/modules/Database/Orm/Types/RelationDeclarations";
+import type { RelationResolution } from "#voltis/modules/Database/Orm/Types/RelationResolution";
+import type { ResolvedRelationKeys } from "#voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
+import { ColumnOwnership } from "#voltis/modules/Database/Schema/ColumnOwnership";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * One declared relation in its place: its name, its path from the

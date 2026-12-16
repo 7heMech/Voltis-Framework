@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Ledger/Domain/Entities/Account.ts`.
-import { Identity } from "@voltis/modules/Domain/main";
+import { Identity } from "#voltis/modules/Domain/main";
 
 import { AggregateRoot } from "../../../../shared/Domain/AggregateRoot";
 import { AccountOpened } from "../Events/AccountOpened";

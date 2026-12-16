@@ -1,36 +1,36 @@
-import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { RelationFilter } from "@voltis/modules/Database/Orm/Relations/RelationFilter";
-import { RelationRequest } from "@voltis/modules/Database/Orm/Relations/RelationRequest";
-import { SoftDeleteOptionGuard } from "@voltis/modules/Database/Orm/Repositories/Internal/SoftDeleteOptionGuard";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
-import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
-import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
-import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
-import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
-import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
-import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
-import { TrackingCapture } from "@voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
-import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
-import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
-import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
-import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
-import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
-import type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
-import type { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import type { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
-import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import type { Page } from "@voltis/modules/Pagination/Page";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
+import { EntityNotFoundError } from "#voltis/modules/Database/Errors/EntityNotFoundError";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { RelationFilter } from "#voltis/modules/Database/Orm/Relations/RelationFilter";
+import { RelationRequest } from "#voltis/modules/Database/Orm/Relations/RelationRequest";
+import { SoftDeleteOptionGuard } from "#voltis/modules/Database/Orm/Repositories/Internal/SoftDeleteOptionGuard";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { FindOrFailOptions } from "#voltis/modules/Database/Orm/Types/FindOrFailOptions";
+import type { HandleLoads } from "#voltis/modules/Database/Orm/Types/HandleLoads";
+import type { RelationHandleFrom } from "#voltis/modules/Database/Orm/Types/RelationHandleFrom";
+import type { RepositoryQueryState } from "#voltis/modules/Database/Orm/Types/RepositoryQueryState";
+import type { RepositoryReader } from "#voltis/modules/Database/Orm/Types/RepositoryReader";
+import type { WithRelations } from "#voltis/modules/Database/Orm/Types/WithRelations";
+import { getGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { TrackedRead } from "#voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import { TrackingCapture } from "#voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
+import { QueryOptionValidator } from "#voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
+import type { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { ChunkOptions } from "#voltis/modules/Database/Query/Builders/Types/ChunkOptions";
+import type { LockOptions } from "#voltis/modules/Database/Query/Builders/Types/LockOptions";
+import type { OffsetPaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
+import type { PaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/PaginateOptions";
+import type { RequestPaginateOptions } from "#voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
+import type { Expression, OrderExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { NoSoftDeletesTable } from "#voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { LinkedOffsetPage } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import type { LinkedPage } from "#voltis/modules/Pagination/LinkedPage";
+import type { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import type { Page } from "#voltis/modules/Pagination/Page";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import type { OffsetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
 
 /**
  * A repository's narrowed view over one query of its table: it filters,
@@ -53,11 +53,18 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 {
     public static readonly displayName: string = "RepositoryQuery";
 
-    // Type-only: no value at runtime, read by the compiler alone. It
-    // makes the compiler check `LoadsRelations`, so `with()` compiles
-    // only on a query that can load relations, while such a query still
-    // fits where any query of its table is expected.
-    declare private readonly loadsRelationsVariance: () => LoadsRelations;
+    /**
+     * Type-only: no value at runtime, read by the compiler alone. It
+     * makes the compiler check `LoadsRelations`, so `with()` compiles
+     * only on a query that can load relations, while such a query still
+     * fits where any query of its table is expected.
+     *
+     * It is `protected`, never `private`. An installed application reads
+     * the framework's types from declaration files, and a declaration
+     * file keeps a private member's name but drops its type, so a
+     * private field would check nothing there.
+     */
+    declare protected readonly loadsRelationsVariance: () => LoadsRelations;
 
     private readonly builder: SelectQueryBuilder<RepositoryQueryState>;
     private readonly reader: RepositoryReader<EntityType>;

@@ -1,9 +1,9 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import type { NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
-import { DataNormaliser } from "@voltis/modules/Validation/Normalisation/DataNormaliser";
-import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import type { InferValidation } from "@voltis/modules/Validation/Types/InferSchema";
-import { getGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import type { NamedRuleResolver } from "#voltis/modules/Validation/FieldValidator";
+import { DataNormaliser } from "#voltis/modules/Validation/Normalisation/DataNormaliser";
+import type { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import type { InferValidation } from "#voltis/modules/Validation/Types/InferSchema";
+import { getGlobalNamedRuleResolver } from "#voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 
 /**
  * Channel-agnostic abstract base for declarative validation classes.

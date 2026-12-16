@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
 
 describe("EnvAccessError", () => {
     test("extends the native Error so it can be caught as an Error in generic handlers", () => {

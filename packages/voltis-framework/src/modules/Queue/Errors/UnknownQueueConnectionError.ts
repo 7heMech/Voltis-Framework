@@ -1,5 +1,5 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import { QueueNameCharacterEscaper } from "@voltis/modules/Queue/Internal/QueueNameCharacterEscaper";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import { QueueNameCharacterEscaper } from "#voltis/modules/Queue/Internal/QueueNameCharacterEscaper";
 
 /**
  * Thrown when a job names a queue connection `queue.connections` does not

@@ -1,7 +1,7 @@
-import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
-import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import { DatabaseRowProbe } from "#voltis/modules/Validation/Internal/DatabaseRowProbe";
+import type { DatabaseCheckTarget } from "#voltis/modules/Validation/Types/DatabaseCheckTarget";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
 
 /**
  * The value check ahead of a field's database rules, under the built-in

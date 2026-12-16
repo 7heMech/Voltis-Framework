@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { LoggerBootstrapper } from "#voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 import {
     getGlobalLogger,
     resetGlobalLogger,
-} from "@voltis/modules/Logging/GlobalLoggerAccessor";
+} from "#voltis/modules/Logging/GlobalLoggerAccessor";
 
 describe("LoggerBootstrapper", () => {
     afterEach(() => {

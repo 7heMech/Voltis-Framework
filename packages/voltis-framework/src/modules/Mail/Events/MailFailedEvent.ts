@@ -1,6 +1,6 @@
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
-import type { MailRecipientLists } from "@voltis/modules/Mail/Types/MailRecipientLists";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { MailFailureReason } from "#voltis/modules/Mail/Enums/MailFailureReason";
+import type { MailRecipientLists } from "#voltis/modules/Mail/Types/MailRecipientLists";
 
 /**
  * A mail was not sent and will not be tried again: a `send()` failed, or

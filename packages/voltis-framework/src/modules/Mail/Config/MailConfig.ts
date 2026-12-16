@@ -1,6 +1,6 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
 
 /** Who a mail is from, as `config/mail.ts` writes it. */
 export type MailSenderConfig = {

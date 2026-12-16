@@ -1,4 +1,5 @@
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * Thrown by `QueueFrameworkModule.register` when a required `queue.*` config
@@ -18,8 +19,8 @@ export class QueueConfigMissingError extends QueueError
     {
         super(
             `Required Queue config key '${missingKey}' is not set. The Queue module needs a 'config/queue.ts' file ` +
-            "in your app, exporting at least the default connection and the connection map. Copy the template at " +
-            "'packages/create-voltis/template/config/queue.ts' into your app's 'config/' directory and reboot.",
+            "in your app, exporting at least the default connection and the connection map. " +
+            StarterConfigFile.whereToFind("queue.ts"),
             options
         );
         this.name = "QueueConfigMissingError";

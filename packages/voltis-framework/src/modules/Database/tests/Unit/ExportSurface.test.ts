@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import * as databaseBarrel from "@voltis/modules/Database/main";
-import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { db } from "@voltis/modules/Database/Helpers/db";
+import * as databaseBarrel from "#voltis/modules/Database/main";
+import { DB } from "#voltis/modules/Database/DB";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { db } from "#voltis/modules/Database/Helpers/db";
 import type {
     DatabaseQueryBuildCode,
     DatabaseTransaction,
@@ -14,9 +14,9 @@ import type {
     ManualDatabaseTransaction,
     PendingQuery,
     SqlInterpolation,
-} from "@voltis/modules/Database/main";
+} from "#voltis/modules/Database/main";
 // @ts-expect-error — voltis/application is the aggregate repository contract's one import path
-import type { AggregateRepositoryContract as ContractOnTheDatabaseBarrel } from "@voltis/modules/Database/main";
+import type { AggregateRepositoryContract as ContractOnTheDatabaseBarrel } from "#voltis/modules/Database/main";
 
 /**
  * Every name the barrel exports type-only, read from its source: each

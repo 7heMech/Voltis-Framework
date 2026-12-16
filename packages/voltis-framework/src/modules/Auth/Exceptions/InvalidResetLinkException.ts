@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * Thrown by `Passwords.reset()` when the token it is given is not one

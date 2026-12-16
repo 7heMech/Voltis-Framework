@@ -1,5 +1,5 @@
-import { CharacterReferenceDecoder } from "@voltis/modules/View/Escaping/CharacterReferenceDecoder";
-import type { UrlSchemeVerdict } from "@voltis/modules/View/Types/UrlSchemeVerdict";
+import { CharacterReferenceDecoder } from "#voltis/modules/View/Escaping/CharacterReferenceDecoder";
+import type { UrlSchemeVerdict } from "#voltis/modules/View/Types/UrlSchemeVerdict";
 
 /**
  * Decides whether a URL a view is about to write may be linked to.

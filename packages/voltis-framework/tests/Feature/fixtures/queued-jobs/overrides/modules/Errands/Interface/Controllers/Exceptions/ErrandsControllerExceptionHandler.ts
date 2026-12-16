@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Errands/Interface/Controllers/Exceptions/ErrandsControllerExceptionHandler.ts`.
-import { ControllerExceptionHandler, HttpStatus } from "@voltis/modules/Http/main";
-import type { Context, HttpResponse } from "@voltis/modules/Http/main";
+import { ControllerExceptionHandler, HttpStatus } from "#voltis/modules/Http/main";
+import type { Context, HttpResponse } from "#voltis/modules/Http/main";
 import { ErrandRefusedException } from "../../../Application/Exceptions/ErrandRefusedException";
 
 // Answers a refused errand with a 409. Under the sync driver a job runs

@@ -1,19 +1,19 @@
-import { AuthInstallationGap } from "@voltis/modules/Auth/Enums/AuthInstallationGap";
-import type { AuthDatabaseSource } from "@voltis/modules/Auth/Internal/AuthDatabaseSource";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import type { AuthInstallationGapReport } from "@voltis/modules/Auth/Types/AuthInstallationGapReport";
-import type { AuthInstallationStatus } from "@voltis/modules/Auth/Types/AuthInstallationStatus";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
-import type { AuthTableState } from "@voltis/modules/Auth/Types/AuthTableState";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
+import { AuthInstallationGap } from "#voltis/modules/Auth/Enums/AuthInstallationGap";
+import type { AuthDatabaseSource } from "#voltis/modules/Auth/Internal/AuthDatabaseSource";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import type { AuthInstallationGapReport } from "#voltis/modules/Auth/Types/AuthInstallationGapReport";
+import type { AuthInstallationStatus } from "#voltis/modules/Auth/Types/AuthInstallationStatus";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
+import type { AuthTableState } from "#voltis/modules/Auth/Types/AuthTableState";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { ConnectionAcquireTimeoutError } from "#voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { DatabaseNotConfiguredError } from "#voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
 
 /**
  * Reads whether everything signing in needs is in place, for

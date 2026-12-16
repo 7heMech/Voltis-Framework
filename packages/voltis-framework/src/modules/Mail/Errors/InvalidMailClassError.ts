@@ -1,5 +1,5 @@
-import { InvalidMailClassReason } from "@voltis/modules/Mail/Enums/InvalidMailClassReason";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { InvalidMailClassReason } from "#voltis/modules/Mail/Enums/InvalidMailClassReason";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when what was handed to `send()` or `queue()` as a mail class

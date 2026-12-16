@@ -1,9 +1,9 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { ScheduleEntry } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
-import type { MissedScheduledRun } from "@voltis/modules/Queue/Types/MissedScheduledRun";
-import type { QueueSizeRow, QueueStatsSnapshot } from "@voltis/modules/Queue/Types/QueueStatsSnapshot";
-import type { ScheduledRunRecord } from "@voltis/modules/Queue/Types/ScheduledRunRecord";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { ScheduleEntry } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntry";
+import type { MissedScheduledRun } from "#voltis/modules/Queue/Types/MissedScheduledRun";
+import type { QueueSizeRow, QueueStatsSnapshot } from "#voltis/modules/Queue/Types/QueueStatsSnapshot";
+import type { ScheduledRunRecord } from "#voltis/modules/Queue/Types/ScheduledRunRecord";
 
 /**
  * What tells, from a queue connection's tables, that work on it is waiting

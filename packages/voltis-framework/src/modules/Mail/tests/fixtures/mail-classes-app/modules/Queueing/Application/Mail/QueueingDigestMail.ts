@@ -1,6 +1,6 @@
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 export type QueueingDigestMailProps = {
     readonly week: number;

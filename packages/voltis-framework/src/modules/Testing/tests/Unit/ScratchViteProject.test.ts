@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
-import { ScratchViteProject } from "@voltis/modules/Testing/Internal/View/ScratchViteProject";
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
+import { ScratchViteProject } from "#voltis/modules/Testing/Internal/View/ScratchViteProject";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
 
 /**
  * The asset and Vite suites run a real Vite through this project. A
@@ -32,6 +32,20 @@ describe("ScratchViteProject", () =>
         const manifest = JSON.parse(readFileSync(project.paths.manifestFile, "utf-8")) as Record<string, { isEntry?: boolean }>;
 
         expect(manifest[ENTRY]?.isEntry).toBe(true);
+    }, 30_000);
+
+    slowTest("builtFilesHolding() names the built files that hold a text, and none for a text no file holds", async () =>
+    {
+        const project = ScratchViteProject.create({ files: { [ENTRY]: "console.log('scratch-marker');\n" }, entries: [ENTRY] });
+
+        expect(project.builtFilesHolding("scratch-marker")).toEqual([]);
+        expect(await project.build()).toEqual({ outcome: "built" });
+
+        const holding = project.builtFilesHolding("scratch-marker");
+
+        expect(holding.length).toBe(1);
+        expect(holding[0]).toMatch(/^assets\/main-[\w-]+\.js$/u);
+        expect(project.builtFilesHolding("a text no file holds")).toEqual([]);
     }, 30_000);
 
     slowTest("a build the plugin refuses ends as failed, holding the plugin's own error", async () =>

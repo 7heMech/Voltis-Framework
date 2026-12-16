@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { FileStamps } from "@voltis/modules/Testing/Internal/FileSystem/FileStamps";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { FileStamps } from "#voltis/modules/Testing/Internal/FileSystem/FileStamps";
 
 /**
  * An application root in a temp dir with a `public/` folder a test

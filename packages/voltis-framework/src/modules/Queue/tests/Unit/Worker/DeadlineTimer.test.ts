@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { DeadlineTimer } from "#voltis/modules/Queue/Worker/DeadlineTimer";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * `DeadlineTimer` waits longer than one `setTimeout` can. Past the timer

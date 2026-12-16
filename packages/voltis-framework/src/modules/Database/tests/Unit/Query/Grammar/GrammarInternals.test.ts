@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { ClosedVocabulary } from "@voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
-import { NodeEquality } from "@voltis/modules/Database/Query/Grammar/Internal/NodeEquality";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { PostgresQueryGrammar } from "@voltis/modules/Database/Query/Grammar/PostgresQueryGrammar";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
-import { StatementEmission } from "@voltis/modules/Database/Query/Grammar/Internal/StatementEmission";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { ClosedVocabulary } from "#voltis/modules/Database/Query/Grammar/Internal/ClosedVocabulary";
+import { LogicalOperator } from "#voltis/modules/Database/Query/Ast/LogicalOperator";
+import { NodeEquality } from "#voltis/modules/Database/Query/Grammar/Internal/NodeEquality";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { PostgresQueryGrammar } from "#voltis/modules/Database/Query/Grammar/PostgresQueryGrammar";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { ScopeStack } from "#voltis/modules/Database/Query/Grammar/ScopeStack";
+import { StatementEmission } from "#voltis/modules/Database/Query/Grammar/Internal/StatementEmission";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
 
 /**
  * The grammar's internals: the vocabulary gate every operator and

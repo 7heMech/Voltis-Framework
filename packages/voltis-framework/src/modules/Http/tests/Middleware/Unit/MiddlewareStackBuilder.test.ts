@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { MiddlewareContract } from "#voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareStackBuilder } from "#voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+} from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { createRouteDefinition } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 class FirstBeforeMiddleware extends Middleware
 {

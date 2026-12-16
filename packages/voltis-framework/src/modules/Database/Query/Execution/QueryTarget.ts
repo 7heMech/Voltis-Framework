@@ -1,8 +1,8 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { ResolvedStreamOptions } from "#voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 /**
  * What a builder executes against — the one contract behind

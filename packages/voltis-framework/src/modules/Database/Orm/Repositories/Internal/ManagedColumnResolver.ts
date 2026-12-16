@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
 
 /**
  * The columns a commit writes itself for a binding's objects, read off

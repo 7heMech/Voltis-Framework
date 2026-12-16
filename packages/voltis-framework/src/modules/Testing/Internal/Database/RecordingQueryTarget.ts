@@ -1,14 +1,14 @@
-import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
-import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
-import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
-import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import { FakeDriverCursor } from "#voltis/modules/Testing/Internal/Database/FakeDriverCursor";
+import { StreamReleaseOutcome } from "#voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
+import type { DriverCursor } from "#voltis/modules/Database/Types/DriverCursor";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { QueryTarget } from "#voltis/modules/Database/Query/Execution/QueryTarget";
+import type { ResolvedStreamOptions } from "#voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 /** One statement the target was asked to run, with the side the builder declared for it. */
 export type RecordedExecution = {

@@ -1,6 +1,6 @@
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionUserIdError } from "@voltis/modules/Session/Errors/SessionUserIdError";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionUserIdError } from "#voltis/modules/Session/Errors/SessionUserIdError";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * Checks the ids handed to the session before any of them reaches SQL: a

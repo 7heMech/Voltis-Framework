@@ -1,4 +1,4 @@
-import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
+import type { PersistenceRecord } from "#voltis/modules/Database/Orm/Types/PersistenceRecord";
 
 /**
  * A tracked object with its record. The request scope's identity map and

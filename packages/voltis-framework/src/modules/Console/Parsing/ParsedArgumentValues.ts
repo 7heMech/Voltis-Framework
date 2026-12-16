@@ -1,4 +1,4 @@
-import type { SignatureParseIssue } from "@voltis/modules/Console/Parsing/SignatureParseIssue";
+import type { SignatureParseIssue } from "#voltis/modules/Console/Parsing/SignatureParseIssue";
 
 /**
  * The flat result of parsing argv against a command signature: field

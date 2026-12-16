@@ -1,6 +1,6 @@
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { SourcePositionFrame } from "@voltis/modules/System/SourcePositionFrame";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { SourcePositionFrame } from "#voltis/modules/System/SourcePositionFrame";
 
 /**
  * Reports fatal errors that occur during application boot or run with a clear,

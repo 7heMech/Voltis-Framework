@@ -1,5 +1,5 @@
-import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { getGlobalDatabaseManager } from "#voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * Returns the default `DatabaseConnection`, or a named one. Pairs

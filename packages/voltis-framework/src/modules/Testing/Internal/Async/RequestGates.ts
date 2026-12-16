@@ -24,7 +24,7 @@ type GateWatcher = {
  * `waitAt()`; the case waits with `heldAt()` until as many requests as
  * it named are held there, sends what it races them with, and lets
  * them go on with `open()`. The fixture and the case reach one set of
- * gates because a composed app resolves `@voltis/*` to the framework's
+ * gates because a composed app resolves `#voltis/*` to the framework's
  * own source, which the case imports too. A gate is not shared with an
  * app run as a process of its own, such as a minified build.
  *

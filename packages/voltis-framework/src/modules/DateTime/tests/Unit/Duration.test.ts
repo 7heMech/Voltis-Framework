@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Duration } from "voltis/datetime";
-import { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
+import { InvalidDurationError } from "#voltis/modules/DateTime/Errors/InvalidDurationError";
 
 describe("Duration.tryParse — ISO 8601 §4.4.3 structural rules", () =>
 {

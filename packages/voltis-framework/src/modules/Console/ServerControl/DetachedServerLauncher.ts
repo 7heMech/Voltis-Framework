@@ -1,15 +1,15 @@
 import { closeSync } from "node:fs";
 
-import { DetachedProcessSpawner } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import type { SpawnedDetachedProcess } from "@voltis/modules/Console/ServerControl/DetachedProcessSpawner";
-import { EntryResolver, type ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
-import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { DetachedProcessSpawner } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import type { SpawnedDetachedProcess } from "#voltis/modules/Console/ServerControl/DetachedProcessSpawner";
+import { EntryResolver, type ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { ServerCaptureLog } from "#voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { ServerHttpProbe } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import type { ServerProbeResult } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 export type LaunchReport =
     | { readonly outcome: "entry-missing"; readonly attemptedPath: string }

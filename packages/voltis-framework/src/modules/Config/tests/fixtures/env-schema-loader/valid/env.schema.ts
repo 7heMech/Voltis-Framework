@@ -1,4 +1,4 @@
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 export const envSchema = defineEnvSchema({
     APP_NAME: { type: "string", default: "FixtureApp" },

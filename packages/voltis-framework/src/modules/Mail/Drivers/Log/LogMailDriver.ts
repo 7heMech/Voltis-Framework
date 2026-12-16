@@ -1,8 +1,8 @@
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import type { MailDriver } from "@voltis/modules/Mail/Drivers/Contracts/MailDriver";
-import type { DriverReceipt } from "@voltis/modules/Mail/Types/DriverReceipt";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import type { MailDriver } from "#voltis/modules/Mail/Drivers/Contracts/MailDriver";
+import type { DriverReceipt } from "#voltis/modules/Mail/Types/DriverReceipt";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 /**
  * Writes each mail to the app's log and sends nothing. For development: a

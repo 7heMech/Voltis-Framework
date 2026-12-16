@@ -1,9 +1,9 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { UnitOfWorkUnavailableError } from "#voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "#voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
 
 /**
  * The seam for the commit methods of the application's base classes:

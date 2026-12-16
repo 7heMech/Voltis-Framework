@@ -1,33 +1,34 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthFrameworkModule } from "@voltis/modules/Auth/AuthFrameworkModule";
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthConfigMissingError } from "@voltis/modules/Auth/Errors/AuthConfigMissingError";
-import { AuthFrameworkModuleMissingError } from "@voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
-import { PruneAuthTokensJob } from "@voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
-import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
-import { AuthenticatedStreamRegistry } from "@voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
-import { hasGlobalAuthManager } from "@voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
-import { hasGlobalEmailVerifier } from "@voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
-import { hasGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
-import { hasGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthModuleBoot, AuthModuleQueue } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import type { AuthModuleBootOptions } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthFrameworkModule } from "#voltis/modules/Auth/AuthFrameworkModule";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthConfigMissingError } from "#voltis/modules/Auth/Errors/AuthConfigMissingError";
+import { AuthFrameworkModuleMissingError } from "#voltis/modules/Auth/Errors/AuthFrameworkModuleMissingError";
+import { PruneAuthTokensJob } from "#voltis/modules/Auth/FrameworkJobs/PruneAuthTokensJob";
+import { SendAuthMailJob } from "#voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import { AuthenticatedStreamRegistry } from "#voltis/modules/Auth/Internal/AuthenticatedStreamRegistry";
+import { hasGlobalAuthManager } from "#voltis/modules/Auth/Internal/GlobalAuthManagerAccessor";
+import { hasGlobalEmailVerifier } from "#voltis/modules/Auth/Internal/GlobalEmailVerifierAccessor";
+import { hasGlobalMagicLinkManager } from "#voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import { hasGlobalPasswordManager } from "#voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthModuleBoot, AuthModuleQueue } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import type { AuthModuleBootOptions } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * The Auth framework module through an application's life. `register()`
@@ -125,7 +126,7 @@ describe("AuthFrameworkModule — register() and config/auth.ts", () =>
         const refusal = await FailureCapture.rejection(async () => await registerOnPlainContainer({ auth: authTree }), AuthConfigMissingError);
 
         expect(refusal.missingKey).toBe("auth.pages");
-        expect(refusal.message).toContain("'packages/create-voltis/template/config/auth.ts'");
+        expect(refusal.message).toEndWith(StarterConfigFile.whereToFind("auth.ts"));
         expect(hasGlobalAuthManager()).toBe(false);
     });
 

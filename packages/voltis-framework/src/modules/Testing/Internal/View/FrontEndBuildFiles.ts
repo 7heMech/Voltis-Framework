@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname as dirnamePath } from "node:path";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import type { ViteManifestChunkDescription } from "@voltis/modules/Testing/Internal/View/Types/ViteManifestChunkDescription";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import type { ViteManifestChunkDescription } from "#voltis/modules/Testing/Internal/View/Types/ViteManifestChunkDescription";
 
 /**
  * Writes the files a front-end build and a running Vite development

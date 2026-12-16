@@ -1,8 +1,8 @@
-import { setGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
+import { setGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { PrettyFormatter } from "#voltis/modules/Logging/Formatters/PrettyFormatter";
 
 /**
  * Two-phase bootstrap for the Logging module.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { FrameworkFactoryRegistrationBook } from "#voltis/modules/Container/FrameworkFactoryRegistrationBook";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 class DatabaseConnection
 {

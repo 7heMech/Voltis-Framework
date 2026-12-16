@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { PlainDataError } from "@voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
-import { PlainDataCodec } from "@voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
-import type { PlainDataClaim } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
-import type { PlainDataRefusalReason } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
-import type { PlainDataRestoration } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
-import * as utilitiesBarrel from "@voltis/modules/Utilities/main";
-import type { PlainDataCodecOptions, PlainDataValue } from "@voltis/modules/Utilities/main";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { PlainDataError } from "#voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
+import { PlainDataCodec } from "#voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
+import type { PlainDataClaim } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataClaim";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import type { PlainDataRefusalReason } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRefusalReason";
+import type { PlainDataRestoration } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataRestoration";
+import * as utilitiesBarrel from "#voltis/modules/Utilities/main";
+import type { PlainDataCodecOptions, PlainDataValue } from "#voltis/modules/Utilities/main";
 
 /**
  * `PlainDataCodec` is the boundary data crosses into a JSON store and

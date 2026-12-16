@@ -1,7 +1,7 @@
-import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
-import { UnusableEmailAddressError } from "@voltis/modules/Auth/Errors/UnusableEmailAddressError";
-import { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
+import { InvalidAuthOptionError } from "#voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import { UnusableEmailAddressError } from "#voltis/modules/Auth/Errors/UnusableEmailAddressError";
+import { UnusablePasswordError } from "#voltis/modules/Auth/Errors/UnusablePasswordError";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
 
 /**
  * Reads what a call to the Auth module was given, as untyped input: an

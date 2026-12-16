@@ -1,5 +1,5 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
-import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
+import type { WorkerLossReason } from "#voltis/modules/Job/Types/WorkerLossReason";
 
 /**
  * The failure a job's `failed()` hook receives when the worker running it

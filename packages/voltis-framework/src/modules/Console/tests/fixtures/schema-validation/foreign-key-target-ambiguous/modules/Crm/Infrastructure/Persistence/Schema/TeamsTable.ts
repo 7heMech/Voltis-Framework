@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // Schema-qualified, so its identity is `crm.teams`: a different table
 // from the Billing `teams`, never a duplicate of it — but a second

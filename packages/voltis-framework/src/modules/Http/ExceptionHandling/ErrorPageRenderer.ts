@@ -1,13 +1,13 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { ErrorViewMap } from "@voltis/modules/Http/ExceptionHandling/ErrorViewMap";
-import type { ErrorViewClass } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
-import type { ErrorViewProps } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
-import { ErrorPageView } from "@voltis/modules/Http/ExceptionHandling/Views/ErrorPageView";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import type { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { View } from "@voltis/modules/View/View";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { ErrorViewMap } from "#voltis/modules/Http/ExceptionHandling/ErrorViewMap";
+import type { ErrorViewClass } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewClass";
+import type { ErrorViewProps } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewProps";
+import { ErrorPageView } from "#voltis/modules/Http/ExceptionHandling/Views/ErrorPageView";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * Renders the HTML page for an error: the view the application mapped to

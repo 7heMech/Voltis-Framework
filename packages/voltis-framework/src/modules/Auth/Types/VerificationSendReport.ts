@@ -1,5 +1,5 @@
-import type { VerificationSendOutcome } from "@voltis/modules/Auth/Enums/VerificationSendOutcome";
-import type { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
+import type { VerificationSendOutcome } from "#voltis/modules/Auth/Enums/VerificationSendOutcome";
+import type { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
 
 /**
  * What `EmailVerification.send()` did: its `outcome`, and, when the

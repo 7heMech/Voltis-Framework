@@ -1,4 +1,4 @@
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
 
 /** What a `case` branch's value contributes to the result: an expression's own type, a plain value itself. */
 export type BranchType<Branch> = Branch extends { readonly $type: infer Type } ? Type : Branch;

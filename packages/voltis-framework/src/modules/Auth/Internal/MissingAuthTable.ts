@@ -1,5 +1,5 @@
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { AuthTableMissingError } from "#voltis/modules/Auth/Errors/AuthTableMissingError";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
 
 /**
  * Names the table when a statement of the Auth module's finds that the

@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/Accounts/Interface/Routes/accounts.routes.ts`.
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 import { HandlerRuns } from "../../Application/Services/HandlerRuns";
 
 /** What a page every visitor sees declares of itself: any cache, a shared one included, may keep it for a minute. */

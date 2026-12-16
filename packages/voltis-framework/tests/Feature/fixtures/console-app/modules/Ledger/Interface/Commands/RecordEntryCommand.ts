@@ -1,4 +1,4 @@
-import { Command, defineSignature, Input } from "@voltis/modules/Console/main";
+import { Command, defineSignature, Input } from "#voltis/modules/Console/main";
 import { LedgerJournal } from "../../Application/Services/LedgerJournal";
 
 // The happy-path command for the console feature tests: one required

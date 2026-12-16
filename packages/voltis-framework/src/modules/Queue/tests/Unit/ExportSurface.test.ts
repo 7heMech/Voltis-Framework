@@ -4,13 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { queue } from "@voltis/modules/Queue/Helpers/queue";
-import { Queue } from "@voltis/modules/Queue/Queue";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import * as queueBarrel from "@voltis/modules/Queue/main";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { queue } from "#voltis/modules/Queue/Helpers/queue";
+import { Queue } from "#voltis/modules/Queue/Queue";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import * as queueBarrel from "#voltis/modules/Queue/main";
 import type {
     DatabaseQueueConnectionConfig,
     QueueArguments,
@@ -26,8 +26,8 @@ import type {
     ScheduleDefinitionReason,
     ScheduledJob,
     SyncQueueConnectionConfig,
-} from "@voltis/modules/Queue/main";
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+} from "#voltis/modules/Queue/main";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * `voltis/queue`, the queue's public surface: the facade, the helper and

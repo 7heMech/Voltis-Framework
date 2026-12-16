@@ -1,9 +1,9 @@
 import { stat } from "node:fs/promises";
 import { join as joinPath } from "node:path";
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
-import type { MigrationListing } from "@voltis/modules/Database/Migrations/Types/MigrationListing";
-import type { MigrationText } from "@voltis/modules/Database/Migrations/Types/MigrationText";
-import { LocalFile } from "@voltis/modules/Storage/LocalFile";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
+import type { MigrationListing } from "#voltis/modules/Database/Migrations/Types/MigrationListing";
+import type { MigrationText } from "#voltis/modules/Database/Migrations/Types/MigrationText";
+import { LocalFile } from "#voltis/modules/Storage/LocalFile";
 
 /**
  * The folder of an app's migrations, `database/migrations/` at the

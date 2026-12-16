@@ -1,5 +1,5 @@
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHandler";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ExceptionHandler } from "#voltis/modules/ExceptionHandling/ExceptionHandler";
 
 /**
  * Userland-facing abstract base for **console-channel** exception

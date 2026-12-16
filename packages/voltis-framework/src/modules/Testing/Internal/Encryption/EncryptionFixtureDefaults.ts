@@ -1,6 +1,6 @@
-import { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
-import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
-import type { EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
+import { CbcHmacAlgorithm } from "#voltis/modules/Encryption/Types/CbcHmacAlgorithm";
+import { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import type { EncryptionConfigShape } from "#voltis/modules/Encryption/Config/EncryptionConfig";
 
 /**
  * Canonical test APP_KEY shared across every Encryption-touching
@@ -32,7 +32,7 @@ export const TEST_APP_KEY: string = "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5
  * Re-export this from each fixture's `config/encryption.ts`:
  *
  * ```ts
- * export { encryptionConfig } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
+ * export { encryptionConfig } from "#voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
  * ```
  *
  * Fixtures that genuinely need to vary encryption config (rare —

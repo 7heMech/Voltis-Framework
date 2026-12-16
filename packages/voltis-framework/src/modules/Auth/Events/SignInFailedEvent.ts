@@ -1,6 +1,6 @@
-import type { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A sign-in failed: one with an address and a password, or one with a

@@ -9,9 +9,9 @@ import {
     table,
     TableRepository,
     text,
-} from "@voltis/modules/Database/main";
-import { Resource } from "@voltis/modules/Http/main";
-import type { ReferencedColumn } from "@voltis/modules/Database/main";
+} from "#voltis/modules/Database/main";
+import { Resource } from "#voltis/modules/Http/main";
+import type { ReferencedColumn } from "#voltis/modules/Database/main";
 
 /**
  * A resource typed to a named load — the row a repository method's

@@ -1,6 +1,6 @@
 import type { Instant } from "voltis/datetime";
 
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 export type RotationDecision = {
     readonly shouldRotate: boolean;

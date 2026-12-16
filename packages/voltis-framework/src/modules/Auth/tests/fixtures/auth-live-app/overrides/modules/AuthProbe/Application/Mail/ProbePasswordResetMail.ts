@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `modules/AuthProbe/Application/Mail/ProbePasswordResetMail.ts`.
-import { PasswordResetMail } from "@voltis/modules/Auth/Mail/PasswordResetMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { PasswordResetMail } from "#voltis/modules/Auth/Mail/PasswordResetMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * The live fixture app's own mail class for the password reset email, as an

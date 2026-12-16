@@ -1,9 +1,9 @@
 // Composed over `queue-live-app` as `modules/ImpersonationProbe/ImpersonationProbeModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { registerImpersonationProbeRoutes } from "./Interface/Routes/impersonation-probe.routes";
 
 /**

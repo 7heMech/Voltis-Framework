@@ -1,4 +1,4 @@
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
 
 /**
  * What a driver found for the hash of an ID a request presented:

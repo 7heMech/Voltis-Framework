@@ -1,24 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
-import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
-import { MailView } from "@voltis/modules/Mail/MailView";
-import { MailEmbeds } from "@voltis/modules/Mail/Rendering/MailEmbeds";
-import { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
-import { MailViewRenderContext } from "@voltis/modules/Mail/Rendering/MailViewRenderContext";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
-import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { RenderableView } from "@voltis/modules/View/RenderableView";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import type { StyleMap } from "@voltis/modules/View/Types/StyleMap";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
+import { MailHelperUnavailableError } from "#voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import { MailView } from "#voltis/modules/Mail/MailView";
+import { MailEmbeds } from "#voltis/modules/Mail/Rendering/MailEmbeds";
+import { MailLinks } from "#voltis/modules/Mail/Rendering/MailLinks";
+import { MailViewRenderContext } from "#voltis/modules/Mail/Rendering/MailViewRenderContext";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { EmbeddedContent } from "#voltis/modules/View/EmbeddedContent";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { InvalidStyleDeclarationError } from "#voltis/modules/View/Errors/InvalidStyleDeclarationError";
+import { ViewHelperUnavailableError } from "#voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { RenderableView } from "#voltis/modules/View/RenderableView";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import type { StyleMap } from "#voltis/modules/View/Types/StyleMap";
 
 /**
  * A mail view and the render it belongs in. Its helpers read the render

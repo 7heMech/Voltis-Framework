@@ -1,17 +1,17 @@
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { RouteQueryString } from "@voltis/modules/Http/Routing/RouteQueryString";
-import { SameOriginPath } from "@voltis/modules/Http/Url/SameOriginPath";
-import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { Uri } from "@voltis/modules/Http/Url/Uri";
-import type { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
-import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
-import type { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import type { UrlGenerationOptions } from "@voltis/modules/Http/Url/Types/UrlGenerationOptions";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { RouteQueryString } from "#voltis/modules/Http/Routing/RouteQueryString";
+import { SameOriginPath } from "#voltis/modules/Http/Url/SameOriginPath";
+import { InvalidApplicationUrlError } from "#voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
+import type { NamedRouteRegistry } from "#voltis/modules/Http/Routing/NamedRouteRegistry";
+import type { NamedRouteEntry } from "#voltis/modules/Http/Routing/Types/NamedRouteEntry";
+import type { ControllerActionRouteIndex } from "#voltis/modules/Http/Routing/ControllerActionRouteIndex";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { UrlGenerationOptions } from "#voltis/modules/Http/Url/Types/UrlGenerationOptions";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { ControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
 
 // The reserved query parameter carrying the signature token on a signed URL.
 const SIGNATURE_PARAMETER = "signature";

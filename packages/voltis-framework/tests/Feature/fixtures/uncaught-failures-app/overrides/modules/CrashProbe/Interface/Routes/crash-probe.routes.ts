@@ -1,8 +1,8 @@
 // Composed over `minimal-app` as `modules/CrashProbe/Interface/Routes/crash-probe.routes.ts`.
 import { readFile } from "node:fs";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { Router } from "@voltis/modules/Http/main";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { Router } from "#voltis/modules/Http/main";
 
 /** A whole number of milliseconds from the query string, or `fallbackMs` when it is absent or not one. */
 function millisecondsFrom(rawValue: string | null, fallbackMs: number): number

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 describe("Nested schemas + v.array() object shorthand", () => {
     describe("SchemaValidator now extends FieldValidator", () => {

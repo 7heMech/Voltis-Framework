@@ -1,9 +1,9 @@
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import { OwnedValueCopier } from "#voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Takes the snapshot a tracked object's write shape is later compared

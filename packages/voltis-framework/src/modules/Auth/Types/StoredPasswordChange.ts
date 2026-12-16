@@ -1,4 +1,4 @@
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /** What storing a new password for a user changed, for what must follow once the write stands. */
 export type StoredPasswordChange = {

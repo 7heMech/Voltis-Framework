@@ -5,17 +5,17 @@ import { LocalDate } from "voltis/datetime";
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { PrettyFormatter } from "#voltis/modules/Logging/Formatters/PrettyFormatter";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { TransportContract } from "#voltis/modules/Logging/Contracts/TransportContract";
+import { ConsoleTransport } from "#voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
 import {
     createTempLogDirectory,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Anything a log call is given reaches the log, through a real logger, its

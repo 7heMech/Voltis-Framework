@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { EnvProcessor } from "#voltis/modules/Logging/Processors/EnvProcessor";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("EnvProcessor", () => {
     afterEach(() => {

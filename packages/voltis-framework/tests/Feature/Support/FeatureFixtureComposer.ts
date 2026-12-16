@@ -1,7 +1,7 @@
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /**
  * Feature-tier binding of the shared {@link FixtureComposer}: composes
@@ -18,7 +18,7 @@ import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures
  *     const featureApp = await FeatureApp.boot(applicationRoot);
  *
  * The compose-vs-commit decision, the override contract, and the generated
- * tsconfig that resolves `@voltis/*` inside a composed root are documented
+ * tsconfig that resolves `#voltis/*` inside a composed root are documented
  * on {@link FixtureComposer}. Cleanup is automatic:
  * `FeatureTestHarness.installIsolation()` and `SubprocessApp.installTeardown()`
  * each remove every composed directory after the test that asked for it.

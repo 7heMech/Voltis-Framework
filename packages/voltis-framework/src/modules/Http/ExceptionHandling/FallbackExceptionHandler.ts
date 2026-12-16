@@ -1,4 +1,4 @@
-import type { Context } from "@voltis/modules/Http/Context";
+import type { Context } from "#voltis/modules/Http/Context";
 
 /**
  * Framework-internal abstract base for the unconditional **fallback**

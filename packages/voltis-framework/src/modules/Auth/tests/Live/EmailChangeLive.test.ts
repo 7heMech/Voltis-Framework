@@ -1,27 +1,27 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { EmailChangeReason } from "@voltis/modules/Auth/Enums/EmailChangeReason";
-import { EmailChangeRequestOutcome } from "@voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
-import { EmailChangeResendOutcome } from "@voltis/modules/Auth/Enums/EmailChangeResendOutcome";
-import { PendingEmailChangeCodeState } from "@voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
-import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
-import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
-import { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/IncorrectPasswordException";
-import { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/InvalidResetLinkException";
-import { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { AuthLiveAppWithMailServer, RecordedAuthEvent } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { EmailChangeReason } from "#voltis/modules/Auth/Enums/EmailChangeReason";
+import { EmailChangeRequestOutcome } from "#voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
+import { EmailChangeResendOutcome } from "#voltis/modules/Auth/Enums/EmailChangeResendOutcome";
+import { PendingEmailChangeCodeState } from "#voltis/modules/Auth/Enums/PendingEmailChangeCodeState";
+import { VerificationCodePurpose } from "#voltis/modules/Auth/Enums/VerificationCodePurpose";
+import { EmailTakenException } from "#voltis/modules/Auth/Exceptions/EmailTakenException";
+import { IncorrectPasswordException } from "#voltis/modules/Auth/Exceptions/IncorrectPasswordException";
+import { InvalidResetLinkException } from "#voltis/modules/Auth/Exceptions/InvalidResetLinkException";
+import { InvalidVerificationCodeException } from "#voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { AuthLiveAppWithMailServer, RecordedAuthEvent } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * The change of a signed-in user's own email address against real

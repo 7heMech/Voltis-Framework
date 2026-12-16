@@ -1,4 +1,4 @@
-import type { LinkParameters } from "@voltis/modules/View/Types/LinkParameters";
+import type { LinkParameters } from "#voltis/modules/View/Types/LinkParameters";
 
 /** One call a render made on a `ScriptedViewRenderContext`, with what it was given. */
 export type RenderContextCall =

@@ -3,25 +3,25 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { DatabaseMigrateCommand } from "@voltis/modules/Console/Commands/DatabaseMigrateCommand";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { MigrationRunner } from "@voltis/modules/Database/Migrations/MigrationRunner";
-import type { MigrationFile } from "@voltis/modules/Database/Migrations/Types/MigrationFile";
-import type { Application } from "@voltis/modules/System/Application";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { CommandTestRunner } from "@voltis/modules/Testing/Internal/Console/CommandTestRunner";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { DatabaseMigrateCommand } from "#voltis/modules/Console/Commands/DatabaseMigrateCommand";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { MigrationRunner } from "#voltis/modules/Database/Migrations/MigrationRunner";
+import type { MigrationFile } from "#voltis/modules/Database/Migrations/Types/MigrationFile";
+import type { Application } from "#voltis/modules/System/Application";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandTestRunner } from "#voltis/modules/Testing/Internal/Console/CommandTestRunner";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { waitUntil, withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The runner behind `db:migrate`, the basic migration support the MVP

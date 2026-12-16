@@ -1,5 +1,5 @@
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * The one naming site for indexes and constraints: Postgres's own

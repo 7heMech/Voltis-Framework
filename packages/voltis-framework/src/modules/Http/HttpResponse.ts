@@ -1,32 +1,32 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { ConditionalRequestEvaluator } from "@voltis/modules/Http/Conditional/ConditionalRequestEvaluator";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
-import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
-import { VaryHeader } from "@voltis/modules/Http/Headers/VaryHeader";
-import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieJar } from "@voltis/modules/Http/Cookies/CookieJar";
-import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import type { StreamCallback, EventStreamCallback } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
-import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
-import type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
-import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
-import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
-import { ViewRenderingUnavailableError } from "@voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
-import type { RequestViewRendering } from "@voltis/modules/Http/View/RequestViewRendering";
-import type { ViewClassWithProps, ViewClassWithoutProps } from "@voltis/modules/View/Types/ViewClass";
-import type { View } from "@voltis/modules/View/View";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { ConditionalRequestEvaluator } from "#voltis/modules/Http/Conditional/ConditionalRequestEvaluator";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
+import { EntityTag } from "#voltis/modules/Http/Headers/EntityTag";
+import { VaryHeader } from "#voltis/modules/Http/Headers/VaryHeader";
+import { XmlSerialiser } from "#voltis/modules/Http/Xml/XmlSerialiser";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieJar } from "#voltis/modules/Http/Cookies/CookieJar";
+import { CookiePrefix } from "#voltis/modules/Http/Cookies/CookiePrefix";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { StreamCallback, EventStreamCallback } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { ResolvedStreamingConfig } from "#voltis/modules/Http/Streaming/Config/StreamingConfig";
+import { InvalidHeartbeatIntervalError } from "#voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { JsonCycleLocator } from "#voltis/modules/Http/Json/JsonCycleLocator";
+import type { EmptyJsonValueKind } from "#voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+import type { JsonCycle } from "#voltis/modules/Http/Json/Types/JsonCycle";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { EmptyJsonResponseError } from "#voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseCycleError } from "#voltis/modules/Http/Errors/ResponseCycleError";
+import { ViewRenderingUnavailableError } from "#voltis/modules/Http/View/Errors/ViewRenderingUnavailableError";
+import type { RequestViewRendering } from "#voltis/modules/Http/View/RequestViewRendering";
+import type { ViewClassWithProps, ViewClassWithoutProps } from "#voltis/modules/View/Types/ViewClass";
+import type { View } from "#voltis/modules/View/View";
 
 /**
  * Options for {@link HttpResponse.stream}.
@@ -449,7 +449,10 @@ export class HttpResponse
      *
      * Every value is escaped by {@link XmlSerialiser}, so `<`, `&`, `>`, and
      * quotes in element text or attribute values can never break out of the
-     * document or inject markup. This is the safe, default way to emit XML and
+     * document or inject markup. A key is written as an element or attribute
+     * name, which cannot be escaped, so a key that is not a valid XML name
+     * throws `InvalidXmlNameError` and the response is left as it was. This
+     * is the safe, default way to emit XML and
      * the one to reach for unless you specifically hold pre-built XML as a
      * string — in which case use {@link xmlRaw} (and read its safety contract).
      *
@@ -458,8 +461,10 @@ export class HttpResponse
      */
     public xml(data: object, status: HttpStatus = HttpStatus.OK): this
     {
+        const serialisedBody = XmlSerialiser.serialise(data);
+
         this.responseStatus = status;
-        this.replaceBody(XmlSerialiser.serialise(data));
+        this.replaceBody(serialisedBody);
         this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }

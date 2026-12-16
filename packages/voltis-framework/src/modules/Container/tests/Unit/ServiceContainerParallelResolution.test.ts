@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // Regression: every `context.resolve(...)` inside one factory shared a
 // single mutable stack, so sibling resolutions started together —

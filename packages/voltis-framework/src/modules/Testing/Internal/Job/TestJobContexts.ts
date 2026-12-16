@@ -1,7 +1,7 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobContextOptions } from "@voltis/modules/Job/JobContext";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobContextOptions } from "#voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
 
 /**
  * `JobContext`s for suites that run a job's handlers, invokers or

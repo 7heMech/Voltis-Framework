@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `modules/Hist/HistModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { HistDigestJob } from "./Application/Jobs/HistDigestJob";
 
 /**

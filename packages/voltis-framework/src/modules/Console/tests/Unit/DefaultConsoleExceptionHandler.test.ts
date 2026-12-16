@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
-import { DefaultConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/DefaultConsoleExceptionHandler";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { PromptCancelledError } from "#voltis/modules/Console/Errors/PromptCancelledError";
+import { DefaultConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/DefaultConsoleExceptionHandler";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 // ---------------------------------------------------------------------------
 // Helpers

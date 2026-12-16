@@ -1,9 +1,9 @@
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { SessionsRevokedEvent } from "@voltis/modules/Session/Events/SessionsRevokedEvent";
-import type { SessionRevocationListener } from "@voltis/modules/Session/Types/SessionRevocationListener";
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { SessionsRevokedEvent } from "#voltis/modules/Session/Events/SessionsRevokedEvent";
+import type { SessionRevocationListener } from "#voltis/modules/Session/Types/SessionRevocationListener";
+import type { SessionRevocationScope } from "#voltis/modules/Session/Types/SessionRevocationScope";
 
 /**
  * Reports every revocation of stored sessions, from the one place they

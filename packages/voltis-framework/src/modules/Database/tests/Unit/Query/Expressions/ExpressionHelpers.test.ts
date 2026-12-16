@@ -1,30 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { allOf } from "@voltis/modules/Database/Query/Helpers/allOf";
-import { and } from "@voltis/modules/Database/Query/Helpers/and";
-import { anyOf } from "@voltis/modules/Database/Query/Helpers/anyOf";
-import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { greatest } from "@voltis/modules/Database/Query/Helpers/greatest";
-import { json } from "@voltis/modules/Database/Schema/Helpers/json";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { least } from "@voltis/modules/Database/Query/Helpers/least";
-import { noneOf } from "@voltis/modules/Database/Query/Helpers/noneOf";
-import { not } from "@voltis/modules/Database/Query/Helpers/not";
-import { nullif } from "@voltis/modules/Database/Query/Helpers/nullif";
-import { or } from "@voltis/modules/Database/Query/Helpers/or";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
-import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
-import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
-import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { allOf } from "#voltis/modules/Database/Query/Helpers/allOf";
+import { and } from "#voltis/modules/Database/Query/Helpers/and";
+import { anyOf } from "#voltis/modules/Database/Query/Helpers/anyOf";
+import { cast } from "#voltis/modules/Database/Query/Helpers/cast";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { greatest } from "#voltis/modules/Database/Query/Helpers/greatest";
+import { json } from "#voltis/modules/Database/Schema/Helpers/json";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { least } from "#voltis/modules/Database/Query/Helpers/least";
+import { noneOf } from "#voltis/modules/Database/Query/Helpers/noneOf";
+import { not } from "#voltis/modules/Database/Query/Helpers/not";
+import { nullif } from "#voltis/modules/Database/Query/Helpers/nullif";
+import { or } from "#voltis/modules/Database/Query/Helpers/or";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { vector } from "#voltis/modules/Database/Schema/Helpers/vector";
+import { EnumExpression } from "#voltis/modules/Database/Query/Expressions/EnumExpression";
+import { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { VectorExpression } from "#voltis/modules/Database/Query/Expressions/VectorExpression";
+import { tsvector } from "#voltis/modules/Database/Schema/Helpers/tsvector";
+import { TsVectorExpression } from "#voltis/modules/Database/Query/Expressions/TsVectorExpression";
 
 /**
  * The n-ary helpers are the composition points an encrypted column

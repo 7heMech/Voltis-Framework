@@ -1,15 +1,15 @@
 // Composed over `queue-live-app` as `modules/HostileProbe/Interface/Routes/hostile-probe.routes.ts`.
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import type { RequestEmailChangeInput } from "@voltis/modules/Auth/Types/RequestEmailChangeInput";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { RequireAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import type { RequestEmailChangeInput } from "#voltis/modules/Auth/Types/RequestEmailChangeInput";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The routes the live suites of hostile requests and of the secrets

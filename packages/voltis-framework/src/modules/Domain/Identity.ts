@@ -1,6 +1,6 @@
-import { InvalidEntityKeyError } from "@voltis/modules/Domain/Errors/InvalidEntityKeyError";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
+import { InvalidEntityKeyError } from "#voltis/modules/Domain/Errors/InvalidEntityKeyError";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * An entity's identity as the entity is created: known now, or pending

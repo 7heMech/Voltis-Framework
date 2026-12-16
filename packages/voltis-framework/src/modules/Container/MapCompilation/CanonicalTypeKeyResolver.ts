@@ -1,4 +1,4 @@
-import type { FileSymbolOrigin, ImportResolutionMap } from "@voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
+import type { FileSymbolOrigin, ImportResolutionMap } from "#voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
 
 export class CanonicalTypeKeyResolver
 {

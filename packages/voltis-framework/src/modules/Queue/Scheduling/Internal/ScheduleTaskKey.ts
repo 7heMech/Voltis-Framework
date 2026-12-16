@@ -1,7 +1,7 @@
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import { CronCanonicalForm } from "@voltis/modules/Queue/Scheduling/Internal/CronCanonicalForm";
-import type { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import { CronCanonicalForm } from "#voltis/modules/Queue/Scheduling/Internal/CronCanonicalForm";
+import type { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
 
 /**
  * The stable key a schedule entry's record is kept under: a hash of what

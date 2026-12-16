@@ -1,7 +1,7 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
 
 /**
  * One attempt of a queued job, or of a delivery to a queued listener, as

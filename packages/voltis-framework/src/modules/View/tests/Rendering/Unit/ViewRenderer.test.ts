@@ -3,20 +3,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import { ScriptedViewRenderContext } from "@voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
-import { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { raw } from "@voltis/modules/View/Helpers/raw";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
-import type { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { ScriptedViewRenderContext } from "#voltis/modules/Testing/Internal/View/ScriptedViewRenderContext";
+import { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { InvalidRenderableError } from "#voltis/modules/View/Errors/InvalidRenderableError";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { raw } from "#voltis/modules/View/Helpers/raw";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { StyleDeclarations } from "#voltis/modules/View/StyleDeclarations";
+import type { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * The renderer renders a view or a template, and nothing else: anything

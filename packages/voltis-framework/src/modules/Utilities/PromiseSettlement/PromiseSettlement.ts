@@ -1,4 +1,4 @@
-import { InvalidSettlementTimeoutError } from "@voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
+import { InvalidSettlementTimeoutError } from "#voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
 
 /**
  * Bounded waiting on a promise: "did it settle within this window?" —

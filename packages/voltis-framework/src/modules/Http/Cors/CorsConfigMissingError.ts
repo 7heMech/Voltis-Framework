@@ -1,3 +1,5 @@
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+
 /**
  * Thrown eagerly by `Application.boot` when the `cors` config namespace
  * is absent at boot — i.e. the app has no `config/cors.ts`.
@@ -31,8 +33,7 @@ export class CorsConfigMissingError extends Error
         super(
             "Required 'cors' config is not set. The framework needs a " +
             "'config/cors.ts' file in your app exporting a 'corsConfig' object. " +
-            "Copy the template at 'packages/create-voltis/template/config/cors.ts' " +
-            "into your app's 'config/' directory and reboot.",
+            StarterConfigFile.whereToFind("cors.ts"),
             options as ErrorOptions | undefined
         );
         this.name = "CorsConfigMissingError";

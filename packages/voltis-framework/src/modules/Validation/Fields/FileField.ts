@@ -1,5 +1,5 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { FileFieldNotSupportedError } from "@voltis/modules/Validation/Fields/Errors/FileFieldNotSupportedError";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
+import { FileFieldNotSupportedError } from "#voltis/modules/Validation/Fields/Errors/FileFieldNotSupportedError";
 
 /**
  * TODO:

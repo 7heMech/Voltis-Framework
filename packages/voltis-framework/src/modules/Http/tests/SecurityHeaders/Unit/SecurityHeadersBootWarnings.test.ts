@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
 
 /**
  * The two HSTS diagnostics `HttpFrameworkModule.boot()` emits on the Server

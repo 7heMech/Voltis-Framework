@@ -1,5 +1,5 @@
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown when the mail server was reached and refused the mail: it

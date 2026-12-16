@@ -1,7 +1,7 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { getGlobalEventDispatcher, setGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { getGlobalEventDispatcher, setGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
 
 /**
  * Static facade for dispatching events, a thin proxy over the

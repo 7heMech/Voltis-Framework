@@ -1,5 +1,5 @@
 // Composed over `live-app` as `modules/Wiki/Infrastructure/Persistence/Schema/WikiPagesTable.ts`.
-import { idPrimaryKey, integer, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, integer, table, text } from "#voltis/modules/Database/main";
 
 // The wiki's pages: a slug names each page once, and the version moves
 // on with every save, from the 1 the column's default gives a new page.

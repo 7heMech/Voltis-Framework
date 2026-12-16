@@ -1,6 +1,6 @@
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareGroupKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareAliasKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 // A route middleware reference is everything that can be placed at a route or group
 // registration site — a direct middleware class/instance, a named group key, or a

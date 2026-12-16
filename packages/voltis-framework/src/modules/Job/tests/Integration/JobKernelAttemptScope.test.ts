@@ -2,29 +2,29 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:te
 import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
 
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
-import { JobPayloadCodec } from "@voltis/modules/Job/Payload/JobPayloadCodec";
-import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import type { JobAttemptRequestOverrides } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { JobExceptionHandlerMapping } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
+import { JobPayloadCodec } from "#voltis/modules/Job/Payload/JobPayloadCodec";
+import type { JobAttemptRequest } from "#voltis/modules/Job/Types/JobAttemptRequest";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { StoreDisposalRecorder } from "#voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import type { JobAttemptRequestOverrides } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     enableRequestIdsOnTestLogger,
     installCapturingLogger,
     recordsCapturedOnChannel,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { ReportFailure } from "../fixtures/queued-work-app/modules/Reports/Application/Exceptions/ReportFailure";
 import { MappedJobExceptionHandler } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/Exceptions/MappedJobExceptionHandler";
 import { ProbeJob } from "../fixtures/queued-work-app/modules/Reports/Application/Jobs/ProbeJob";

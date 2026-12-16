@@ -1,9 +1,9 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { TsQueryExpression } from "@voltis/modules/Database/Query/Expressions/TsQueryExpression";
-import { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { FullTextOperators } from "@voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { TsQueryExpression } from "#voltis/modules/Database/Query/Expressions/TsQueryExpression";
+import { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { FullTextOperators } from "#voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
 
 /**
  * The full-text family: a `tsvector` column or `text.toTsVector(...)`.

@@ -1,9 +1,9 @@
-import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import type { ConsoleConfigShape } from "#voltis/modules/Console/Config/ConsoleConfig";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import type { OutputPreferences } from "#voltis/modules/Console/Io/OutputPreferences";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { GlobalFlagSet } from "#voltis/modules/Console/Parsing/GlobalFlagExtractor";
 
 /**
  * Resolves the per-invocation `OutputPreferences` from the three

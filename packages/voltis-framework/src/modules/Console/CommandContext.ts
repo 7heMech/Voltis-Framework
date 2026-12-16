@@ -1,8 +1,8 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import type { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { Application } from "@voltis/modules/System/Application";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import type { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { Application } from "#voltis/modules/System/Application";
 
 export type CommandContextOptions = {
     readonly commandName: string;

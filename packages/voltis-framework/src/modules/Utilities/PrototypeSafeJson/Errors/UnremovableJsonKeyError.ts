@@ -1,4 +1,4 @@
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
 
 /**
  * Thrown by {@link PrototypeSafeJson} under the `strip` action when a

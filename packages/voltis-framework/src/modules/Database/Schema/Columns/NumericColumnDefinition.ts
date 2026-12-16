@@ -1,12 +1,12 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
-import { ScalarColumnDefinition } from "@voltis/modules/Database/Schema/ScalarColumnDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
+import { ScalarColumnDefinition } from "#voltis/modules/Database/Schema/ScalarColumnDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefinitionPatch } from "#voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { IdentityColumnOptions } from "#voltis/modules/Database/Schema/Types/IdentityColumnOptions";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { WithState } from "#voltis/modules/Database/Schema/Types/WithState";
 
 /**
  * The numeric family — `smallint`, `integer`, `serial`, `real`,

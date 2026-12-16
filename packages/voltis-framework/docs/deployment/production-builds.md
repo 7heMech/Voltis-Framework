@@ -66,7 +66,7 @@ You do not need to run `voltis compile` separately before `voltis build`. The bu
 
 ## `voltis build`
 
-`voltis build` produces a deployable, self-contained bundle. It:
+`voltis build` bundles the app's code and the framework's into one file, `dist/main.compiled.js`. The server still needs some of the app's files beside that file ([What the server needs beside the bundle](#what-the-server-needs-beside-the-bundle)). It:
 
 1. Builds the front end, when the application has one. An application whose root holds a Vite config file (`vite.config.ts`) has `vite build` run first, which writes `public/build/`. If it fails, the command stops there and nothing of the backend is built. An application with no Vite config file skips this step.
 2. Runs `voltis compile` (always — this refreshes both artefacts).
@@ -86,7 +86,7 @@ bun voltis build
 |---|---|
 | `--minify` | Enable minification. Recommended for production — this is the flag that validates minification-safety. The front end follows it too: Vite minifies its build with the flag, and leaves it unminified without. |
 | `--outdir <dir>` | Output directory. Defaults to `dist/`. |
-| `--compile` | Produce a single self-contained binary via `bun build --compile`. **Experimental** — see below. |
+| `--compile` | Produce a single executable, `dist/app`, via `bun build --compile`, in place of the bundle. **Experimental** — see below. |
 
 ### Recommended production build
 
@@ -119,7 +119,27 @@ storage/framework/cache/
   main.compiled.ts              ← auto-generated wrapper entry (do not edit)
 ```
 
-The `dist/` directory is the build artefact you **deploy**, with `public/` beside it when the app has one. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+`dist/` is what the build makes for the server. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
+
+### What the server needs beside the bundle
+
+The bundle holds the app's code and the framework's. It does not hold the app's config: the config files are TypeScript the bundle loads from disk as it starts, so what those files import must be on the server too.
+
+| On the server | Why |
+|---|---|
+| `dist/main.compiled.js` | The app's code and the framework's, bundled. |
+| `config/` and `env.schema.ts` | Loaded from disk as the app starts ([Config and env in production](./config-and-env-in-production.md)). |
+| The environment | The variables `env.schema.ts` declares, set by the process manager or in a `.env` file in the folder the app is started from. |
+| `node_modules/` | The config files and `env.schema.ts` import the framework (`voltis/config`), and that import is resolved from disk, not from the bundle. Install it on the server with `bun install --production`, which reads `package.json`. The console's decoration libraries are there too ([Console commands and the production bundle](#console-commands-and-the-production-bundle)). |
+| `tsconfig.json` | It maps the app's `@` aliases, which a config file may import through. |
+| Every app file a config file imports | The starter kit's `config/auth.ts` imports its page paths from `modules/Users/`, so that file must be there. Shipping `modules/` and `shared/` whole is the simple way to be sure. |
+| `public/` | The files the server serves, the front end's build among them (below). |
+| `database/migrations/` | The app's migrations, which `db:migrate` reads when it runs on the server. |
+| `storage/` | Writable: logs and the running server's files. The app creates it when it is missing. |
+
+The bundle never reads `main.ts`, `bootstrap/`, `vite.config.ts` or the two type-check tsconfig files.
+
+Never run a bundle in a folder with no `node_modules/` at all. Bun then tries to fetch what the config files import as the app starts, and where it cannot (`bun --no-install`, a machine with no network) the app does not start.
 
 An app that serves files from its `public/` folder deploys that folder too. The bundle does not contain it: the server reads `public/` from disk, at the `applicationBasePath` the build embedded, as it starts. The front-end build is inside it, at `public/build/`, with the manifest the server reads to name the built files in a page. The two come from one build, so deploy them together: a server started against a manifest it cannot read stops as it starts.
 
@@ -155,21 +175,20 @@ One built-in command does not run from a bundle: `schema:validate` reads the app
 - **Third-party code and `--minify`.** They are not written to Voltis's minification-safety rules, so keeping them out of the minified bundle removes that entire risk surface.
 - **Production commands are non-interactive.** Deploy scripts, CI, and cron are where bundled commands run — and there the decoration never renders anyway.
 
-Text styling and colour are **not** part of the decoration tier. Styling is a core framework concern used by the always-on runtime (server log output is coloured through the same layer), so it bundles normally and the single-file deployment stays fully self-contained. Styled output works in every tier below — only the decorative layers depend on external packages.
+Text styling and colour are **not** part of the decoration tier. Styling is a core framework concern used by the always-on runtime (server log output is coloured through the same layer), so it bundles normally. Styled output works in every tier below — only the decorative layers depend on external packages.
 
 ### What happens at runtime
 
-Each decoration library is imported lazily, inside the IO method that uses it, and an import failure routes to the same plain-output paths used for non-TTY output. That gives a three-tier ladder — **with no operator action required at any tier**:
+Each decoration library is imported lazily, inside the IO method that uses it, and an import failure routes to the same plain-output paths used for non-TTY output:
 
 | On the server | Console decoration |
 |---|---|
-| `node_modules` present (a normal `bun install` — the decoration libraries are ordinary dependencies of `voltis`) | Full: banner, spinners, progress bars, task lists, interactive prompts. |
-| No `node_modules`, Bun cache or network available | Still full: Bun's auto-install resolves the external packages on demand. |
-| Nothing resolvable (`bun --no-install`, offline machine, locked-down container) | Plain: banner skipped, spinners and task lists become simple lines, prompts follow non-interactive semantics. |
+| The decoration libraries are installed (they are ordinary dependencies of `voltis`, so `bun install` brings them) | Full: banner, spinners, progress bars, task lists, interactive prompts. |
+| A decoration library cannot be loaded | Plain: banner skipped, spinners and task lists become simple lines, prompts follow non-interactive semantics. |
 
-Commands are **fully functional in all three tiers** — same behaviour, same output content, same exit codes. In the plain tier, prompts behave exactly as under `--no-interaction`: a prompt with a declared default uses it; a prompt with no default fails loudly asking for an explicit flag such as `--force`.
+Commands are **fully functional in both tiers** — same behaviour, same output content, same exit codes. In the plain tier, prompts behave exactly as under `--no-interaction`: a prompt with a declared default uses it; a prompt with no default fails loudly asking for an explicit flag such as `--force`.
 
-Decoration is opportunistic; function is guaranteed. There is no "make sure `node_modules` exists" step in any deployment checklist — a bare `dist/main.compiled.js` on an offline machine still runs every command correctly.
+Decoration is opportunistic; function is guaranteed: a command never fails because a decoration library is missing. `node_modules/` is still part of every deploy, since the app's config files import the framework from it ([What the server needs beside the bundle](#what-the-server-needs-beside-the-bundle)).
 
 ---
 
@@ -279,14 +298,18 @@ Mail classes join it too. The container builds a mail class, and a queue worker 
 
 ## `--compile` (experimental)
 
-`voltis build --compile` passes `--compile` to `bun build`, producing a single self-contained executable binary:
+`voltis build --compile` passes `--compile` to `bun build`, producing a single executable in place of the bundle:
 
 ```bash
 bun voltis build --compile
 # produces: dist/app  (a native binary)
 ```
 
-This uses Bun's single-file executable feature. It is experimental in Voltis's current release — the binary embeds the JavaScript but **still reads `config/*.ts` and `env.schema.ts` from disk** at the `applicationBasePath` embedded at build time. Verify the binary against your deployment target before relying on it in production.
+This uses Bun's single-file executable feature, and is experimental in Voltis's current release. The executable holds the Bun runtime with the app's code and the framework's, and is started by itself (`./dist/app`), with no `bun` before it.
+
+It is **not self-contained**. Like the bundle, it loads `config/*.ts` and `env.schema.ts` from disk, at the `applicationBasePath` embedded at build time, so it needs everything [the bundle needs beside it](#what-the-server-needs-beside-the-bundle): `node_modules/`, `tsconfig.json`, the app files a config file imports, and `public/`. It is built to read `tsconfig.json` and the installed packages' `package.json` files when it runs, which is how those imports are found. Unlike `bun`, it fetches no missing package itself, so without `node_modules/` it does not start.
+
+Verify the binary against your deployment target before relying on it in production.
 
 ---
 
@@ -298,20 +321,21 @@ A new app's `package.json` has these:
 {
   "scripts": {
     "dev": "bun voltis dev",
-    "start": "bun main.ts",
     "build": "bun voltis build --minify",
-    "start:prod": "bun dist/main.compiled.js",
+    "start": "bun dist/main.compiled.js",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
     "typecheck:resources": "bun --bun vue-tsc --noEmit -p tsconfig.resources.json"
   }
 }
 ```
 
 - **`dev`** runs [`voltis dev`](../console/dev.md): the server, restarted on each change, and the Vite development server beside it. It is how to develop, with or without a front end.
-- **`start`** runs the app from its source, once, with no restarts: a check of the server without `dev`'s restarts, or the manual way to run it in production.
 - **`build`** builds the front end and the bundle, minified.
+- **`start`** runs the bundle `build` made, so a production server runs what was built.
+- **`typecheck:server`** checks the server's code, which neither Bun nor a build does.
 - **`typecheck:resources`** checks the browser's code, which a build does not.
 
-`start:prod` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md).
+`start` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md). To run the app from its source instead, with no build of the server, use `bun voltis serve` or `bun main.ts` ([Running the source instead](../getting-started/running-your-app.md#running-the-source-instead)).
 
 ---
 

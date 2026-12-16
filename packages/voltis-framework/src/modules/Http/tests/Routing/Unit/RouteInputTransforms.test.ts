@@ -1,25 +1,25 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { RouteGroupRegistrar } from "#voltis/modules/Http/Routing/RouteGroupRegistrar";
 import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
-} from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
-import { cloneRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/cloneRouteInputTransformsDefinition";
-import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
-import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
-import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
-import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
-import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import type { InputTransform, InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { cloneRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/cloneRouteInputTransformsDefinition";
+import { createEmptyRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { createInheritedRouteCorsDefinition } from "#voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { createInheritedRouteBodyLimit } from "#voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import { TrimStrings } from "#voltis/modules/Http/Inputs/Transforms/TrimStrings";
+import { ConvertEmptyStringsToNull } from "#voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+import type { InputTransform, InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { RouteDefinitionMetadata } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // ---------------------------------------------------------------------------
 // Helpers and fixtures (declared above the cases per the testing conventions).

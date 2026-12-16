@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
 
 /**
  * Drift guard over the real shipped file a new app starts from: the

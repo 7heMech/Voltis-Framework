@@ -1,16 +1,16 @@
-import { MailAddressRules } from "@voltis/modules/Mail/Composition/MailAddressRules";
-import type { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
-import type { InlineMail } from "@voltis/modules/Mail/Types/InlineMail";
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
-import type { MailArguments } from "@voltis/modules/Mail/Types/MailArguments";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import type { MailEnvelopeDraft } from "@voltis/modules/Mail/Types/MailEnvelopeDraft";
-import type { MailPreview } from "@voltis/modules/Mail/Types/MailPreview";
-import type { MailQueueArguments } from "@voltis/modules/Mail/Types/MailQueueArguments";
-import type { MailQueueOptions } from "@voltis/modules/Mail/Types/MailQueueOptions";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
-import type { SentMail } from "@voltis/modules/Mail/Types/SentMail";
+import { MailAddressRules } from "#voltis/modules/Mail/Composition/MailAddressRules";
+import type { MailDispatcher } from "#voltis/modules/Mail/Internal/MailDispatcher";
+import type { InlineMail } from "#voltis/modules/Mail/Types/InlineMail";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailAddressInput } from "#voltis/modules/Mail/Types/MailAddressInput";
+import type { MailArguments } from "#voltis/modules/Mail/Types/MailArguments";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import type { MailEnvelopeDraft } from "#voltis/modules/Mail/Types/MailEnvelopeDraft";
+import type { MailPreview } from "#voltis/modules/Mail/Types/MailPreview";
+import type { MailQueueArguments } from "#voltis/modules/Mail/Types/MailQueueArguments";
+import type { MailQueueOptions } from "#voltis/modules/Mail/Types/MailQueueOptions";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
+import type { SentMail } from "#voltis/modules/Mail/Types/SentMail";
 
 /**
  * A send being addressed: what `Mail.to()` returns, to name the rest of

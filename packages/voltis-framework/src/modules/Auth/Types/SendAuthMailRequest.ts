@@ -1,5 +1,5 @@
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * What a queued auth email's job carries: which email, and for whom. It

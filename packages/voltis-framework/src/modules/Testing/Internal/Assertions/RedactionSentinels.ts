@@ -1,5 +1,5 @@
-import { ErrorLogDetails } from "@voltis/modules/Logging/ErrorLogDetails";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { ErrorLogDetails } from "#voltis/modules/Logging/ErrorLogDetails";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /** The documented exception a scan honours, where it applies. */
 type RedactionScanOptions = {

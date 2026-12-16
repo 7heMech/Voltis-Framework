@@ -1,25 +1,25 @@
 import { writeSync } from "node:fs";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { DatabaseLeaseRenewer } from "@voltis/modules/Queue/Drivers/Database/DatabaseLeaseRenewer";
-import type { LeaseRenewer } from "@voltis/modules/Queue/Drivers/LeaseRenewer";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import { DeadlineTimer } from "@voltis/modules/Queue/Worker/DeadlineTimer";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { DatabaseLeaseRenewer } from "#voltis/modules/Queue/Drivers/Database/DatabaseLeaseRenewer";
+import type { LeaseRenewer } from "#voltis/modules/Queue/Drivers/LeaseRenewer";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import { DeadlineTimer } from "#voltis/modules/Queue/Worker/DeadlineTimer";
 import type {
     LeaseThreadDependencies,
     LeaseThreadProcessControl,
     LeaseThreadTimer,
     LeaseThreadTimers,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import type { DeadlinePhase, ThreadDeadline } from "@voltis/modules/Queue/Worker/Types/ThreadDeadline";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { DeadlinePhase, ThreadDeadline } from "#voltis/modules/Queue/Worker/Types/ThreadDeadline";
 
 /** The job a deadline belongs to, which the line written before a kill names. */
 type DeadlineSubject = {

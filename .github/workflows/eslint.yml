@@ -53,11 +53,15 @@ jobs:
         with:
           bun-version: ${{ steps.bun-version.outputs.version }}
 
-      # bun install runs against the PR branch's own lockfile.
-      # postinstall hooks from modified dependencies will execute.
-      # The OWNER/MEMBER guard above is the primary defence against untrusted trigger sources.
+      # bun install runs against the PR branch's own lockfile. `--ignore-scripts`
+      # blocks dependency lifecycle and postinstall hooks, which no package in the
+      # repository needs. ESLint still loads the branch's own config and plugins.
+      #
+      # The OWNER/MEMBER guard above restricts who may TRIGGER the job — not whose code
+      # is checked out: `issue_comment` gates the commenter, so a maintainer typing the
+      # command on a fork PR runs that contributor's branch here.
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Get changed TypeScript files
         id: changed-files

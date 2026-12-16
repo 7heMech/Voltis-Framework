@@ -1,16 +1,16 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 import type {
     ExceptionHandlerMapping,
     HttpExceptionHandlerConstructor,
-} from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
-import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
+} from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { assertHandlerResponseIsContextResponse } from "#voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
+import { writeExceptionReport } from "#voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 
 /**
  * Outcome of running the global exception handler chain for a single request.

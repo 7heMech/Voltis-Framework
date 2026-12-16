@@ -1,5 +1,5 @@
-import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
+import type { ReferencesThunk } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferentialActionFacts } from "#voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
  * What a `.references(...)` declaration records: the target thunk,

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ForwardedElement } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
-import { ForwardedHeaderParser } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedHeaderParser";
-import { ParsedForwarded } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ParsedForwarded";
+import type { ForwardedElement } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
+import { ForwardedHeaderParser } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedHeaderParser";
+import { ParsedForwarded } from "#voltis/modules/Http/TrustedProxy/Rfc7239/ParsedForwarded";
 
 /** The `for` nodes the elements declare, in document order. */
 function forNodesOf(parsed: ParsedForwarded): readonly string[]

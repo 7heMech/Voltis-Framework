@@ -1,9 +1,9 @@
-import { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { Command } from "@voltis/modules/Console/Command";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { Command } from "#voltis/modules/Console/Command";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
 
 /**
  * Implements `voltis auth:install-tables`: creates the app's users

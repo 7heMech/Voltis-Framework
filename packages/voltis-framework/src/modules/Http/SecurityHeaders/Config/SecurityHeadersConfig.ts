@@ -1,6 +1,6 @@
-import type { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
-import type { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
-import type { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
+import type { XFrameOption } from "#voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+import type { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import type { SecurityHeaderName } from "#voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 
 /**
  * The optional `securityHeaders` block of `config/http.ts` — read as

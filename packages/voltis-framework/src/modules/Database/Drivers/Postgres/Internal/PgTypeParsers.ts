@@ -1,12 +1,12 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
-import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { UnrepresentableTemporalValueError } from "#voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The pinned Postgres → TypeScript scalar map, keyed by the

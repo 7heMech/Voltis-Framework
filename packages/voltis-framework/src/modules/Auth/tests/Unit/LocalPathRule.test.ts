@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
+import { LocalPathRule } from "#voltis/modules/Auth/Internal/LocalPathRule";
 
 /**
  * The one rule for every address the Auth module sends a browser to: the

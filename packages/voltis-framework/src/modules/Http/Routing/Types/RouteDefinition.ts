@@ -1,10 +1,10 @@
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
-import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { RouteBodyLimit } from "#voltis/modules/Http/Routing/Types/RouteBodyLimit";
+import type { RouteCorsDefinition } from "#voltis/modules/Http/Cors/Types/RouteCors";
+import type { RouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import type { RouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Types/RouteInputTransforms";
 
 export type RouteDefinitionMetadata = {
     readonly namePrefix: string | null;

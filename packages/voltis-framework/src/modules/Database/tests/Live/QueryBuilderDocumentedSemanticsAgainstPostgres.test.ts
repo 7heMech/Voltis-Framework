@@ -1,26 +1,26 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { avg } from "@voltis/modules/Database/Query/Helpers/avg";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { denseRank } from "@voltis/modules/Database/Query/Helpers/denseRank";
-import { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { ntile } from "@voltis/modules/Database/Query/Helpers/ntile";
-import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
-import { rank } from "@voltis/modules/Database/Query/Helpers/rank";
-import { real } from "@voltis/modules/Database/Schema/Helpers/real";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
-import { sum } from "@voltis/modules/Database/Query/Helpers/sum";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { avg } from "#voltis/modules/Database/Query/Helpers/avg";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { denseRank } from "#voltis/modules/Database/Query/Helpers/denseRank";
+import { doublePrecision } from "#voltis/modules/Database/Schema/Helpers/doublePrecision";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { ntile } from "#voltis/modules/Database/Query/Helpers/ntile";
+import { numeric } from "#voltis/modules/Database/Schema/Helpers/numeric";
+import { rank } from "#voltis/modules/Database/Query/Helpers/rank";
+import { real } from "#voltis/modules/Database/Schema/Helpers/real";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { smallint } from "#voltis/modules/Database/Schema/Helpers/smallint";
+import { sum } from "#voltis/modules/Database/Query/Helpers/sum";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The PostgreSQL behaviours the query-builder READ pages state as the

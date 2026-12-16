@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { PidFile } from "@voltis/modules/Server/Instance/PidFile";
+import { PidFile } from "#voltis/modules/Server/Instance/PidFile";
 
 /**
  * `PidFile` is the plain-integer lock a detached process holds while it

@@ -1,6 +1,6 @@
 # Voltis Versions and Dependencies
 
-The versions the framework is built on: the Bun it supports, how a dependency's version is declared, and when one is updated. The framework's own version numbers and release process are not decided yet (see *Not decided yet*).
+The versions the framework is built on: the Bun it supports, how a dependency's version is declared and when one is updated, the framework's own version numbers, and how a release is cut.
 
 ## Why versions are held tightly
 
@@ -38,8 +38,9 @@ A runtime dependency of the framework (`dependencies` in `packages/voltis-framew
 | Declared as | For | Today |
 |---|---|---|
 | An exact version (`1.2.3`) | A package the framework leans on: it parses outside input, talks to an outside system, does cryptography, or has behaviour the code and tests pin | `pg`, `pg-cursor`, `fast-xml-parser`, `fast-xml-validator`, `fast-xml-builder`, `@noble/ciphers`, `@noble/hashes`, `nodemailer`, `sanitize-html`, `luxon`, `bowser`, `typescript` |
-| Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-spinners`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
+| Patch releases only (`~1.2.3`) | A cosmetic package, which only draws console output | `chalk`, `ora`, `cli-progress`, `listr2`, `figlet`, `@clack/prompts` |
 
+- **A type package for one of those dependencies is a runtime dependency too, and exact** (`@types/pg`, `@types/pg-cursor`, `@types/luxon`, `@types/sanitize-html`, `@types/cli-progress`, `@types/figlet`). An application's type-check reads the framework's declaration files, and those name types from the framework's dependencies, so the type packages are installed with it. `System/tests/Unit/FrameworkTypePackages.test.ts` fails when one is left among the development dependencies.
 - When it is unclear which kind a dependency is, it is exact. A cosmetic package may be exact too.
 - Never declare a runtime dependency with `^`, `*`, `latest` or any wider range.
 
@@ -52,23 +53,56 @@ The other kinds of dependency:
 
 ## Updating a dependency
 
-- **Until the first release, a dependency is updated only to clear a known vulnerability.**
+- **Security fixes come first.** When `bun audit` or an advisory names a dependency, the fix is taken and released in a patch.
+- **Other updates are taken deliberately, in batches,** usually with a new minor release, so each is tested on every tier and on both platforms before it reaches an app. A patch release takes only security fixes, and the updates a Voltis bug fix needs.
 - **`bun audit` must report nothing.** The security workflow (`.github/workflows/security.yml`) runs it every week. With exact versions a user gets a fix only when the framework releases one, so an advisory is acted on when it appears.
-- **Take the smallest version that fixes the problem,** in only the package that has it.
+- **A security fix takes the smallest version that fixes the problem,** in only the package that has it.
 - **An update that needs a change to the framework's code is a decision, not a routine update.** Put the version back and raise what would have to change.
 - **Run every tier after an update,** on macOS and Linux.
 - **When a dependency the framework leans on moves, check again what its adapter relies on.** `PgClientAdapter` records the facts about `pg` it builds on, and wraps an internal method of `pg-cursor`.
 
+## The published package
+
+- **The repository holds source only.** The package ships its `.ts` source, which Bun runs, and declaration files (`.d.ts`), which an application's type-check reads. The declarations are generated when the package is built, and never committed.
+- **The package ships the docs and the AI guidance too,** so an AI agent in an application can read them at `node_modules/voltis/docs` and `node_modules/voltis/agents` (*AI guidance for app builders* in the documentation rules).
+- **`bun run build:package` builds the two files that are published** (`release/PackageBuilder`): `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, each folder emptied first. For `voltis`, it packs what the `files` list names, builds the declarations from those files alone and writes the published `package.json`. `create-voltis` ships no declarations, so its `package.json` is published as committed. Beside each file it writes `build-record.json` (`release/PackageBuildRecord`): the commit the file was built from, and whether the package's files or the licence had uncommitted changes.
+- **`bun run clean:package` removes the two `dist/` folders,** so no file built from an older commit is left to publish.
+- **`create-voltis` keeps the framework's major and minor.** It writes a new app's `voltis` entry as `~<major>.<minor>.0` of its own version, in place of the template's `{{voltisVersion}}`. `create-voltis/tests/PackageManifest.test.ts` holds the two versions together, and `release/tests/CreateVoltisPackage.test.ts` holds the packed starter to the files git tracks.
+- **Every file a pack takes must be tracked by git.** A pack takes any file in a folder the `files` list names, so the build refuses one git does not track, naming it (`release/UntrackedFileFinder`). The package is therefore built from a checkout of the repository, with git installed.
+- **The committed `package.json` names one source file for each entry point, and no `types` entry.** `release/ReleaseManifest` adds the `types` entries to the published one. Committed, they would send the repository's own type-checks to a declarations folder left behind.
+- **`bun run typecheck:declarations`** type-checks the framework's tests against the declarations (*Type checking* in the code-quality rules).
+- **`bun run check:release` uses the two files as a developer does** (`release/InstalledAppCheck`): it builds them, makes an app with `create-voltis` from its file and `voltis` from its file, and in that app runs both type-checks, the editor check (`release/EditorDefinitionCheck`, which `release/tests/PackageBuilder.test.ts` shares), `bun run build`, and the built app served in production, answering its pages with no database (`release/ServedStarterCheck`). It needs the network, so no test suite runs it.
+- **A release publishes the built files, never a folder.** Each package's `prepublishOnly` script refuses a publish from its folder, and `bun publish <file>` runs no script. Publishing is the maintainer's to do.
+- **Every release is tagged on the commit it was built from, as `<package>@<version>`:** `voltis@0.1.4` for the framework, `create-voltis@0.1.1` for the starter's command. When both are released together, that commit carries both tags. A config-missing error links the starter's config file at the framework's tag (`Config/StarterConfigFile`), so a `voltis` release is never left untagged, or its errors link a missing page.
+- **`release/` is tooling.** It is not in the `files` list, so it never ships. Its tests are in `release/tests/`.
+- **User-facing docs do not describe any of this.** How the framework is built and released is for contributors: these rules, and the tickets.
+
 ## TypeScript
 
-`tsc` is the type-checker, and the `typescript` package stays on TypeScript 6:
+`tsc` is the type-checker and builds the declarations, and the `typescript` package stays on TypeScript 6:
 
 - The container's scan and `Console/Manifest/StaticSignatureExtractor.ts` use TypeScript's JavaScript API, which TypeScript 7 does not have yet.
 - The front end's type-check is `vue-tsc`, which runs on TypeScript 6.
 
 A checker that follows TypeScript 7, such as `bun check`, is adopted only after it has been tested beside `tsc`.
 
-## Not decided yet
+## The framework's own versions
 
-- TODO: the framework's own version numbers, what counts as a breaking change, and the release process.
-- TODO: how the starter template declares its dependencies. It uses ranges today, and `latest` for `voltis` itself.
+- **`voltis` follows Semantic Versioning, and is on `0.x`.** A patch release (`0.1.2` to `0.1.3`) fixes and never breaks an app. A minor release (`0.1` to `0.2`) may break one, and its GitHub release notes list what broke and what an app changes. From `1.0.0`, only a major release breaks an app.
+- **`create-voltis` keeps the framework's major and minor, and its patch number is its own.** It is released with every new minor of the framework, and on its own when the starter or the command changes.
+- **There is no CHANGELOG file.** What a release changed is in its GitHub release notes.
+- **The versions a new app declares:**
+  - `voltis` is written by `create-voltis`, as `~<major>.<minor>.0` (*The published package* above).
+  - `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue`, `vue-tsc` and `typescript` are pinned to the exact versions Voltis is tested with, which `docs/frontend/index.md` lists under *Supported versions*. `System/tests/Unit/FrontEndVersionPins.test.ts` holds the starter and the example app to that list, so a change to one of these versions changes the list and both apps together.
+  - `@types/bun` is exact and equals the Bun version.
+
+## Cutting a release
+
+Cutting a release is the maintainer's to do. `bun run release:status` shows what is waiting: for each package, the commits on `master` since its newest release tag that change a file it ships (`release/UnreleasedChangeFinder`), a commit that changes only tests or tooling left out, and whether the file waiting in each `dist/` folder was built from the commit being released, with no uncommitted changes. Given a branch, tag or commit, it reads that instead. In order:
+
+1. **Raise the version** in each package's `package.json` (both, for a new minor), run `bun install` so `bun.lock` follows, and merge it to `master`. A new minor also adds the previous minor's last tag to `previousVersions` in `context7.json`, so an agent asking for that version is served its docs: Context7 indexes `master` as the latest version.
+2. **Run `bun run check:release` on `master`,** on macOS and in the Linux container.
+3. **Run `bun run release:status`,** which must report each file in the two `dist/` folders as built from `master`, with no uncommitted changes. A file it reports otherwise is built again before anything is published.
+4. **Publish the files in the two `dist/` folders,** `voltis` first, each with `bun publish <file>`, then remove them with `bun run clean:package`.
+5. **Tag the commit `<package>@<version>` and push the tags.** A version is kept as a tag, never a branch.
+6. **Write the GitHub release** on the tag, with its notes.

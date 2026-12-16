@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
-import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { CompiledDependencyMapHydrator } from "#voltis/modules/System/CompiledDependencyMapHydrator";
+import { dependencyMapCacheSchemaVersion } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
 import type {
     DependencyMapCacheFile,
     SerialisedClassMetadata,
-} from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+} from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { ClassExportKind } from "#voltis/modules/Container/Types/ClassMetadata";
 
 function makeSerialisedClass(overrides: Partial<SerialisedClassMetadata> = {}): SerialisedClassMetadata
 {

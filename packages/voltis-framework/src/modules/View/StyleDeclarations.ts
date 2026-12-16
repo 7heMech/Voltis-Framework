@@ -1,5 +1,5 @@
-import { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
-import type { StyleMap } from "@voltis/modules/View/Types/StyleMap";
+import { InvalidStyleDeclarationError } from "#voltis/modules/View/Errors/InvalidStyleDeclarationError";
+import type { StyleMap } from "#voltis/modules/View/Types/StyleMap";
 
 /**
  * What `styles()` returns: CSS declarations that are safe to write into a

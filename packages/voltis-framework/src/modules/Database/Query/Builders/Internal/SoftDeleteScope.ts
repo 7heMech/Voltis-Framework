@@ -1,6 +1,6 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
-import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SoftDeleteMode } from "#voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import type { SoftDeleteTable } from "#voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
 
 /**
  * Which retired rows a statement reads: a mode for every soft-delete

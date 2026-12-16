@@ -1,10 +1,10 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { DetachedQueueLauncher } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
-import { QueueLaunchReportRenderer } from "@voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
-import { QueueWorkerOptionParser } from "@voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
-import { DetachedControlCommand } from "@voltis/modules/Console/ServerControl/DetachedControlCommand";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import { Command } from "#voltis/modules/Console/Command";
+import { DetachedQueueLauncher } from "#voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import { QueueLaunchReportRenderer } from "#voltis/modules/Console/QueueControl/QueueLaunchReportRenderer";
+import { QueueWorkerOptionParser } from "#voltis/modules/Console/QueueControl/QueueWorkerOptionParser";
+import { DetachedControlCommand } from "#voltis/modules/Console/ServerControl/DetachedControlCommand";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
 
 /** The start options as typed on the command line, each `undefined` when not given. */
 export type RawQueueStartOptions = {

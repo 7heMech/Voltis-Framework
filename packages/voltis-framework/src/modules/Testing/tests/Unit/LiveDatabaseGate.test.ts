@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
     keepLiveDatabaseState,
     liveDatabaseTestsEnabled,
-} from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+} from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 
 /**
  * The live-tier gates read their env vars with the same strictness as

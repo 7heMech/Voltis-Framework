@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `bootstrap/JobKernel.ts`.
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { JobKernelDefinition } from "#voltis/modules/Job/JobKernelDefinition";
 import { QueryFailureJobExceptionHandler } from "../modules/Probe/Application/Jobs/Exceptions/QueryFailureJobExceptionHandler";
 
 /**

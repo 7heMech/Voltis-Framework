@@ -6,11 +6,11 @@ import { dirname as dirnamePath, join as joinPath, resolve as resolvePath } from
 
 import type { ConfigEnv, Plugin, UserConfig, ViteDevServer } from "vite";
 
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
-import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
-import { voltis } from "@voltis/modules/View/Vite/Helpers/voltis";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
+import { voltis } from "#voltis/modules/View/Vite/Helpers/voltis";
 
 /**
  * The address the plugin gives Vite's development server is written
@@ -399,6 +399,25 @@ describe("what the plugin sets", () =>
     test("the plugin is named voltis", () =>
     {
         expect(voltis({ entries: ENTRIES }).name).toBe("voltis");
+    });
+
+    test("worker builds, which Vite runs with only the plugins worker.plugins names, are given the guard", async () =>
+    {
+        const workerPlugins = configFrom(voltis({ entries: ENTRIES }), {}, BUILDING).worker?.plugins;
+
+        expect(typeof workerPlugins).toBe("function");
+
+        const plugins = await (workerPlugins as () => Promise<Plugin[]> | Plugin[])();
+
+        expect(plugins.map((plugin) => plugin.name)).toEqual(["voltis:worker-guard"]);
+    });
+
+    test("the plugin carries the guard's checks of new URL(…, import.meta.url) and of the files the build writes", () =>
+    {
+        const plugin = voltis({ entries: ENTRIES });
+
+        expect(typeof (plugin.transform as { readonly handler: unknown }).handler).toBe("function");
+        expect(typeof plugin.generateBundle).toBe("function");
     });
 
     describe("its import check", () =>

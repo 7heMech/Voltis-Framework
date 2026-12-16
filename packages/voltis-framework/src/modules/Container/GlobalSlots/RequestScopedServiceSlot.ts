@@ -1,18 +1,18 @@
-import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
-import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
-import { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
-import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import type { FacadeSlotOptions, GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { FacadeLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "#voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "#voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { RequestScopedLifetimeMismatchError } from "#voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+import { SlotKindCollisionError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import type { FacadeSlotOptions, GlobalServiceSlotOptions } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { kebabCaseSlotSegment } from "#voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import type { ServiceToken } from "#voltis/modules/Container/Types/ServiceToken";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 type ServiceRecipe<ServiceType extends {}> = {
     readonly token: ServiceToken<ServiceType>;

@@ -1,5 +1,5 @@
-import { getGlobalConfigRepository, tryGetGlobalConfigRepository } from "@voltis/modules/Config/GlobalConfigAccessor";
-import type { ConfigSetOptions } from "@voltis/modules/Config/ConfigRepository";
+import { getGlobalConfigRepository, tryGetGlobalConfigRepository } from "#voltis/modules/Config/GlobalConfigAccessor";
+import type { ConfigSetOptions } from "#voltis/modules/Config/ConfigRepository";
 
 type ConfigCallable = {
     <ValueType = unknown>(key: string): ValueType | undefined;

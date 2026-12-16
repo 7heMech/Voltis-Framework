@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `config/database.ts`.
-import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { BootCheckMode } from "#voltis/modules/Database/Types/BootCheckMode";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * A connection whose target is a refused socket: port 1 on loopback

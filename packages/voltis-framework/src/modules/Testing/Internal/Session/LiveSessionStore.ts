@@ -1,12 +1,12 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseSessionDriver } from "@voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
-import { SessionTableInstaller } from "@voltis/modules/Session/Drivers/Database/SessionTableInstaller";
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { wireLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import { DatabaseSessionDriver } from "#voltis/modules/Session/Drivers/Database/DatabaseSessionDriver";
+import { SessionTableInstaller } from "#voltis/modules/Session/Drivers/Database/SessionTableInstaller";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { wireLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /** What a live suite gives to open a session store. */
 export type LiveSessionStoreOptions = {

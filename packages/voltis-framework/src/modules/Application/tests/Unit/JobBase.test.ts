@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { Job } from "@voltis/modules/Application/Job";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import { Job } from "#voltis/modules/Application/Job";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 /**
  * The `Job` base as a job class inherits it. The container builds a fresh

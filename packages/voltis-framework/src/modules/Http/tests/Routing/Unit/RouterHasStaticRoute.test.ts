@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * `hasStaticRoute()` is what the server asks as it starts, to name the

@@ -1,15 +1,15 @@
-import type { AssetTagRenderer } from "@voltis/modules/View/Assets/AssetTagRenderer";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { StandaloneViewRenderContext } from "@voltis/modules/View/Rendering/StandaloneViewRenderContext";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import { ViewRenderPass } from "@voltis/modules/View/Rendering/ViewRenderPass";
-import type { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { RenderableView } from "@voltis/modules/View/RenderableView";
-import type { Template } from "@voltis/modules/View/Template";
-import type { CompiledTemplate } from "@voltis/modules/View/Types/CompiledTemplate";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
-import type { View } from "@voltis/modules/View/View";
+import type { AssetTagRenderer } from "#voltis/modules/View/Assets/AssetTagRenderer";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { StandaloneViewRenderContext } from "#voltis/modules/View/Rendering/StandaloneViewRenderContext";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import { ViewRenderPass } from "#voltis/modules/View/Rendering/ViewRenderPass";
+import type { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { RenderableView } from "#voltis/modules/View/RenderableView";
+import type { Template } from "#voltis/modules/View/Template";
+import type { CompiledTemplate } from "#voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
+import type { View } from "#voltis/modules/View/View";
 
 /**
  * Renders a view, or a template, to a string of HTML.

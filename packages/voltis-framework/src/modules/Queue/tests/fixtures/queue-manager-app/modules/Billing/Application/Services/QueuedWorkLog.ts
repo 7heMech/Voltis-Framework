@@ -1,6 +1,6 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 /** One run of a fixture job or listener, as its code saw it. */
 export type QueuedWorkRun = {

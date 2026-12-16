@@ -1,19 +1,19 @@
 import { describe, expect, test, beforeEach } from "bun:test";
-import { Redirector } from "@voltis/modules/Http/Redirector";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
-import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
+import { Redirector } from "#voltis/modules/Http/Redirector";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { UnknownRouteNameError } from "#voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { MissingRouteParameterError } from "#voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
 
 /**
  * Unit tests for {@link Redirector} — the fluent redirect builder reached via

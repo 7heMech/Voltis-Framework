@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { SendAuthMailJob } from "@voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
-import { QueuedAuthMailJobs } from "@voltis/modules/Testing/Internal/Auth/QueuedAuthMailJobs";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { SendAuthMailJob } from "#voltis/modules/Auth/FrameworkJobs/SendAuthMailJob";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
+import { QueuedAuthMailJobs } from "#voltis/modules/Testing/Internal/Auth/QueuedAuthMailJobs";
 
 /**
  * The shapes the auth live cases compare the queue's tables with. A key

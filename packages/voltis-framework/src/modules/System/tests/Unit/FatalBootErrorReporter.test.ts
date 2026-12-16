@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
+import { FatalBootErrorReporter } from "#voltis/modules/System/FatalBootErrorReporter";
 
 describe("FatalBootErrorReporter", () => {
     describe("report", () => {

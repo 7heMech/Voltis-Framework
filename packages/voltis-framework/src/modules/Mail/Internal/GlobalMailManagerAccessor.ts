@@ -1,5 +1,5 @@
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
 
 /**
  * The slot the `Mail` facade and the `mail()` helper read the bound

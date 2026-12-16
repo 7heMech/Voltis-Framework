@@ -1,13 +1,13 @@
 import { closeSync } from "node:fs";
 
-import { DetachedQueueLauncher } from "@voltis/modules/Console/QueueControl/DetachedQueueLauncher";
-import type { ResolvedEntry } from "@voltis/modules/Console/ServerControl/EntryResolver";
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
-import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { DetachedQueueLauncher } from "#voltis/modules/Console/QueueControl/DetachedQueueLauncher";
+import type { ResolvedEntry } from "#voltis/modules/Console/ServerControl/EntryResolver";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueueSupervisor } from "#voltis/modules/Queue/Supervisor/QueueSupervisor";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import { ExitSignalName } from "#voltis/modules/Server/Instance/ExitSignalName";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /**
  * How a check that cannot start ended: it exited with a code, or a signal

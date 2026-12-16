@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Entity, EntityIdentityNotAssignedError, Identity } from "@voltis/modules/Domain/main";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Entity, EntityIdentityNotAssignedError, Identity } from "#voltis/modules/Domain/main";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The entity base: an id it refuses to answer while pending rather

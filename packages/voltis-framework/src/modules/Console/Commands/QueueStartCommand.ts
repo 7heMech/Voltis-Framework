@@ -1,11 +1,11 @@
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { QueueLaunchCommand } from "@voltis/modules/Console/QueueControl/QueueLaunchCommand";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
-import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { QueueSupervisor } from "@voltis/modules/Queue/Supervisor/QueueSupervisor";
-import type { QueueStartOptions } from "@voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { QueueLaunchCommand } from "#voltis/modules/Console/QueueControl/QueueLaunchCommand";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { LoggerBootstrapper } from "#voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
+import { hasGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { QueueSupervisor } from "#voltis/modules/Queue/Supervisor/QueueSupervisor";
+import type { QueueStartOptions } from "#voltis/modules/Queue/Supervisor/Types/QueueStartOptions";
 
 /**
  * Implements `voltis queue:start`: spawn the queue supervisor as a

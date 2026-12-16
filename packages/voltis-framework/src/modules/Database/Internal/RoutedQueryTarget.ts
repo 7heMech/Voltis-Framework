@@ -1,16 +1,16 @@
-import { PooledStreamLease } from "@voltis/modules/Database/Internal/PooledStreamLease";
-import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
-import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
-import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
-import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import { PooledStreamLease } from "#voltis/modules/Database/Internal/PooledStreamLease";
+import { SessionStreamLease } from "#voltis/modules/Database/Transactions/SessionStreamLease";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import type { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import type { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { QueryTarget } from "#voltis/modules/Database/Query/Execution/QueryTarget";
+import type { ReadWriteRouter } from "#voltis/modules/Database/Internal/ReadWriteRouter";
+import type { ResolvedStreamOptions } from "#voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import type { StreamConnectionLease } from "#voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 export type RoutedQueryTargetDependencies = {
     readonly connectionName: string;

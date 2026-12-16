@@ -1,7 +1,7 @@
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { UnusableTableMessage } from "#voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown by `mail:install-table` when the mail history's table name

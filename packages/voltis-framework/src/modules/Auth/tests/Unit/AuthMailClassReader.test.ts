@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
-import { AuthMailClassReader } from "@voltis/modules/Auth/Internal/AuthMailClassReader";
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { AuthMailClasses } from "@voltis/modules/Auth/Types/AuthMailClasses";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { AccountsEmailChangeCodeMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailChangeCodeMail";
-import { AccountsEmailChangeNoticeMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailChangeNoticeMail";
-import { AccountsEmailVerificationMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailVerificationMail";
-import { AccountsFirstPasswordMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsFirstPasswordMail";
-import { AccountsMagicLinkMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsMagicLinkMail";
-import { AccountsPasswordResetMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsPasswordResetMail";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthMailClassError } from "#voltis/modules/Auth/Errors/AuthMailClassError";
+import { AuthMailClassReader } from "#voltis/modules/Auth/Internal/AuthMailClassReader";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { AuthMailClasses } from "#voltis/modules/Auth/Types/AuthMailClasses";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { AccountsEmailChangeCodeMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailChangeCodeMail";
+import { AccountsEmailChangeNoticeMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailChangeNoticeMail";
+import { AccountsEmailVerificationMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsEmailVerificationMail";
+import { AccountsFirstPasswordMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsFirstPasswordMail";
+import { AccountsMagicLinkMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsMagicLinkMail";
+import { AccountsPasswordResetMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsPasswordResetMail";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * How `Auth.configure()` reads the `mail` object an app gives it, as

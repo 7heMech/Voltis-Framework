@@ -3,23 +3,23 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import { ConsoleConfigMissingError } from "@voltis/modules/Console/Config/ConsoleConfigMissingError";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
-import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
-import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
-import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
-import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
-import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
-import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
-import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
-import { StubRenderingError } from "@voltis/modules/Console/Errors/StubRenderingError";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ConsoleConfigMissingError } from "#voltis/modules/Console/Config/ConsoleConfigMissingError";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { DuplicateCommandNameError } from "#voltis/modules/Console/Errors/DuplicateCommandNameError";
+import { DuplicateEnvKeyError } from "#voltis/modules/Console/Errors/DuplicateEnvKeyError";
+import { EnvFileMissingError } from "#voltis/modules/Console/Errors/EnvFileMissingError";
+import { GeneratorPathEscapeError } from "#voltis/modules/Console/Errors/GeneratorPathEscapeError";
+import { GeneratorTargetExistsError } from "#voltis/modules/Console/Errors/GeneratorTargetExistsError";
+import { InvalidEnvKeyError } from "#voltis/modules/Console/Errors/InvalidEnvKeyError";
+import { InvalidExitCodeError } from "#voltis/modules/Console/Errors/InvalidExitCodeError";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { InvalidSignatureDefinitionError } from "#voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { NotAVoltisAppRootError } from "#voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { PromptCancelledError } from "#voltis/modules/Console/Errors/PromptCancelledError";
+import { StubRenderingError } from "#voltis/modules/Console/Errors/StubRenderingError";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 // ---------------------------------------------------------------------------
 // The contract table — one entry per concrete console error class

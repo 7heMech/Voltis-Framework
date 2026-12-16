@@ -1,9 +1,9 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { SchemaSourceDiscoverer } from "@voltis/modules/Console/SchemaValidation/SchemaSourceDiscoverer";
-import { SchemaSourceLoader } from "@voltis/modules/Console/SchemaValidation/SchemaSourceLoader";
-import { SchemaValidator } from "@voltis/modules/Database/Schema/Registry/SchemaValidator";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import { Command } from "#voltis/modules/Console/Command";
+import { SchemaSourceDiscoverer } from "#voltis/modules/Console/SchemaValidation/SchemaSourceDiscoverer";
+import { SchemaSourceLoader } from "#voltis/modules/Console/SchemaValidation/SchemaSourceLoader";
+import { SchemaValidator } from "#voltis/modules/Database/Schema/Registry/SchemaValidator";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
 
 /**
  * Implements `voltis schema:validate` — the one place the app's

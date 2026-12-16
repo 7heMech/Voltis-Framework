@@ -1,4 +1,4 @@
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 export const databaseConfig = {
     default: env<string>("DB_CONNECTION", "postgres"),

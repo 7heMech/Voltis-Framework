@@ -1,4 +1,4 @@
-import { Template } from "@voltis/modules/View/Template";
+import { Template } from "#voltis/modules/View/Template";
 
 /**
  * The tag a view's templates are written with:

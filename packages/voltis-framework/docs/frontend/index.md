@@ -83,6 +83,21 @@ import iconUrl from '@modules/Calendar/resources/assets/calendar-icon.svg';
 
 A page's address therefore has a route on both sides: the Vue router's, which shows the page, and the server's, which answers the address with the shell. [Pages and routing](./pages-and-routing.md) shows both.
 
+## Supported versions
+
+A new app pins its front-end packages and TypeScript to exact versions in its `package.json`: the versions this release of Voltis is built and tested with. TypeScript is pinned with them because `vue-tsc` runs on it, and it type-checks the server too, against the framework's own types.
+
+| Package | Version |
+|---|---|
+| `vue` | 3.5.47 |
+| `vue-router` | 5.5.1 |
+| `vite` | 8.3.8 |
+| `@vitejs/plugin-vue` | 6.0.11 |
+| `vue-tsc` | 3.3.14 |
+| `typescript` | 6.0.3 |
+
+When to change one is the app's own decision. A newer release may work, but these are the versions Voltis is tested with. Before changing one, read this section in the docs of the Voltis version the app runs, which an installed app also holds at `node_modules/voltis/docs/frontend/index.md`. After changing one, run both type-checks and `bun run build`.
+
 ---
 
 ## Pages

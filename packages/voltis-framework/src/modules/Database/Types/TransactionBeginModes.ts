@@ -1,4 +1,4 @@
-import type { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+import type { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
 
 /**
  * The RESOLVED per-transaction settings a dialect turns into its

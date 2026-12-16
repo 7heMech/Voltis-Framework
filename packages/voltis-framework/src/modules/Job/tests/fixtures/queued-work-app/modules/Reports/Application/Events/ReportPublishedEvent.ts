@@ -1,4 +1,4 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 import { ApplicationEvent } from "../../../../shared/Application/Events/ApplicationEvent";
 
 // The application event the fixture's queued listener hears. Its getter

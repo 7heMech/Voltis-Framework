@@ -1,11 +1,11 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
-import type { FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
-import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
-import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
-import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { WriteValueBinder } from "#voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { WritableColumnOfTarget, WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { FlatRowOf } from "#voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { InsertQueryBuilder } from "#voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { QueryState } from "#voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { SelectQueryBuilder } from "#voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 
 /** The row the listed columns describe: each column's cell type under its property. */
 type ListedRow<Target extends WriteTarget, Columns extends readonly WritableColumnOfTarget<Target>[]> = {

@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { Publisher } from "@voltis/modules/Application/Publisher";
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { ListenerRegistrationError } from "@voltis/modules/Events/Errors/ListenerRegistrationError";
-import { ListenerRegistryClosedError } from "@voltis/modules/Events/Errors/ListenerRegistryClosedError";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
-import { ListenerRegistrationWindow } from "@voltis/modules/Events/ListenerRegistrationWindow";
-import { ListenerRegistry } from "@voltis/modules/Events/ListenerRegistry";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { PublicationRegistrar } from "@voltis/modules/Events/PublicationRegistrar";
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
-import type { ListenerConstructor } from "@voltis/modules/Events/Types/ListenerConstructor";
-import type { ListenerReference } from "@voltis/modules/Events/Types/ListenerReference";
-import type { PublisherConstructor } from "@voltis/modules/Events/Types/PublisherConstructor";
-import type { SubscriberConstructor } from "@voltis/modules/Events/Types/SubscriberConstructor";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { Publisher } from "#voltis/modules/Application/Publisher";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { ListenerRegistrationError } from "#voltis/modules/Events/Errors/ListenerRegistrationError";
+import { ListenerRegistryClosedError } from "#voltis/modules/Events/Errors/ListenerRegistryClosedError";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
+import { ListenerRegistrationWindow } from "#voltis/modules/Events/ListenerRegistrationWindow";
+import { ListenerRegistry } from "#voltis/modules/Events/ListenerRegistry";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { PublicationRegistrar } from "#voltis/modules/Events/PublicationRegistrar";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
+import type { ListenerConstructor } from "#voltis/modules/Events/Types/ListenerConstructor";
+import type { ListenerReference } from "#voltis/modules/Events/Types/ListenerReference";
+import type { PublisherConstructor } from "#voltis/modules/Events/Types/PublisherConstructor";
+import type { SubscriberConstructor } from "#voltis/modules/Events/Types/SubscriberConstructor";
 
 /**
  * What a module's `events()` hook works with: `listen()`, `subscribe()`

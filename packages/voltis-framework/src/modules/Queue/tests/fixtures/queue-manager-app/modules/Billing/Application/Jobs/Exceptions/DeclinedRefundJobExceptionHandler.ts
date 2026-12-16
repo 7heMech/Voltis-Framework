@@ -1,7 +1,7 @@
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 // The handler an application maps to RefundDeclinedException in its job
 // kernel: a declined refund is dropped, so the code that queued it on a

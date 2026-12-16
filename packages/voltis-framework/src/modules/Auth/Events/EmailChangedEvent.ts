@@ -1,6 +1,6 @@
-import type { EmailChangeReason } from "@voltis/modules/Auth/Enums/EmailChangeReason";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { EmailChangeReason } from "#voltis/modules/Auth/Enums/EmailChangeReason";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * A user's email address was changed: by the signed-in user, who asked

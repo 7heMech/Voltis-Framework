@@ -1,5 +1,5 @@
-import type { CsrfComparedOrigins } from "@voltis/modules/Http/Types/CsrfComparedOrigins";
-import type { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
+import type { CsrfComparedOrigins } from "#voltis/modules/Http/Types/CsrfComparedOrigins";
+import type { RequestOrigin } from "#voltis/modules/Session/Enums/RequestOrigin";
 
 /**
  * What the CSRF check made of one request: where it came from, and the

@@ -1,5 +1,5 @@
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { ExplainPlan, PlanNode } from "#voltis/modules/Database/Query/Execution/Types/ExplainPlan";
 
 /**
  * Turns the driver-parsed `EXPLAIN (FORMAT JSON)` cell — one array

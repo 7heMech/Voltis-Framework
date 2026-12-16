@@ -1,4 +1,4 @@
-import type { ShutdownReport } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import type { ShutdownReport } from "#voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * Module-level base for every graceful-shutdown failure — the rejection

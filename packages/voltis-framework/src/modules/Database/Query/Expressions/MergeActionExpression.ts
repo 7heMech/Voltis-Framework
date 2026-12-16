@@ -1,6 +1,6 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
 
 /**
  * `merge_action()` — which arm a `MERGE` took for the row, typed as its

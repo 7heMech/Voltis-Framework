@@ -1,4 +1,4 @@
-import type { Router } from "@voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { CookieController } from "../Controllers/CookieController";
 
 // Routes exercised by the cookie feature suite. Each maps to a

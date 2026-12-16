@@ -1,4 +1,4 @@
-import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
+import { TrustedProxyError } from "#voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
 
 /**
  * Thrown by {@link IpAddress.parse} when a string is not a valid IPv4

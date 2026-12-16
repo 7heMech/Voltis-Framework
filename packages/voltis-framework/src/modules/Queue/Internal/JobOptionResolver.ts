@@ -1,15 +1,15 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import { QueueOptionInvalidError } from "@voltis/modules/Queue/Errors/QueueOptionInvalidError";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
-import type { DeclaredQueueOptions } from "@voltis/modules/Queue/Types/DeclaredQueueOptions";
-import type { FrameworkJobQueueChoice } from "@voltis/modules/Queue/Types/FrameworkJobQueueChoice";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
-import type { QueueValueRule } from "@voltis/modules/Queue/Types/QueueValueRule";
-import type { ResolvedJobOptions } from "@voltis/modules/Queue/Types/ResolvedJobOptions";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import { QueueOptionInvalidError } from "#voltis/modules/Queue/Errors/QueueOptionInvalidError";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
+import type { DeclaredQueueOptions } from "#voltis/modules/Queue/Types/DeclaredQueueOptions";
+import type { FrameworkJobQueueChoice } from "#voltis/modules/Queue/Types/FrameworkJobQueueChoice";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
+import type { QueueValueRule } from "#voltis/modules/Queue/Types/QueueValueRule";
+import type { ResolvedJobOptions } from "#voltis/modules/Queue/Types/ResolvedJobOptions";
 
 /** The job or listener a refusal names. */
 type RefusalSubject = {

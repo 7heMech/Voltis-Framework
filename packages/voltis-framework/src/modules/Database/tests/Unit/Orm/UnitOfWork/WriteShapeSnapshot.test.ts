@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { DecodedServerText } from "#voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import { DomainBridge } from "#voltis/modules/Database/Orm/Internal/DomainBridge";
+import { WriteShapeSnapshot } from "#voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * The snapshot a tracked object's write shape is later compared against.

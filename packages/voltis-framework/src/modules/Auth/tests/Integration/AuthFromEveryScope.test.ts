@@ -1,26 +1,26 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
-import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
-import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { LeftRunningWork } from "@voltis/modules/Testing/Internal/Async/LeftRunningWork";
-import { AuthModuleBoot } from "@voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
-import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
-import { JobKernelHarness } from "@voltis/modules/Testing/Internal/Job/JobKernelHarness";
-import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthTransactionRefusal } from "#voltis/modules/Auth/Enums/AuthTransactionRefusal";
+import { AuthInTransactionError } from "#voltis/modules/Auth/Errors/AuthInTransactionError";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { UserCreatedEvent } from "#voltis/modules/Auth/Events/UserCreatedEvent";
+import { UserDeletedEvent } from "#voltis/modules/Auth/Events/UserDeletedEvent";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { LeftRunningWork } from "#voltis/modules/Testing/Internal/Async/LeftRunningWork";
+import { AuthModuleBoot } from "#voltis/modules/Testing/Internal/Auth/AuthModuleBoot";
+import { AuthStatementAnswers } from "#voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import { JobKernelHarness } from "#voltis/modules/Testing/Internal/Job/JobKernelHarness";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 
 /**
  * `Auth.*` called from each place an application runs code: a request,

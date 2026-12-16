@@ -1,5 +1,5 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { TsQueryExpression } from "@voltis/modules/Database/Query/Expressions/TsQueryExpression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { TsQueryExpression } from "#voltis/modules/Database/Query/Expressions/TsQueryExpression";
 
 /**
  * `matches(searchText)` parses the text with `websearch_to_tsquery`

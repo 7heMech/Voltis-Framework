@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
-import { UserDeletedEvent } from "@voltis/modules/Auth/Events/UserDeletedEvent";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import type { DeleteUserOptions } from "@voltis/modules/Auth/Types/DeleteUserOptions";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { InvalidAuthOptionError } from "#voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import { UserDeletedEvent } from "#voltis/modules/Auth/Events/UserDeletedEvent";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import type { DeleteUserOptions } from "#voltis/modules/Auth/Types/DeleteUserOptions";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthStatementAnswers } from "#voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { flushTestLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * `Auth.deleteUser()`, which removes a user, or retires them when the

@@ -1,5 +1,5 @@
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * What the lifecycle hands a `RequestSession` beside its values and its

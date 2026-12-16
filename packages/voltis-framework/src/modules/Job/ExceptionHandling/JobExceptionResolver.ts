@@ -1,14 +1,14 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ExceptionHandlerIndex } from "#voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
 import type {
     JobExceptionHandlerConstructor,
     JobExceptionHandlerMapping,
-} from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { writeJobExceptionReport } from "@voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobAttemptLogContext } from "@voltis/modules/Job/Types/JobAttemptLogContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+} from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { writeJobExceptionReport } from "#voltis/modules/Job/ExceptionHandling/writeJobExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobAttemptLogContext } from "#voltis/modules/Job/Types/JobAttemptLogContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /**
  * Outcome of running the kernel's handlers for one failed attempt.

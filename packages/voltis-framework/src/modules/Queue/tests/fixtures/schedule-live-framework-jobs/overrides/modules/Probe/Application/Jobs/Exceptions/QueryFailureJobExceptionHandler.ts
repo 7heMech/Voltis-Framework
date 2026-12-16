@@ -1,7 +1,7 @@
 // Composed over `queue-live-app` as `modules/Probe/Application/Jobs/Exceptions/QueryFailureJobExceptionHandler.ts`.
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
 
 /**
  * The application's own handler for a job whose statement the database

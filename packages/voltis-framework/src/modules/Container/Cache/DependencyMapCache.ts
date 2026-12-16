@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
-import type { DependencyMapCacheFile, DependencyMapCacheFileEntry } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import { dependencyMapCacheSchemaVersion } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import type { DependencyMapCacheFile, DependencyMapCacheFileEntry } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import { dependencyMapCacheSchemaVersion } from "#voltis/modules/Container/Cache/DependencyMapCacheEntry";
 
 const defaultCacheRelativePath = "storage/framework/cache/dependency-map.json";
 

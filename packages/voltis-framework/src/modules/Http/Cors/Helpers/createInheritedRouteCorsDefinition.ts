@@ -1,5 +1,5 @@
-import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteCorsMode } from "#voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import type { RouteCorsDefinition } from "#voltis/modules/Http/Cors/Types/RouteCors";
 
 /**
  * A fresh per-route CORS holder in the starting state: inherit the global

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
-import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
-import { Resource } from "@voltis/modules/Http/Resources/Resource";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { EmptyJsonResponseError } from "#voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseCycleError } from "#voltis/modules/Http/Errors/ResponseCycleError";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { EmptyJsonValueKind } from "#voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+import { Resource } from "#voltis/modules/Http/Resources/Resource";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { RedactionSentinels } from "#voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
 
 /**
  * What `response.json()` refuses, and what a refusal leaves behind. A

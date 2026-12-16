@@ -1,6 +1,6 @@
-import { AuthMailProtocol } from "@voltis/modules/Auth/Mail/AuthMailProtocol";
-import type { EmailVerificationMailProps } from "@voltis/modules/Auth/Types/EmailVerificationMailProps";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { AuthMailProtocol } from "#voltis/modules/Auth/Mail/AuthMailProtocol";
+import type { EmailVerificationMailProps } from "#voltis/modules/Auth/Types/EmailVerificationMailProps";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /**
  * The base an app's own mail class extends for the email that carries

@@ -1,4 +1,5 @@
-import Builder, { type XMLBuilder } from "fast-xml-builder";
+import Builder, { type SanitizeNameContext, type XMLBuilder } from "fast-xml-builder";
+import { InvalidXmlNameError } from "#voltis/modules/Http/Errors/InvalidXmlNameError";
 
 /**
  * Serialises a JS object to an XML string for `response.xml(object)` — the
@@ -18,6 +19,14 @@ import Builder, { type XMLBuilder } from "fast-xml-builder";
  * humans. The builder escapes XML special characters in text and attribute
  * values by default, so a value containing `<`, `&`, or `"` is encoded rather
  * than breaking the document.
+ *
+ * Names are not escaped: the builder writes each key into the markup as
+ * an element or attribute name as it stands. So every name is checked
+ * against XML's name rules, through the builder's `sanitizeName` option,
+ * which the builder calls only for a name that fails its own check, and a
+ * key that is not a valid name throws `InvalidXmlNameError`. Without the
+ * check, a key built from a visitor's input, such as `x><script>`, would
+ * add markup of its own.
  */
 export class XmlSerialiser
 {
@@ -26,10 +35,21 @@ export class XmlSerialiser
         attributeNamePrefix: "@_",
         format: false,
         suppressEmptyNode: true,
+        sanitizeName: XmlSerialiser.refuseInvalidName,
     });
 
     public static serialise(data: object): string
     {
         return XmlSerialiser.builder.build(data);
+    }
+
+    /**
+     * Refuses a key that is not a valid XML name. The builder calls this
+     * only for such a key, with the name an attribute's key gives after
+     * its `@_` prefix, so a valid name never reaches it.
+     */
+    private static refuseInvalidName(invalidName: string, context: SanitizeNameContext): never
+    {
+        throw new InvalidXmlNameError(invalidName, context.isAttribute);
     }
 }

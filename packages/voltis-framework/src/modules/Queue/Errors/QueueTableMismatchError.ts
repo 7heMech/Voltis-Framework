@@ -1,8 +1,8 @@
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { UnusableTableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
-import type { QueueTableKey } from "@voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
-import { QueueError } from "@voltis/modules/Queue/Errors/QueueError";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { UnusableTableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { UnusableTableMessage } from "#voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import type { QueueTableKey } from "#voltis/modules/Queue/Drivers/Database/Types/QueueTableKey";
+import { QueueError } from "#voltis/modules/Queue/Errors/QueueError";
 
 /**
  * One of a database queue connection's table names reaches something the

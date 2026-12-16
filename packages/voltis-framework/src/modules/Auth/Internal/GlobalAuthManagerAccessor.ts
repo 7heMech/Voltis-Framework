@@ -1,5 +1,5 @@
-import type { AuthManager } from "@voltis/modules/Auth/AuthManager";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { AuthManager } from "#voltis/modules/Auth/AuthManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
 /**
  * The slot behind the `Auth` facade and the `auth()` helper. Why its

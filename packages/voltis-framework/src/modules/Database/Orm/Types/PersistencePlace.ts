@@ -1,4 +1,4 @@
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
  * Where the unit of work writes an object, and as what: its table, and

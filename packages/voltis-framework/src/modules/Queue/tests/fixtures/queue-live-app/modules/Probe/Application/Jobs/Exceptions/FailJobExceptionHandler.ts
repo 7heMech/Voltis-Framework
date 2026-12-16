@@ -1,5 +1,5 @@
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /** Fails its job on whatever it throws, attempts left or not. */
 export class FailJobExceptionHandler extends JobExceptionHandler

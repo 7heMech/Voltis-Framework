@@ -1,15 +1,15 @@
-import type { AuthLifecycle } from "@voltis/modules/Auth/AuthLifecycle";
-import { ImpersonationEndReason } from "@voltis/modules/Auth/Enums/ImpersonationEndReason";
-import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
-import { SignOutReason } from "@voltis/modules/Auth/Enums/SignOutReason";
-import { ImpersonationEndedEvent } from "@voltis/modules/Auth/Events/ImpersonationEndedEvent";
-import { ImpersonationStartedEvent } from "@voltis/modules/Auth/Events/ImpersonationStartedEvent";
-import { UserSignedInEvent } from "@voltis/modules/Auth/Events/UserSignedInEvent";
-import { UserSignedOutEvent } from "@voltis/modules/Auth/Events/UserSignedOutEvent";
-import type { ImpersonationChange } from "@voltis/modules/Auth/Types/ImpersonationChange";
-import type { FrameworkEventDispatcher } from "@voltis/modules/Events/FrameworkEventDispatcher";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { SessionFinaliseReport } from "@voltis/modules/Session/Types/SessionFinaliseReport";
+import type { AuthLifecycle } from "#voltis/modules/Auth/AuthLifecycle";
+import { ImpersonationEndReason } from "#voltis/modules/Auth/Enums/ImpersonationEndReason";
+import { SignInMethod } from "#voltis/modules/Auth/Enums/SignInMethod";
+import { SignOutReason } from "#voltis/modules/Auth/Enums/SignOutReason";
+import { ImpersonationEndedEvent } from "#voltis/modules/Auth/Events/ImpersonationEndedEvent";
+import { ImpersonationStartedEvent } from "#voltis/modules/Auth/Events/ImpersonationStartedEvent";
+import { UserSignedInEvent } from "#voltis/modules/Auth/Events/UserSignedInEvent";
+import { UserSignedOutEvent } from "#voltis/modules/Auth/Events/UserSignedOutEvent";
+import type { ImpersonationChange } from "#voltis/modules/Auth/Types/ImpersonationChange";
+import type { FrameworkEventDispatcher } from "#voltis/modules/Events/FrameworkEventDispatcher";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { SessionFinaliseReport } from "#voltis/modules/Session/Types/SessionFinaliseReport";
 
 /**
  * Reports a sign-in, a sign-out, and the start and the end of signing

@@ -1,6 +1,6 @@
-import type { MailAddress } from "@voltis/modules/Mail/Types/MailAddress";
-import type { MailHeader } from "@voltis/modules/Mail/Types/MailHeader";
-import type { MailPreviewFile } from "@voltis/modules/Mail/Types/MailPreviewFile";
+import type { MailAddress } from "#voltis/modules/Mail/Types/MailAddress";
+import type { MailHeader } from "#voltis/modules/Mail/Types/MailHeader";
+import type { MailPreviewFile } from "#voltis/modules/Mail/Types/MailPreviewFile";
 
 /**
  * What `preview()` resolves with: a mail built exactly as `send()` would

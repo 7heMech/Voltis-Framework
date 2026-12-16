@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
-import type { Pbkdf2Config } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
+import { Pbkdf2Driver } from "#voltis/modules/Hashing/Drivers/Pbkdf2Driver";
+import type { Pbkdf2Config } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 function makeDriver(overrides: Partial<Pbkdf2Config> = {}): Pbkdf2Driver
 {

@@ -1,12 +1,12 @@
-import { RequestOwnedPlainDataRefusal } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedPlainDataRefusal";
-import { TemporalPlainDataExtension } from "@voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
-import { JobPayloadError } from "@voltis/modules/Job/Errors/JobPayloadError";
-import { PlainDataError } from "@voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
-import { PlainDataCodec } from "@voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
-import type { JobPayloadRefusalReason } from "@voltis/modules/Job/Types/JobPayloadRefusalReason";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { QueuedWorkKind } from "@voltis/modules/Job/Types/QueuedWorkKind";
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import { RequestOwnedPlainDataRefusal } from "#voltis/modules/Database/Orm/UnitOfWork/RequestOwnedPlainDataRefusal";
+import { TemporalPlainDataExtension } from "#voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
+import { JobPayloadError } from "#voltis/modules/Job/Errors/JobPayloadError";
+import { PlainDataError } from "#voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
+import { PlainDataCodec } from "#voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
+import type { JobPayloadRefusalReason } from "#voltis/modules/Job/Types/JobPayloadRefusalReason";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { QueuedWorkKind } from "#voltis/modules/Job/Types/QueuedWorkKind";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
 
 /**
  * The boundary a job's data crosses: what a job is queued with, and what

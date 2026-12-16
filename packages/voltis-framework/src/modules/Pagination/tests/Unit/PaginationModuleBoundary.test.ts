@@ -22,8 +22,8 @@ const MODULES_ROOT = new URL("../../../", import.meta.url).pathname;
 const PAGINATION_ROOT = join(MODULES_ROOT, "Pagination");
 const HTTP_ROOT = join(MODULES_ROOT, "Http");
 
-const DATABASE_IMPORT_PREFIX = "@voltis/modules/Database/";
-const PAGINATION_IMPORT_PREFIX = "@voltis/modules/Pagination/";
+const DATABASE_IMPORT_PREFIX = "#voltis/modules/Database/";
+const PAGINATION_IMPORT_PREFIX = "#voltis/modules/Pagination/";
 
 function collectSourceFiles(directory: string): string[]
 {

@@ -91,7 +91,7 @@ Which listeners are wired, the order they run in and what a commit releases are 
 
 ```typescript
 // Illustrative — a test that boots the app, with InMemoryLoyaltyLedger bound as a singleton
-const application = new Application({ basePath: appRoot });
+const application = createApplication(appRoot);
 
 await application.boot();
 await Events.dispatch(new OrderPlacedEvent('order-1', 7));
@@ -103,7 +103,7 @@ expect(ledger.awards).toHaveLength(1);
 await application.shutdown();
 ```
 
-Listeners cannot be added after boot, so the seam is a contract your listener injects: bind a fake for it, as a singleton, in `register()`.
+Boot through `createApplication()`, from the app's `bootstrap/App.ts`, so the app runs with its own kernels, as it does in production ([Testing your app](../testing/index.md)). Listeners cannot be added after boot, so the seam is a contract your listener injects: bind a fake for it, as a singleton, in `register()`.
 
 A listener that sends mail injects `MailManager`, which has no fake yet: [Mail — Testing](../mail/testing.md) has what can be checked today.
 

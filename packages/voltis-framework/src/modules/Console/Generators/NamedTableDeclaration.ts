@@ -1,13 +1,13 @@
 import { basename as basenamePath } from "node:path";
 
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { TableDeclarationNaming } from "@voltis/modules/Console/Generators/TableDeclarationNaming";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import type { ParsedArgumentValue } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
-import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { InvalidGeneratorNameError } from "#voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { TableDeclarationNaming } from "#voltis/modules/Console/Generators/TableDeclarationNaming";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import type { ParsedArgumentValue } from "#voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { TableDefinition } from "#voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * The table declaration a generator's `--table` option names —

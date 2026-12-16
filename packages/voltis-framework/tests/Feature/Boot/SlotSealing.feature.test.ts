@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
-import { Hash } from "@voltis/modules/Hashing/Hash";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { SlotSealedError } from "#voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { Hash } from "#voltis/modules/Hashing/Hash";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `env.schema.ts` (the base carries none).
-import { defineEnvSchema } from "@voltis/modules/Config/Env/EnvSchema";
+import { defineEnvSchema } from "#voltis/modules/Config/Env/EnvSchema";
 
 // Every setting the signal-shutdown feature tests turn is declared here so the
 // spawning test can set it in the child process's environment. `env()` only

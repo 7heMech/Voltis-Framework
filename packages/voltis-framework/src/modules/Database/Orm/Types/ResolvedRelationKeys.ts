@@ -1,4 +1,4 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
 
 /**
  * Which columns a relation matches rows by, once its foreign keys are

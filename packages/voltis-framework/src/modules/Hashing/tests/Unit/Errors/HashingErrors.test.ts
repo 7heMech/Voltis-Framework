@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
-import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
-import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
-import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
-import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { createWrittenTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { CalibrationFailedError } from "#voltis/modules/Hashing/Errors/CalibrationFailedError";
+import { HashingConfigMissingError } from "#voltis/modules/Hashing/Errors/HashingConfigMissingError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
+import { InvalidEncodingError } from "#voltis/modules/Hashing/Errors/InvalidEncodingError";
+import { InvalidHashFormatError } from "#voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { UnsupportedAlgorithmError } from "#voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { createWrittenTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("Hashing module errors", () => {
     describe("the family base — HashingError", () => {

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventProtocol } from "@voltis/modules/Events/EventProtocol";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { DomainEventNotReleasedError } from "#voltis/modules/Domain/Errors/DomainEventNotReleasedError";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { DomainEventProtocol } from "#voltis/modules/Domain/Internal/DomainEventProtocol";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventProtocol } from "#voltis/modules/Events/EventProtocol";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * How a commit reaches an aggregate's domain events without the

@@ -1,13 +1,13 @@
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import { UnsafeInputKeyException } from "@voltis/modules/Http/Exceptions/UnsafeInputKeyException";
-import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import { UnsafeInputKeyException } from "#voltis/modules/Http/Exceptions/UnsafeInputKeyException";
+import type { InputTransformRunner } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { RequestValidation } from "#voltis/modules/Validation/Request/RequestValidation";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * Every view of a request's input refuses a key that would change an

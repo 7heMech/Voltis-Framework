@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, test } from "bun:test";
 
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LiveSessionStore } from "@voltis/modules/Testing/Internal/Session/LiveSessionStore";
-import { runSessionDriverContract } from "@voltis/modules/Testing/Internal/Session/SessionDriverContract";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LiveSessionStore } from "#voltis/modules/Testing/Internal/Session/LiveSessionStore";
+import { runSessionDriverContract } from "#voltis/modules/Testing/Internal/Session/SessionDriverContract";
 
 // This file binds the session driver contract to the database driver, on
 // real Postgres: its cases are the contract's own, the same ones

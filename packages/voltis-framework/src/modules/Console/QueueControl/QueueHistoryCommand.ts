@@ -1,8 +1,8 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { JobProtocol } from "@voltis/modules/Job/JobProtocol";
-import type { DatabaseJobHistory } from "@voltis/modules/Queue/History/DatabaseJobHistory";
-import { QualifiedJobName } from "@voltis/modules/Queue/History/QualifiedJobName";
-import { QueueManager } from "@voltis/modules/Queue/QueueManager";
+import { Command } from "#voltis/modules/Console/Command";
+import { JobProtocol } from "#voltis/modules/Job/JobProtocol";
+import type { DatabaseJobHistory } from "#voltis/modules/Queue/History/DatabaseJobHistory";
+import { QualifiedJobName } from "#voltis/modules/Queue/History/QualifiedJobName";
+import { QueueManager } from "#voltis/modules/Queue/QueueManager";
 
 /**
  * The shared base of the commands that read and change a database queue

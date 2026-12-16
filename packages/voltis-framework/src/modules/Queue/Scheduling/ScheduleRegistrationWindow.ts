@@ -1,7 +1,7 @@
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { ScheduleDefinitionError } from "@voltis/modules/Queue/Errors/ScheduleDefinitionError";
-import { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import type { ScheduleRegistrationRoutines } from "@voltis/modules/Queue/Scheduling/Types/ScheduleRegistrationRoutines";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { ScheduleDefinitionError } from "#voltis/modules/Queue/Errors/ScheduleDefinitionError";
+import { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import type { ScheduleRegistrationRoutines } from "#voltis/modules/Queue/Scheduling/Types/ScheduleRegistrationRoutines";
 
 /**
  * The handle `QueueManager.openScheduleRegistration()` returns, once per

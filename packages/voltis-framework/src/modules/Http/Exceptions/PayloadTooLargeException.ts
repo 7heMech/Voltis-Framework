@@ -1,6 +1,6 @@
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { HttpExceptionOptions } from "@voltis/modules/Http/Types/HttpExceptionOptions";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { HttpExceptionOptions } from "#voltis/modules/Http/Types/HttpExceptionOptions";
 
 /**
  * Thrown when an incoming request body exceeds the effective body-size

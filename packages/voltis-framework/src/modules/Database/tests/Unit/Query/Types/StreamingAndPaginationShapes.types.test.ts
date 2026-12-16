@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { LinkedOffsetPage as LinkedOffsetPageClass } from "@voltis/modules/Pagination/LinkedOffsetPage";
-import { LinkedPage as LinkedPageClass } from "@voltis/modules/Pagination/LinkedPage";
-import { OffsetPage as OffsetPageClass } from "@voltis/modules/Pagination/OffsetPage";
-import { Page as PageClass } from "@voltis/modules/Pagination/Page";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { LinkedOffsetPage as LinkedOffsetPageClass } from "#voltis/modules/Pagination/LinkedOffsetPage";
+import { LinkedPage as LinkedPageClass } from "#voltis/modules/Pagination/LinkedPage";
+import { OffsetPage as OffsetPageClass } from "#voltis/modules/Pagination/OffsetPage";
+import { Page as PageClass } from "#voltis/modules/Pagination/Page";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The streaming and pagination surfaces. A page is public API a client

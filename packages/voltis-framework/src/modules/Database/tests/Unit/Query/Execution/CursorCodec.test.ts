@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { CursorPayload } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { CursorCodec } from "#voltis/modules/Database/Query/Execution/CursorCodec";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { CursorPayload } from "#voltis/modules/Database/Query/Execution/Types/CursorPayload";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Minting and reading keyset cursors. Two contracts run through every

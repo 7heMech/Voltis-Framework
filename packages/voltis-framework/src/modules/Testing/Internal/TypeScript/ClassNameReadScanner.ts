@@ -27,7 +27,9 @@ export type ClassNameRead = {
  *
  * One program is built over the files, resolving their imports through
  * the tsconfig given, so a scan costs a compiler start-up: a suite over
- * real source puts its case behind the slow-test gate.
+ * real source puts its case behind the slow-test gate. A file with an
+ * import that does not resolve is refused, since a class imported
+ * through it would have no type for the scan to judge by.
  */
 export class ClassNameReadScanner
 {
@@ -69,6 +71,8 @@ export class ClassNameReadScanner
             throw new Error(`The scan reached no source file at '${filePath}'.`);
         }
 
+        ClassNameReadScanner.requireEveryImportResolves(program, checker, sourceFile, filePath);
+
         const reads: ClassNameRead[] = [];
         const visitNode = (node: ts.Node): void =>
         {
@@ -89,6 +93,50 @@ export class ClassNameReadScanner
         visitNode(sourceFile);
 
         return reads;
+    }
+
+    /**
+     * Refuses a file with an import that does not resolve. A read counts
+     * by the type of what it reads from, and a class imported from a
+     * module the program cannot find has no type, so every read of its
+     * name would be passed over and the scan would report none.
+     */
+    private static requireEveryImportResolves(program: ts.Program, checker: ts.TypeChecker, sourceFile: ts.SourceFile, filePath: string): void
+    {
+        for (const statement of sourceFile.statements)
+        {
+            const moduleSpecifier = ClassNameReadScanner.moduleSpecifierOf(statement);
+
+            if (moduleSpecifier === null || checker.getSymbolAtLocation(moduleSpecifier) !== undefined)
+            {
+                continue;
+            }
+
+            // A file with no import or export of its own has no module
+            // symbol, so the compiler's resolver says whether it was found.
+            const resolution = ts.resolveModuleName(moduleSpecifier.text, sourceFile.fileName, program.getCompilerOptions(), ts.sys);
+
+            if (resolution.resolvedModule === undefined)
+            {
+                throw new Error(
+                    `The scan cannot judge '${filePath}': its import '${moduleSpecifier.text}' does not resolve, ` +
+                    "so a class imported through it has no type and a read of its name would not be counted."
+                );
+            }
+        }
+    }
+
+    /** The module an import or a re-export names, or `null` for any other statement. */
+    private static moduleSpecifierOf(statement: ts.Statement): ts.StringLiteralLike | null
+    {
+        if ((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
+            && statement.moduleSpecifier !== undefined
+            && ts.isStringLiteralLike(statement.moduleSpecifier))
+        {
+            return statement.moduleSpecifier;
+        }
+
+        return null;
     }
 
     /**

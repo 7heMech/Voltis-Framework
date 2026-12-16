@@ -1,5 +1,5 @@
-import type { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import type { RoutePatternSegment } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+import type { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import type { RoutePatternSegment } from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
 
 /**
  * A single addressable route in the {@link NamedRouteRegistry}: its resolved

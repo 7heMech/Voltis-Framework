@@ -210,7 +210,7 @@ When `/data/users/me` cannot be read, because the server is down, too slow or fa
 
 ## The set-up guide
 
-Until sign-in is set up, the pages with a sign-in field show the steps that are left, with the command for each, read from `GET /data/users/setup`, which answers [`Auth.installationStatus()`](./setting-up.md#is-it-set-up). It exists in development only: its route is not registered in production, and a production build holds none of the guide, so there is nothing of it to remove before you launch. Its own file, `modules/Users/resources/pages/AuthSetupGuide.vue`, lists every piece, for the day you delete it.
+Until sign-in is set up, the pages with a sign-in field show the steps that are left, with the command for each, read from `GET /data/users/setup`, which answers [`Auth.installationStatus()`](./setting-up.md#is-it-set-up). It exists in development only: its route is not registered in production, and a production build holds none of the guide, so nothing of it reaches a visitor. Once sign-in is set up its code is no longer needed, and the starter marks each piece `TODO (before launch)` to delete. Its own file, `modules/Users/resources/pages/AuthSetupGuide.vue`, lists every piece.
 
 ---
 

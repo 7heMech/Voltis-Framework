@@ -1,6 +1,6 @@
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { controllerStub } from "@voltis/modules/Console/Generators/Stubs/controllerStub";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { controllerStub } from "#voltis/modules/Console/Generators/Stubs/controllerStub";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:controller` — scaffolds a controller into

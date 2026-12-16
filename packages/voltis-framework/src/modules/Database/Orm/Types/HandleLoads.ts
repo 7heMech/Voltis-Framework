@@ -1,5 +1,5 @@
-import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
-import type { LoadsOfSteps } from "@voltis/modules/Database/Orm/Types/LoadsOfSteps";
+import type { AnyLoadStep } from "#voltis/modules/Database/Orm/Types/LoadStep";
+import type { LoadsOfSteps } from "#voltis/modules/Database/Orm/Types/LoadsOfSteps";
 
 /** A union of object types as their intersection. */
 type IntersectionOf<Union> = (Union extends unknown ? (value: Union) => void : never) extends (value: infer Intersection) => void

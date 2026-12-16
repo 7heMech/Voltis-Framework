@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { KeyFingerprint } from "#voltis/modules/Encryption/Internal/KeyFingerprint";
 
 describe("KeyFingerprint", () =>
 {

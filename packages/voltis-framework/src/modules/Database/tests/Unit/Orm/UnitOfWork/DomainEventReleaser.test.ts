@@ -1,34 +1,34 @@
 import { describe, expect, test } from "bun:test";
 
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
-import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
-import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
-import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import { DomainEventNotReleasedError } from "@voltis/modules/Domain/Errors/DomainEventNotReleasedError";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventPayloadError } from "@voltis/modules/Events/Errors/EventPayloadError";
-import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { PersistenceRegistry } from "#voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { RequestOwnedObjectMarker } from "#voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
+import { RollbackJournal } from "#voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import { ScopeEndReporter } from "#voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { DomainEventNotReleasedError } from "#voltis/modules/Domain/Errors/DomainEventNotReleasedError";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventPayloadError } from "#voltis/modules/Events/Errors/EventPayloadError";
+import { InvalidEventError } from "#voltis/modules/Events/Errors/InvalidEventError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     AuditNoteRepository,
     Basket,
     BasketCreated,
     BasketRenamed,
     BasketReportedEvent,
-} from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import type { CommitEventCapture } from "@voltis/modules/Database/Orm/Types/CommitEventCapture";
-import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
-import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { DomainEventReleaser } from "@voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+} from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import type { CommitEventCapture } from "#voltis/modules/Database/Orm/Types/CommitEventCapture";
+import type { CommitPlan } from "#voltis/modules/Database/Orm/Types/CommitPlan";
+import type { PersistenceBinding } from "#voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { DomainEventReleaser } from "#voltis/modules/Database/Orm/UnitOfWork/DomainEventReleaser";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * The releaser on its own, with the commit's verdicts handed to it: what

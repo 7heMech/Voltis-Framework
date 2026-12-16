@@ -1,6 +1,6 @@
-import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
-import { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
-import type { WrittenLogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { FormatterContract } from "#voltis/modules/Logging/Contracts/FormatterContract";
+import { LogMessageSanitiser } from "#voltis/modules/Logging/LogMessageSanitiser";
+import type { WrittenLogRecord } from "#voltis/modules/Logging/LogRecord";
 
 /**
  * Single JSON object per record, suitable for log aggregators (Datadog, Loki,

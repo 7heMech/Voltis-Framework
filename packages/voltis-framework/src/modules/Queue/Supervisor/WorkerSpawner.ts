@@ -1,4 +1,4 @@
-import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
+import { ExitSignalName } from "#voltis/modules/Server/Instance/ExitSignalName";
 
 /** How a worker process ended. */
 export type WorkerProcessExit = {

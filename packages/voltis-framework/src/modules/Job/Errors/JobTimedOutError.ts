@@ -1,4 +1,4 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
 
 /**
  * The failure a job's attempt ends with when it passes its timeout. It

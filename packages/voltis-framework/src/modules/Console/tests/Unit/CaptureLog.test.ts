@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 
-import { CaptureLog } from "@voltis/modules/Console/ServerControl/CaptureLog";
+import { CaptureLog } from "#voltis/modules/Console/ServerControl/CaptureLog";
 
 /**
  * `CaptureLog` is where a detached process's raw stdout and stderr go:

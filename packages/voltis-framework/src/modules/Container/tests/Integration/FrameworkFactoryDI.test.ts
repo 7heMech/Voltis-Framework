@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { FactoryResolutionContext } from "#voltis/modules/Container/Types/ServiceFactory";
 import {
     createTestServiceContainer,
     createTestServiceContainerWith,
-} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+} from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 

@@ -1,5 +1,5 @@
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { canonicalKey } from "@voltis/modules/Validation/Internal/canonicalKey";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { canonicalKey } from "#voltis/modules/Validation/Internal/canonicalKey";
 
 /**
  * Array-level rules for `ArrayField`. These run AFTER per-item

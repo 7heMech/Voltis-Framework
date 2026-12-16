@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { Page } from "@voltis/modules/Pagination/Page";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordingQueryTarget, WALKING_ARCHIVE_COLUMNS, archiveRow, driverResult, idsOf, walkingArchiveTarget } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { archive, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies, withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import { CursorDirectionError } from "#voltis/modules/Database/Errors/CursorDirectionError";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { InvalidCursorError } from "#voltis/modules/Database/Errors/InvalidCursorError";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { Page } from "#voltis/modules/Pagination/Page";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, WALKING_ARCHIVE_COLUMNS, archiveRow, driverResult, idsOf, walkingArchiveTarget } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { archive, posts, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies, withEncryption } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makePaginationSettings } from "#voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * `paginate()` walks by keyset and mints a cursor for each edge of the

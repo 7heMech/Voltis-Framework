@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { CookieProtection } from "#voltis/modules/Http/Cookies/Enums/CookieProtection";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 
 // Unit coverage for HttpResponse's cookie surface — the pure queue behaviour
 // only (cookie / expireCookie / queuedCookies / reset). No encryption, signing,

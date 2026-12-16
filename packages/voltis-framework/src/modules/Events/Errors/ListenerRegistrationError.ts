@@ -1,5 +1,5 @@
-import { EventsError } from "@voltis/modules/Events/Errors/EventsError";
-import type { ListenerRegistrationReason } from "@voltis/modules/Events/Types/ListenerRegistrationReason";
+import { EventsError } from "#voltis/modules/Events/Errors/EventsError";
+import type { ListenerRegistrationReason } from "#voltis/modules/Events/Types/ListenerRegistrationReason";
 
 /**
  * Thrown at boot when a module makes a registration the event system

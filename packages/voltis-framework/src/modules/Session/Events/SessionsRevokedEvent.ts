@@ -1,5 +1,5 @@
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import type { SessionRevocationScope } from "@voltis/modules/Session/Types/SessionRevocationScope";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import type { SessionRevocationScope } from "#voltis/modules/Session/Types/SessionRevocationScope";
 
 /**
  * Sessions were revoked: deleted from the store by something other than

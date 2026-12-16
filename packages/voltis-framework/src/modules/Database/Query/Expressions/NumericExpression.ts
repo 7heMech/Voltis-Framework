@@ -1,13 +1,13 @@
-import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
-import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { NumericOperators } from "@voltis/modules/Database/Query/Expressions/Types/NumericOperators";
-import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
+import { BinaryOperator } from "#voltis/modules/Database/Query/Ast/BinaryOperator";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { BooleanExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { SqlTypeNodeFactory } from "#voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import { UnaryOperator } from "#voltis/modules/Database/Query/Ast/UnaryOperator";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { NumericOperators } from "#voltis/modules/Database/Query/Expressions/Types/NumericOperators";
+import type { OrderedOperators } from "#voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
 
 /** `.asNumber()` turns a string-typed numeric result into `number`, keeping `| null`. */
 type NumberDecoded<Type> = Type extends string ? number : Type;

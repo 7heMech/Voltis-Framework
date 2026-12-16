@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { LaunchReport } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
-import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { LaunchReport } from "#voltis/modules/Console/ServerControl/DetachedServerLauncher";
+import { LaunchReportRenderer } from "#voltis/modules/Console/ServerControl/LaunchReportRenderer";
+import type { ServerProbeResult } from "#voltis/modules/Console/ServerControl/ServerHttpProbe";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 /**
  * `LaunchReportRenderer` turns a `LaunchReport` into terminal output and an

@@ -1,4 +1,4 @@
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
 
 /** What one argument of `coalesce` / `greatest` / `least` contributes to the result type: an expression its own type, a plain value itself. */
 export type AlternativeType<Alternative> = Alternative extends { readonly $type: infer Type } ? NonNullable<Type> : Alternative;

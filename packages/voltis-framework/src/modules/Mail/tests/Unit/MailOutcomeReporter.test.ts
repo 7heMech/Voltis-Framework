@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { JobTimedOutError } from "@voltis/modules/Job/Errors/JobTimedOutError";
-import { JobWorkerLostError } from "@voltis/modules/Job/Errors/JobWorkerLostError";
-import type { WorkerLossReason } from "@voltis/modules/Job/Types/WorkerLossReason";
-import { MailFailureReason } from "@voltis/modules/Mail/Enums/MailFailureReason";
-import { MailContentProblem } from "@voltis/modules/Mail/Enums/MailContentProblem";
-import { MailContentError } from "@voltis/modules/Mail/Errors/MailContentError";
-import { MailRejectedError } from "@voltis/modules/Mail/Errors/MailRejectedError";
-import { MailTransportError } from "@voltis/modules/Mail/Errors/MailTransportError";
-import { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
-import { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailOutcome } from "@voltis/modules/Mail/Types/MailOutcome";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { MailEventRecording } from "@voltis/modules/Testing/Internal/Mail/MailEventRecording";
+import { JobTimedOutError } from "#voltis/modules/Job/Errors/JobTimedOutError";
+import { JobWorkerLostError } from "#voltis/modules/Job/Errors/JobWorkerLostError";
+import type { WorkerLossReason } from "#voltis/modules/Job/Types/WorkerLossReason";
+import { MailFailureReason } from "#voltis/modules/Mail/Enums/MailFailureReason";
+import { MailContentProblem } from "#voltis/modules/Mail/Enums/MailContentProblem";
+import { MailContentError } from "#voltis/modules/Mail/Errors/MailContentError";
+import { MailRejectedError } from "#voltis/modules/Mail/Errors/MailRejectedError";
+import { MailTransportError } from "#voltis/modules/Mail/Errors/MailTransportError";
+import { MailHistory } from "#voltis/modules/Mail/History/MailHistory";
+import { MailOutcomeReporter } from "#voltis/modules/Mail/Internal/MailOutcomeReporter";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailOutcome } from "#voltis/modules/Mail/Types/MailOutcome";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { MailEventRecording } from "#voltis/modules/Testing/Internal/Mail/MailEventRecording";
 
 /**
  * How a failed mail's reason is read, and what of the failure its event

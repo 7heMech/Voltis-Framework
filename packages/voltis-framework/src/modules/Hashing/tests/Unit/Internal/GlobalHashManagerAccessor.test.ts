@@ -5,8 +5,8 @@ import {
     hasGlobalHashManager,
     resetGlobalHashManager,
     setGlobalHashManager,
-} from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+} from "#voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 // A bare stub — the accessor only stores and returns the reference,
 // so we don't need a real HashManager here.

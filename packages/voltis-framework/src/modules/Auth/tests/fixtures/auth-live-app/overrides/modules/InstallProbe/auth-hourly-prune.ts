@@ -1,6 +1,6 @@
 // Composed over `queue-live-app` as `config/auth.ts`.
-import type { AuthConfigShape } from "@voltis/modules/Auth/Config/AuthConfig";
-import { Duration } from "@voltis/modules/DateTime/Duration";
+import type { AuthConfigShape } from "#voltis/modules/Auth/Config/AuthConfig";
+import { Duration } from "#voltis/modules/DateTime/Duration";
 
 /**
  * The live fixture's auth, with the hourly prune of expired links and

@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { InvalidMethodSpoofingSettingError } from "@voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { FormMethodOverride } from "@voltis/modules/Http/FormMethodOverride";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { clearGlobalConfigState, installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { InvalidMethodSpoofingSettingError } from "#voltis/modules/Http/Config/InvalidMethodSpoofingSettingError";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { FormMethodOverride } from "#voltis/modules/Http/FormMethodOverride";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { clearGlobalConfigState, installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * With `http.allowMethodSpoofing` on, a form's POST is handled as the

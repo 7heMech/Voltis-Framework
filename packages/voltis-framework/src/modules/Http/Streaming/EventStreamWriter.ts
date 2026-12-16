@@ -1,7 +1,7 @@
-import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
-import { ServerSentEvent } from "@voltis/modules/Http/Streaming/ServerSentEvent";
-import type { ServerSentEventOptions } from "@voltis/modules/Http/Streaming/ServerSentEvent";
-import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
+import type { StreamedResponseBody } from "#voltis/modules/Http/Streaming/StreamedResponseBody";
+import { ServerSentEvent } from "#voltis/modules/Http/Streaming/ServerSentEvent";
+import type { ServerSentEventOptions } from "#voltis/modules/Http/Streaming/ServerSentEvent";
+import { EventStreamClosedError } from "#voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
 
 /**
  * The server-sent event writer handed to a `response.eventStream()`

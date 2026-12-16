@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import { IdentityGeneration } from "#voltis/modules/Database/Types/IdentityGeneration";
 
 /**
  * How an identity column takes its value. The choice decides the

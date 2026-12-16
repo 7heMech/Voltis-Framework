@@ -1,5 +1,5 @@
-import type { VerificationCodeState } from "@voltis/modules/Auth/Enums/VerificationCodeState";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { VerificationCodeState } from "#voltis/modules/Auth/Enums/VerificationCodeState";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * How a user's verification code stands, as

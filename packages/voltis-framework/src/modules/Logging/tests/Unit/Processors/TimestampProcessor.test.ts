@@ -2,8 +2,8 @@ import { Instant } from "voltis/datetime";
 
 import { describe, expect, test } from "bun:test";
 
-import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { TimestampProcessor } from "#voltis/modules/Logging/Processors/TimestampProcessor";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 describe("TimestampProcessor", () => {
     test("attaches a numeric high-resolution timestamp under extra.tsHiRes", () => {

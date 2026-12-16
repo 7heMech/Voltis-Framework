@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 /** How an event stream ended: everything its body held, whether it closed cleanly rather than with an error, and when the end was read. */
 export type LiveEventStreamEnding = {

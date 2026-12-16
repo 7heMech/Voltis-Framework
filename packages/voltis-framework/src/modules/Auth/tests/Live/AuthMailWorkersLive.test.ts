@@ -1,28 +1,28 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { VerificationCodeFormat } from "@voltis/modules/Auth/Codes/VerificationCodeFormat";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { InvalidVerificationCodeException } from "@voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
-import { AuthLinkTokenFormat } from "@voltis/modules/Auth/Links/AuthLinkTokenFormat";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { Application } from "@voltis/modules/System/Application";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { ComposedAuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveStore } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import type { StoredAuthRow } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { AuthMailReading } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import type { ReadAuthMail } from "@voltis/modules/Testing/Internal/Auth/AuthMailReading";
-import { QueuedAuthMailJobs } from "@voltis/modules/Testing/Internal/Auth/QueuedAuthMailJobs";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { VerificationCodeFormat } from "#voltis/modules/Auth/Codes/VerificationCodeFormat";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { InvalidVerificationCodeException } from "#voltis/modules/Auth/Exceptions/InvalidVerificationCodeException";
+import { AuthLinkTokenFormat } from "#voltis/modules/Auth/Links/AuthLinkTokenFormat";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { Application } from "#voltis/modules/System/Application";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { ComposedAuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveStore } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import type { StoredAuthRow } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { AuthMailReading } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import type { ReadAuthMail } from "#voltis/modules/Testing/Internal/Auth/AuthMailReading";
+import { QueuedAuthMailJobs } from "#voltis/modules/Testing/Internal/Auth/QueuedAuthMailJobs";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * Auth email queued on the database connection and sent by real

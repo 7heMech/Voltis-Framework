@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { LastResortErrorWriter } from "@voltis/modules/Logging/LastResortErrorWriter";
+import { LastResortErrorWriter } from "#voltis/modules/Logging/LastResortErrorWriter";
 
 /**
  * The one line the framework writes to stderr when a failure cannot be

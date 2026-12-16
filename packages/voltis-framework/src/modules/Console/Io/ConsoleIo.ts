@@ -1,15 +1,15 @@
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { BoxRenderer, type BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
-import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
-import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
-import { OutputStream } from "@voltis/modules/Console/Io/OutputStream";
-import { ProgressBar, type ProgressHandle } from "@voltis/modules/Console/Io/ProgressBar";
-import { Spinner, type SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
-import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
-import { TableRenderer, type TableRenderOptions } from "@voltis/modules/Console/Io/TableRenderer";
-import { TaskList, TaskListRenderMode, type ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { VoltisBanner } from "@voltis/modules/Console/Io/VoltisBanner";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { BoxRenderer, type BoxLine } from "#voltis/modules/Console/Io/BoxRenderer";
+import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import type { OutputPreferences } from "#voltis/modules/Console/Io/OutputPreferences";
+import { OutputStream } from "#voltis/modules/Console/Io/OutputStream";
+import { ProgressBar, type ProgressHandle } from "#voltis/modules/Console/Io/ProgressBar";
+import { Spinner, type SpinnerHandle } from "#voltis/modules/Console/Io/Spinner";
+import { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
+import { TableRenderer, type TableRenderOptions } from "#voltis/modules/Console/Io/TableRenderer";
+import { TaskList, TaskListRenderMode, type ConsoleTask } from "#voltis/modules/Console/Io/TaskList";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { VoltisBanner } from "#voltis/modules/Console/Io/VoltisBanner";
 import {
     ConsolePrompter,
     type AskOptions,
@@ -17,7 +17,7 @@ import {
     type ConfirmOptions,
     type MultipleChoiceConfig,
     type SingleChoiceConfig,
-} from "@voltis/modules/Console/Prompts/ConsolePrompter";
+} from "#voltis/modules/Console/Prompts/ConsolePrompter";
 
 export type ConsoleIoStreams = {
     readonly stdout: NodeJS.WriteStream;

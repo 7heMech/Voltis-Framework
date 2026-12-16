@@ -1,4 +1,4 @@
-import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 /**
  * An independent copy of a route's middleware holder — group inheritance

@@ -1,5 +1,5 @@
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import { StringPatterns } from "#voltis/modules/Validation/Internal/StringPatterns";
 
 /**
  * Password-strength rules for `PasswordField`. Length minimum is reused

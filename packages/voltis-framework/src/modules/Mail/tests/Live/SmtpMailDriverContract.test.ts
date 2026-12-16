@@ -1,13 +1,13 @@
 import { beforeAll, test } from "bun:test";
 
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailEncryption } from "@voltis/modules/Mail/Enums/MailEncryption";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import type { LocalSmtpServerOptions } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { runMailDriverContract } from "@voltis/modules/Testing/Internal/Mail/MailDriverContract";
-import type { MailDriverUnderContract } from "@voltis/modules/Testing/Internal/Mail/MailDriverContract";
-import { TestCertificate } from "@voltis/modules/Testing/Internal/Mail/TestCertificate";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailEncryption } from "#voltis/modules/Mail/Enums/MailEncryption";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import type { LocalSmtpServerOptions } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { runMailDriverContract } from "#voltis/modules/Testing/Internal/Mail/MailDriverContract";
+import type { MailDriverUnderContract } from "#voltis/modules/Testing/Internal/Mail/MailDriverContract";
+import { TestCertificate } from "#voltis/modules/Testing/Internal/Mail/TestCertificate";
 
 /**
  * The SMTP driver held to the mail driver contract, against a mail server

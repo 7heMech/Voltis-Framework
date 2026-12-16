@@ -1,10 +1,10 @@
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { ConnectionTargetResolution } from "@voltis/modules/Database/Types/ConnectionTargetResolution";
-import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { FakeDriverConnectionOptions } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { ConnectionTargetResolution } from "#voltis/modules/Database/Types/ConnectionTargetResolution";
+import type { DatabaseDriver } from "#voltis/modules/Database/Drivers/DatabaseDriver";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { FakeDriverConnectionOptions } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 export type FakeDriverOptions = {
     /** Options every fake connection is built with. */

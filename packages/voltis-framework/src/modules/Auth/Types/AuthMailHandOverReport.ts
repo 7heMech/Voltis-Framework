@@ -1,5 +1,5 @@
-import type { AuthMailHandOverOutcome } from "@voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
-import type { AuthMailNotSentError } from "@voltis/modules/Auth/Errors/AuthMailNotSentError";
+import type { AuthMailHandOverOutcome } from "#voltis/modules/Auth/Enums/AuthMailHandOverOutcome";
+import type { AuthMailNotSentError } from "#voltis/modules/Auth/Errors/AuthMailNotSentError";
 
 /**
  * What `AuthMailOutbox.handOver()` answers: the hand-over's `outcome`,

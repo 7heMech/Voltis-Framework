@@ -1,4 +1,4 @@
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 
 /**
  * Validate that an exception handler's `render()` returned the exact

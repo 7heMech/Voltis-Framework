@@ -1,4 +1,4 @@
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
 
 /**
  * Thrown when a cookie's resolved attributes are internally inconsistent —

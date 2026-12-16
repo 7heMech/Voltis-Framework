@@ -2,31 +2,32 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { ViewStackReason } from "@voltis/modules/View/Enums/ViewStackReason";
-import { AssetEntryNotFoundError } from "@voltis/modules/View/Errors/AssetEntryNotFoundError";
-import { AssetManifestInvalidError } from "@voltis/modules/View/Errors/AssetManifestInvalidError";
-import { AssetManifestMissingError } from "@voltis/modules/View/Errors/AssetManifestMissingError";
-import { InvalidAttributeNameError } from "@voltis/modules/View/Errors/InvalidAttributeNameError";
-import { InvalidRawHtmlError } from "@voltis/modules/View/Errors/InvalidRawHtmlError";
-import { InvalidRenderableError } from "@voltis/modules/View/Errors/InvalidRenderableError";
-import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
-import { InvalidSanitisationPolicyError } from "@voltis/modules/View/Errors/InvalidSanitisationPolicyError";
-import { InvalidStyleDeclarationError } from "@voltis/modules/View/Errors/InvalidStyleDeclarationError";
-import { InvalidSanitiserInputError } from "@voltis/modules/View/Errors/InvalidSanitiserInputError";
-import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { UnhandledTemplateStateError } from "@voltis/modules/View/Errors/UnhandledTemplateStateError";
-import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
-import { ViewError } from "@voltis/modules/View/Errors/ViewError";
-import { ViewHelperUnavailableError } from "@voltis/modules/View/Errors/ViewHelperUnavailableError";
-import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
-import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
-import { ViewStackError } from "@voltis/modules/View/Errors/ViewStackError";
-import { InvalidVitePluginOptionsError } from "@voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
-import { ServerImportInBrowserCodeError } from "@voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
-import { UnusableDevelopmentServerAddressError } from "@voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { ViewStackReason } from "#voltis/modules/View/Enums/ViewStackReason";
+import { AssetEntryNotFoundError } from "#voltis/modules/View/Errors/AssetEntryNotFoundError";
+import { AssetManifestInvalidError } from "#voltis/modules/View/Errors/AssetManifestInvalidError";
+import { AssetManifestMissingError } from "#voltis/modules/View/Errors/AssetManifestMissingError";
+import { InvalidAttributeNameError } from "#voltis/modules/View/Errors/InvalidAttributeNameError";
+import { InvalidRawHtmlError } from "#voltis/modules/View/Errors/InvalidRawHtmlError";
+import { InvalidRenderableError } from "#voltis/modules/View/Errors/InvalidRenderableError";
+import { InvalidRenderResultError } from "#voltis/modules/View/Errors/InvalidRenderResultError";
+import { InvalidSanitisationPolicyError } from "#voltis/modules/View/Errors/InvalidSanitisationPolicyError";
+import { InvalidStyleDeclarationError } from "#voltis/modules/View/Errors/InvalidStyleDeclarationError";
+import { InvalidSanitiserInputError } from "#voltis/modules/View/Errors/InvalidSanitiserInputError";
+import { JsonDataBlockError } from "#voltis/modules/View/Errors/JsonDataBlockError";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { UnhandledTemplateStateError } from "#voltis/modules/View/Errors/UnhandledTemplateStateError";
+import { UnrenderableValueError } from "#voltis/modules/View/Errors/UnrenderableValueError";
+import { ViewError } from "#voltis/modules/View/Errors/ViewError";
+import { ViewHelperUnavailableError } from "#voltis/modules/View/Errors/ViewHelperUnavailableError";
+import { ViewKindMismatchError } from "#voltis/modules/View/Errors/ViewKindMismatchError";
+import { ViewNestingError } from "#voltis/modules/View/Errors/ViewNestingError";
+import { ViewStackError } from "#voltis/modules/View/Errors/ViewStackError";
+import { InvalidVitePluginOptionsError } from "#voltis/modules/View/Vite/Errors/InvalidVitePluginOptionsError";
+import { ServerFileInBrowserBuildError } from "#voltis/modules/View/Vite/Errors/ServerFileInBrowserBuildError";
+import { ServerImportInBrowserCodeError } from "#voltis/modules/View/Vite/Errors/ServerImportInBrowserCodeError";
+import { UnusableDevelopmentServerAddressError } from "#voltis/modules/View/Vite/Errors/UnusableDevelopmentServerAddressError";
 
 /**
  * Every error the View module throws, as a catalogue: each extends
@@ -56,6 +57,7 @@ const CATALOGUE: readonly (readonly [fileName: string, error: ViewError & { read
     ["ViewNestingError", new ViewNestingError("o", 200, { cause: CAUSE }), "view-nesting-too-deep", "ViewNestingError"],
     ["ViewStackError", new ViewStackError(ViewStackReason.PlacedTwice, "head", "o", { cause: CAUSE }), "view-stack", "ViewStackError"],
     ["InvalidVitePluginOptionsError", new InvalidVitePluginOptionsError("x", { cause: CAUSE }), "view-invalid-vite-plugin-options", "InvalidVitePluginOptionsError"],
+    ["ServerFileInBrowserBuildError", new ServerFileInBrowserBuildError("m", ".env", "assets/main.js", { cause: CAUSE }), "view-server-file-in-browser-build", "ServerFileInBrowserBuildError"],
     ["ServerImportInBrowserCodeError", new ServerImportInBrowserCodeError("m", "a.ts", "voltis/http", { cause: CAUSE }), "view-server-import-in-browser-code", "ServerImportInBrowserCodeError"],
     ["UnusableDevelopmentServerAddressError", new UnusableDevelopmentServerAddressError("http://localhost:0", "x", { cause: CAUSE }), "view-unusable-development-server-address", "UnusableDevelopmentServerAddressError"],
 ];

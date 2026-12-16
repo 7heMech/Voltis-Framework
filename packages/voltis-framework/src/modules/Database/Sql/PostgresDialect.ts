@@ -1,8 +1,8 @@
-import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
-import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+import { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { SqlDialect } from "#voltis/modules/Database/Sql/SqlDialect";
+import type { TransactionBeginModes } from "#voltis/modules/Database/Types/TransactionBeginModes";
 
 /** The transaction-scoped settings the begin recipe may emit — a closed, dialect-owned set. */
 type LocalTimeoutSettingName = "statement_timeout" | "lock_timeout" | "idle_in_transaction_session_timeout";

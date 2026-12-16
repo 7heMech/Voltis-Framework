@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // The one real declaration. The excluded files under `tests/`, `dist/`
 // and `build/` each declare a `users` twin, so a leaked directory

@@ -1,15 +1,15 @@
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import { LeaseLost } from "@voltis/modules/Job/Enums/LeaseLost";
-import { InvalidBackoffError } from "@voltis/modules/Job/Errors/InvalidBackoffError";
-import type { BackoffPlainData } from "@voltis/modules/Job/Types/BackoffPlainData";
-import type { JobPayloadValue } from "@voltis/modules/Job/Types/JobPayloadValue";
-import type { ReservedJobRow } from "@voltis/modules/Queue/Drivers/Database/Types/ReservedJobRow";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
-import type { JobDisposition } from "@voltis/modules/Queue/Types/JobDisposition";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import { LeaseLost } from "#voltis/modules/Job/Enums/LeaseLost";
+import { InvalidBackoffError } from "#voltis/modules/Job/Errors/InvalidBackoffError";
+import type { BackoffPlainData } from "#voltis/modules/Job/Types/BackoffPlainData";
+import type { JobPayloadValue } from "#voltis/modules/Job/Types/JobPayloadValue";
+import type { ReservedJobRow } from "#voltis/modules/Queue/Drivers/Database/Types/ReservedJobRow";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
+import type { JobDisposition } from "#voltis/modules/Queue/Types/JobDisposition";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
 
 /**
  * Turns a reserved row into a reservation, judging every field to its domain,

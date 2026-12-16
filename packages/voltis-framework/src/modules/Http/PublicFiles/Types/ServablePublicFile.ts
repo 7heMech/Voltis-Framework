@@ -1,5 +1,5 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { PublicFile } from "@voltis/modules/Http/PublicFiles/Types/PublicFile";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { PublicFile } from "#voltis/modules/Http/PublicFiles/Types/PublicFile";
 
 /**
  * A public file that was on disk when the request asked for it, with the

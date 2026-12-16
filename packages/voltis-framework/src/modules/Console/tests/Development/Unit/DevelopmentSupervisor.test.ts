@@ -3,28 +3,28 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { DevelopmentPidFile } from "@voltis/modules/Console/Development/DevelopmentPidFile";
-import { DevelopmentSupervisor } from "@voltis/modules/Console/Development/DevelopmentSupervisor";
-import type { DevelopmentSupervisorTimings } from "@voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
-import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
-import { ProcessTerminator } from "@voltis/modules/Server/Instance/ProcessTerminator";
-import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { ScriptedSourceChangeWatcher } from "@voltis/modules/Testing/Internal/Console/ScriptedSourceChangeWatcher";
-import { FakeDevelopmentProcessSpawner } from "@voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
-import type { FakeDevelopmentProcess } from "@voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
-import { ProcessTerminationListeners } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
-import type { TerminationListenerSnapshot, TerminationSignalName } from "@voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
-import { ScriptedProcessSignaller } from "@voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
-import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
+import { DevelopmentPidFile } from "#voltis/modules/Console/Development/DevelopmentPidFile";
+import { DevelopmentSupervisor } from "#voltis/modules/Console/Development/DevelopmentSupervisor";
+import type { DevelopmentSupervisorTimings } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { DetachedServerStopper } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ServerPidFile } from "#voltis/modules/Server/Instance/ServerPidFile";
+import { ServerStatusFile } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import type { ServerStatusSnapshot } from "#voltis/modules/Server/Instance/ServerStatusFile";
+import { ProcessTerminator } from "#voltis/modules/Server/Instance/ProcessTerminator";
+import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "#voltis/modules/System/Config/ShutdownConfig";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { ScriptedSourceChangeWatcher } from "#voltis/modules/Testing/Internal/Console/ScriptedSourceChangeWatcher";
+import { FakeDevelopmentProcessSpawner } from "#voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
+import type { FakeDevelopmentProcess } from "#voltis/modules/Testing/Internal/Process/FakeDevelopmentProcessSpawner";
+import { ProcessTerminationListeners } from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import type { TerminationListenerSnapshot, TerminationSignalName } from "#voltis/modules/Testing/Internal/Process/ProcessTerminationListeners";
+import { ScriptedProcessSignaller } from "#voltis/modules/Testing/Internal/Process/ScriptedProcessSignaller";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { PromiseSettlement } from "#voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
 
 /**
  * The rules `voltis dev`'s supervisor keeps, each pinned in

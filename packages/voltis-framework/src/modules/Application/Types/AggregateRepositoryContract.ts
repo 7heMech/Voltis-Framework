@@ -5,4 +5,4 @@
  * a module's `Application/Contracts/`, since the Database module cannot
  * import this one.
  */
-export type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+export type { AggregateRepositoryContract } from "#voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";

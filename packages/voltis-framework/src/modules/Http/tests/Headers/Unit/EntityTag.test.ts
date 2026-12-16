@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
-import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
-import { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
+import { EntityTag } from "#voltis/modules/Http/Headers/EntityTag";
+import { HttpHeaderError } from "#voltis/modules/Http/Headers/Errors/HttpHeaderError";
+import { InvalidEntityTagError } from "#voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
 
 describe("EntityTag", () =>
 {

@@ -1,6 +1,6 @@
 // Composed over `minimal-app` as `modules/Pages/Interface/Routes/pages.routes.ts`.
-import { HttpStatus } from "@voltis/modules/Http/main";
-import type { Router } from "@voltis/modules/Http/main";
+import { HttpStatus } from "#voltis/modules/Http/main";
+import type { Router } from "#voltis/modules/Http/main";
 import { AssetsPageView } from "../Views/AssetsPageView";
 import { FallbackPageView } from "../Views/FallbackPageView";
 import { LinksView } from "../Views/LinksView";

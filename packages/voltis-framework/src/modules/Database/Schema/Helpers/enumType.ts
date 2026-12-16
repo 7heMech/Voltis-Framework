@@ -1,5 +1,5 @@
-import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+import { EnumColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
 
 /**
  * A Postgres enum type as a column declaration, reusable across tables:

@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { AuthTransactionRefusal } from "@voltis/modules/Auth/Enums/AuthTransactionRefusal";
-import { PasswordChangeReason } from "@voltis/modules/Auth/Enums/PasswordChangeReason";
-import { AuthInTransactionError } from "@voltis/modules/Auth/Errors/AuthInTransactionError";
-import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
-import { UnusablePasswordError } from "@voltis/modules/Auth/Errors/UnusablePasswordError";
-import { PasswordChangedEvent } from "@voltis/modules/Auth/Events/PasswordChangedEvent";
-import { IncorrectPasswordException } from "@voltis/modules/Auth/Exceptions/IncorrectPasswordException";
-import type { ChangePasswordInput } from "@voltis/modules/Auth/Types/ChangePasswordInput";
-import type { ChangePasswordOptions } from "@voltis/modules/Auth/Types/ChangePasswordOptions";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import { SessionLockMiddleware } from "@voltis/modules/Session/Middleware/SessionLockMiddleware";
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
-import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { AuthTestWiringOptions } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import type { SignedInClient } from "@voltis/modules/Testing/Internal/Auth/SignedInClient";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { AuthTransactionRefusal } from "#voltis/modules/Auth/Enums/AuthTransactionRefusal";
+import { PasswordChangeReason } from "#voltis/modules/Auth/Enums/PasswordChangeReason";
+import { AuthInTransactionError } from "#voltis/modules/Auth/Errors/AuthInTransactionError";
+import { InvalidAuthOptionError } from "#voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import { UnusablePasswordError } from "#voltis/modules/Auth/Errors/UnusablePasswordError";
+import { PasswordChangedEvent } from "#voltis/modules/Auth/Events/PasswordChangedEvent";
+import { IncorrectPasswordException } from "#voltis/modules/Auth/Exceptions/IncorrectPasswordException";
+import type { ChangePasswordInput } from "#voltis/modules/Auth/Types/ChangePasswordInput";
+import type { ChangePasswordOptions } from "#voltis/modules/Auth/Types/ChangePasswordOptions";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import { SessionLockMiddleware } from "#voltis/modules/Session/Middleware/SessionLockMiddleware";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
+import { AuthStatementAnswers } from "#voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { AuthTestWiringOptions } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import type { SignedInClient } from "#voltis/modules/Testing/Internal/Auth/SignedInClient";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { FakeOrmStatement } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * `context.auth.changePassword()`, through a route behind the web

@@ -1,6 +1,6 @@
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { backendStates, waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { backendStates, waitForValue } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
 
 /**
  * Rows of auth's tables locked by a transaction of a live case's own,

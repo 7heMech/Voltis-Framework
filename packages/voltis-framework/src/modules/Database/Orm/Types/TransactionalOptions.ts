@@ -1,5 +1,5 @@
-import type { TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import type { TransactionOptions } from "#voltis/modules/Database/Types/TransactionOptions";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * Options for `transactional(work, options)`: every `TransactionOptions`

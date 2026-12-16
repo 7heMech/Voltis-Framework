@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { WatchedSourcePaths } from "@voltis/modules/Console/Development/WatchedSourcePaths";
+import { WatchedSourcePaths } from "#voltis/modules/Console/Development/WatchedSourcePaths";
 
 /**
  * `voltis dev` restarts the server for a change to anything the server

@@ -3,14 +3,14 @@ import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
 import {
     createTempLogDirectory,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * End-to-end through the queue and onto disk. Verifies the documented userland

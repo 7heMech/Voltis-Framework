@@ -1,13 +1,13 @@
 // Composed over `minimal-app` as `modules/Accounts/AccountsModule.ts`.
-import { LoadAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
-import { RequireAuthenticatedUserMiddleware } from "@voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { HttpGroup } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { SessionMiddleware } from "@voltis/modules/Session/Middleware/SessionMiddleware";
-import { VerifyCsrfTokenMiddleware } from "@voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { LoadAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/LoadAuthenticatedUserMiddleware";
+import { RequireAuthenticatedUserMiddleware } from "#voltis/modules/Auth/Middleware/RequireAuthenticatedUserMiddleware";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { HttpGroup } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareRegistrationContext } from "#voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { SessionMiddleware } from "#voltis/modules/Session/Middleware/SessionMiddleware";
+import { VerifyCsrfTokenMiddleware } from "#voltis/modules/Session/Middleware/VerifyCsrfTokenMiddleware";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { registerAccountsRoutes } from "./Interface/Routes/accounts.routes";
 
 /**

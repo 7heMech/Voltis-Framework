@@ -32,7 +32,7 @@ The four datetime types are the framework's own immutable primitives from [`volt
 The deliberate exclusions:
 
 - **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. The query builder makes the same refusal for a comparand, an `in()` list element or a `values()` / `set()` cell, as a `QueryBuildError` naming the call or the column. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
-- **A string holding a lone surrogate is not a value.** A lone surrogate is half of a UTF-16 pair — left behind when text is cut mid-character, or decoded from a JSON escape such as `"\ud800"` — and it has no UTF-8 form, so the text cannot be sent as written. A string holding one is refused before the statement reaches a connection, whether it is bound alone, inside an array, or anywhere in a JSON document, as a key or a value at any depth, and it is never repaired: a repaired string would not be the one you validated. The SQL text itself is not checked. See [Unicode and encoding](#unicode-and-encoding) for where each refusal fires.
+- **A string holding a lone surrogate or a NUL character is not a value.** A lone surrogate is half of a UTF-16 pair — left behind when text is cut mid-character, or decoded from a JSON escape such as `"\ud800"` — and it has no UTF-8 form, so the text cannot be sent as written. A NUL character (`U+0000`) is one PostgreSQL stores in no text and no JSON document. A string holding either is refused before the statement reaches a connection, whether it is bound alone, inside an array, or anywhere in a JSON document, as a key or a value at any depth, and it is never repaired: a repaired string would not be the one you validated. The SQL text itself is not checked. See [Unicode and encoding](#unicode-and-encoding) for where each refusal fires.
 - **No driver-specific wrapper types.** The rows the verbs, the tagged templates and the query builder hand back are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects. The ORM's repositories are the one exception by design: a row a [table repository](./orm/table-repositories.md) hands back holds its cells under the same type map, but inside a request it is a tracked object that belongs to that request, usable only there (outside any request scope it comes back untracked) — see [Where state lives](./orm/where-state-lives.md).
 
 ---
@@ -194,16 +194,14 @@ const note = await DB.scalar<string>('select body from notes limit 1');
 // → "wired 🙂 é päö 中" — the same UTF-8 bytes that were sent
 ```
 
-**One server-side edge:** Postgres text types cannot store `U+0000` (NUL). A text parameter containing one is rejected by the *server* as a query failure (`QueryExecutionError`) — the connection survives, nothing is corrupted, and the value is never silently truncated. Strip or encode NULs before binding if your input can carry them; `bytea` (`Uint8Array`) is the honest home for arbitrary bytes.
-
-**One client-side refusal: a lone surrogate.** Emoji and every other character outside the Basic Multilingual Plane are a *pair* of UTF-16 code units in a JavaScript string, and well-formed text round-trips exactly — emoji, joined sequences, skin tones and combining marks included. Half a pair alone has no UTF-8 form, so a string holding one is refused before anything is sent, as a call-site error rather than a server failure:
+**Two client-side refusals: a lone surrogate and a NUL.** Emoji and every other character outside the Basic Multilingual Plane are a *pair* of UTF-16 code units in a JavaScript string, and well-formed text round-trips exactly — emoji, joined sequences, skin tones and combining marks included. Half a pair alone has no UTF-8 form. A NUL character (`U+0000`) has one, but PostgreSQL stores none in text or in a JSON document: the server refuses a text parameter holding one as an invalid byte sequence (SQLSTATE `22021`), and a document holding one as an unsupported escape (`22P05`). So a string holding either is refused before anything is sent, as a call-site error rather than a server failure:
 
 | Where the string is bound | Refused with |
 |---|---|
 | A builder comparand, an `in()` list, a `values()` or `set()` cell, a JSON document's keys and strings included | `QueryBuildError`, at the call — except an [encrypted column's](./query-builder/encrypted-columns.md) cell, refused as the statement compiles with `SqlCompilationError` |
 | A positional or named parameter, a template interpolation, a JSON document's keys and strings included | `SqlCompilationError`, naming the position or the name; a template interpolation's refusal does not say which one |
 | A bind an expression builds itself — full-text search text, a JSON key or path, a `stringAgg()` delimiter | `SqlCompilationError`, as the statement compiles, naming the placeholder |
-| A pagination cursor edited to carry one | [`InvalidCursorError`](./errors.md#invalidcursorerror), like any unusable cursor |
+| A pagination cursor edited to carry either | [`InvalidCursorError`](./errors.md#invalidcursorerror), like any unusable cursor |
 
 A comparand's refusal reads:
 
@@ -214,13 +212,24 @@ cannot be sent as written; check it with isWellFormed() before binding, or
 replace such characters deliberately with toWellFormed()
 ```
 
+and a NUL's:
+
+```
+The query cannot be built: a string holding a NUL character is not a database
+value — PostgreSQL stores no NUL character (U+0000) in text or in a JSON
+document; remove it before binding, or bind the value as bytes (a Uint8Array)
+for a bytea column
+```
+
+A NUL is ordinary in bytes: a `Uint8Array` holding zero bytes is bound as it is, and a `bytea` column stores it.
+
 Because the refusal happens before the statement reaches a connection, it never puts a transaction into Postgres's aborted state. Caught inside the callback, it leaves the transaction usable, and the transaction commits as normal. Left uncaught, it leaves the callback, and `transaction()` rolls back as it does for any throw.
 
-Text from outside the process can carry a lone surrogate: a JSON body's `\ud800` escape parses to one. `v.string()` does not refuse it, so check untrusted text with `String.prototype.isWellFormed()` before it reaches a query, or replace the lone surrogates with U+FFFD yourself, deliberately, with `toWellFormed()`. Left alone, it reaches the builder as a `QueryBuildError`, which is a server error rather than a validation failure. The [database validation rules](../validation/database-rules.md#the-value-check) refuse one as a field error in the fields they check.
+Text from outside the process can carry either: a JSON body's `\ud800` escape parses to a lone surrogate, and its `\u0000` escape, or a form's `%00`, to a NUL. `v.string()` refuses a NUL as a field error before any rule runs (see [Schemas and fields — a NUL character](../validation/schemas-and-fields.md#vstring-allownulcharacter--a-nul-character)), unless the field allows one. It does not refuse a lone surrogate, so check untrusted text with `String.prototype.isWellFormed()` before it reaches a query, or replace the lone surrogates with U+FFFD yourself, deliberately, with `toWellFormed()`. Left alone, it reaches the builder as a `QueryBuildError`, which is a server error rather than a validation failure. The [database validation rules](../validation/database-rules.md#the-value-check) refuse either as a field error in the fields they check.
 
-The refusal covers bound values. SQL text you write, whether a raw statement or a `sql` template's own text, and identifiers are sent as written, so keep lone surrogates out of anything you splice into SQL as text.
+The refusal covers bound values. SQL text you write, whether a raw statement or a `sql` template's own text, and identifiers are sent as written, so keep lone surrogates and NULs out of anything you splice into SQL as text.
 
-A plain object bound as a JSON document is checked the same way, through its own enumerable keys and its strings at any depth. Every key is checked whatever its value, so a key holding a lone surrogate is refused even when its value is one `JSON.stringify` would drop, such as `undefined` or a function. Unchecked, a lone surrogate there would be written as an unpaired `\ud800` escape, which a `jsonb` column refuses at the server (`QueryExecutionError`, SQLSTATE `22P02`), aborting a transaction around it, and which a `json` column stores but cannot extract on the server (`->>` fails with that same `22P02`). The refusal names the document as one, `a JSON document holding a string with a lone surrogate`, inside the sentence of the path that bound it — from a raw verb, for example: `Named parameter :note is a JSON document holding a string with a lone surrogate, not a database value — …`. A value inside the document that writes itself through its own `toJSON()`, such as a datetime primitive or a `Date`, is sent as it writes itself, and bytes hold no text, so neither is walked.
+A plain object bound as a JSON document is checked the same way, through its own enumerable keys and its strings at any depth. Every key is checked whatever its value, so a key holding a lone surrogate or a NUL is refused even when its value is one `JSON.stringify` would drop, such as `undefined` or a function. Unchecked, a lone surrogate there would be written as an unpaired `\ud800` escape, which a `jsonb` column refuses at the server (`QueryExecutionError`, SQLSTATE `22P02`), aborting a transaction around it, and which a `json` column stores but cannot extract on the server (`->>` fails with that same `22P02`). The refusal names the document as one, `a JSON document holding a string with a lone surrogate`, inside the sentence of the path that bound it — from a raw verb, for example: `Named parameter :note is a JSON document holding a string with a lone surrogate, not a database value — …`. A value inside the document that writes itself through its own `toJSON()`, such as a datetime primitive or a `Date`, is sent as it writes itself, and bytes hold no text, so neither is walked.
 
 ---
 
@@ -231,7 +240,7 @@ A plain object bound as a JSON document is checked the same way, through its own
 - [Connections](./connections.md) — where `client_encoding=UTF8` is pinned, and the rest of session establishment.
 - [Declaring tables](./schema/declaring-tables.md) — `table()` declarations: one typed column per property, and a row type inferred instead of asserted.
 - [Column types](./schema/columns.md) — every column helper with the cell type it arrives as, and the declared decodes for `bigint`.
-- [Errors](./errors.md) — `SqlCompilationError` for `undefined` values and lone surrogates, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
+- [Errors](./errors.md) — `SqlCompilationError` for `undefined` values, lone surrogates and NULs, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
 - [DateTime](../datetime/index.md) — the datetime primitives themselves: construction, arithmetic, formatting, and the `Clock` facade.
 - [Where state lives](./orm/where-state-lives.md) — why a row a repository hands back belongs to its request, and how to copy its values out to hand them on.
 - [ORM — Safety](./orm/safety.md) — the ORM's guarantees in one place, among them how a repository's writes and finders meet the lone-surrogate and NUL rules on this page.

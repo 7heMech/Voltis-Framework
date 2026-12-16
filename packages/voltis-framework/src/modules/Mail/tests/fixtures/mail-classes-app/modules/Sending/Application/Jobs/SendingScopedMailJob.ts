@@ -1,5 +1,5 @@
-import { Job } from "@voltis/modules/Application/Job";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
+import { Job } from "#voltis/modules/Application/Job";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
 import { SendingScopedMail } from "../Mail/SendingScopedMail";
 import { SendingJournal } from "../Services/SendingJournal";
 

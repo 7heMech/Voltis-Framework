@@ -2,8 +2,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
-import { app } from "@voltis/modules/System/Helpers/app";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { app } from "#voltis/modules/System/Helpers/app";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 
 /**
  * Notes every boot of the app as one JSON line in

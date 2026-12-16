@@ -1,9 +1,9 @@
-import { MailEmbeds } from "@voltis/modules/Mail/Rendering/MailEmbeds";
-import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
+import { MailEmbeds } from "#voltis/modules/Mail/Rendering/MailEmbeds";
+import type { MailLinks } from "#voltis/modules/Mail/Rendering/MailLinks";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
 
 /**
  * The context of a mail view's render: the render of an email's HTML

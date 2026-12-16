@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
-import { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { EventDispatcherClosedError } from "@voltis/modules/Events/Errors/EventDispatcherClosedError";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import { EventDispatcher } from "@voltis/modules/Events/EventDispatcher";
-import { Events } from "@voltis/modules/Events/Events";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
-import { events } from "@voltis/modules/Events/Helpers/events";
-import { hasGlobalEventDispatcher } from "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { TestEventDispatcher } from "@voltis/modules/Testing/Internal/Events/TestEventDispatcher";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { GlobalServiceNotBoundError } from "#voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { EventDispatcherClosedError } from "#voltis/modules/Events/Errors/EventDispatcherClosedError";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import { EventDispatcher } from "#voltis/modules/Events/EventDispatcher";
+import { Events } from "#voltis/modules/Events/Events";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { FrameworkEventDispatchError } from "#voltis/modules/Events/Errors/FrameworkEventDispatchError";
+import { events } from "#voltis/modules/Events/Helpers/events";
+import { hasGlobalEventDispatcher } from "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { TestEventDispatcher } from "#voltis/modules/Testing/Internal/Events/TestEventDispatcher";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 
 /**
  * Every way code reaches the dispatcher: the `Events` facade and the

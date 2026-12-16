@@ -1,6 +1,6 @@
-import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
-import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ConsoleError } from "#voltis/modules/Console/Errors/ConsoleError";
+import { InvalidExitCodeError } from "#voltis/modules/Console/Errors/InvalidExitCodeError";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
 
 /**
  * Thrown by `Command.fail(...)` to unwind a command with a message and

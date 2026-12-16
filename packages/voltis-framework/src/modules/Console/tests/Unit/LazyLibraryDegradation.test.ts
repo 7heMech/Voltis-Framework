@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
-import { ProgressBar, type ProgressFallbackWriters } from "@voltis/modules/Console/Io/ProgressBar";
-import { Spinner, type SpinnerFallbackWriters } from "@voltis/modules/Console/Io/Spinner";
-import { TaskList, TaskListRenderMode, type TaskListFallbackWriters } from "@voltis/modules/Console/Io/TaskList";
-import { VoltisBanner } from "@voltis/modules/Console/Io/VoltisBanner";
-import { ConsolePrompter } from "@voltis/modules/Console/Prompts/ConsolePrompter";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
+import { ProgressBar, type ProgressFallbackWriters } from "#voltis/modules/Console/Io/ProgressBar";
+import { Spinner, type SpinnerFallbackWriters } from "#voltis/modules/Console/Io/Spinner";
+import { TaskList, TaskListRenderMode, type TaskListFallbackWriters } from "#voltis/modules/Console/Io/TaskList";
+import { VoltisBanner } from "#voltis/modules/Console/Io/VoltisBanner";
+import { ConsolePrompter } from "#voltis/modules/Console/Prompts/ConsolePrompter";
 
 /**
  * The broken-library policy, proven at every lazy-import site: a

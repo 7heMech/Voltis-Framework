@@ -1,9 +1,9 @@
-import type { Application } from "@voltis/modules/System/Application";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import type { ErrorViewDefinitions } from "@voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { Application } from "#voltis/modules/System/Application";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import type { ErrorViewDefinitions } from "#voltis/modules/Http/ExceptionHandling/Types/ErrorViewDefinitions";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 /**
  * Userland-extension abstract base for the HTTP kernel definition.

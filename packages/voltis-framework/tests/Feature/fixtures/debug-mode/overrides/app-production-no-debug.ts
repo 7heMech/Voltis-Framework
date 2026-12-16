@@ -4,7 +4,7 @@
  * false: a production boot with debug mode off gives no warning about
  * it, which is what this scenario checks.
  */
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { env } from "#voltis/modules/Config/Helpers/env";
 
 export const appConfig = {
     name: env<string>("APP_NAME", "SystemFixtureApp"),

@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 
 /** A response the session live app gave, read whole. */
 export type SessionLiveAnswer = {

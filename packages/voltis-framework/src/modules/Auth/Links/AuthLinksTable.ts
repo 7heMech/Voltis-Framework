@@ -1,11 +1,11 @@
-import type { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { UserIdReferenceColumn } from "@voltis/modules/Auth/Schema/UserIdReferenceColumn";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
+import type { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { UserIdReferenceColumn } from "#voltis/modules/Auth/Schema/UserIdReferenceColumn";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { citext } from "#voltis/modules/Database/Schema/Helpers/citext";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "#voltis/modules/Database/Schema/Helpers/timestamptz";
+import { uuid } from "#voltis/modules/Database/Schema/Helpers/uuid";
 
 /**
  * The declaration of a table of mailed links. The reset links and the

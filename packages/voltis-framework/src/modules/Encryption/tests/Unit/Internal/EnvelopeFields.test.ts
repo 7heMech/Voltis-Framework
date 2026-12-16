@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
-import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
+import { InvalidPurposeError } from "#voltis/modules/Encryption/Errors/InvalidPurposeError";
+import { EnvelopeFields } from "#voltis/modules/Encryption/Internal/EnvelopeFields";
 
 describe("EnvelopeFields", () =>
 {

@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { ImmutableColumnKind } from "#voltis/modules/Database/Types/ImmutableColumnKind";
 
 /**
  * A staged object's primary-key, generated or version column was

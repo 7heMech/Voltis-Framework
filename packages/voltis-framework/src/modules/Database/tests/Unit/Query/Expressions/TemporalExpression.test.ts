@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
-import { currentDate } from "@voltis/modules/Database/Query/Helpers/currentDate";
-import { now } from "@voltis/modules/Database/Query/Helpers/now";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { TemporalKind } from "#voltis/modules/Database/Schema/Types/TemporalKind";
+import { currentDate } from "#voltis/modules/Database/Query/Helpers/currentDate";
+import { now } from "#voltis/modules/Database/Query/Helpers/now";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SqlTypeNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * The temporal family. Two shapes here exist because the server

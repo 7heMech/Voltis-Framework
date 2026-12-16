@@ -1,21 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
-import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
-import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
-import { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
-import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
-import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { belongsTo } from "#voltis/modules/Database/Orm/Helpers/belongsTo";
+import { belongsToMany } from "#voltis/modules/Database/Orm/Helpers/belongsToMany";
+import { hasMany } from "#voltis/modules/Database/Orm/Helpers/hasMany";
+import { hasOne } from "#voltis/modules/Database/Orm/Helpers/hasOne";
+import { relations } from "#voltis/modules/Database/Orm/Helpers/relations";
+import { TableRepository } from "#voltis/modules/Database/Orm/Repositories/TableRepository";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { foreignKey } from "#voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * Which relation declarations a table repository refuses, and when. A

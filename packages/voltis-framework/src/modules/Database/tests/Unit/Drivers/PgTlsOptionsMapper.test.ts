@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { tmpdir } from "node:os";
 
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { PgTlsOptionsMapper } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTlsOptionsMapper";
-import { SslMode } from "@voltis/modules/Database/Types/SslMode";
-import type { DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { PgTlsOptionsMapper } from "#voltis/modules/Database/Drivers/Postgres/Internal/PgTlsOptionsMapper";
+import { SslMode } from "#voltis/modules/Database/Types/SslMode";
+import type { DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 const mapper = new PgTlsOptionsMapper();
 

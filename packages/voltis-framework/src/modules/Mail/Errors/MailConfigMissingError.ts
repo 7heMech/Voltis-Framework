@@ -1,4 +1,5 @@
-import { MailError } from "@voltis/modules/Mail/Errors/MailError";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { MailError } from "#voltis/modules/Mail/Errors/MailError";
 
 /**
  * Thrown by `MailFrameworkModule.register` when a required `mail.*` config
@@ -19,8 +20,8 @@ export class MailConfigMissingError extends MailError
     {
         super(
             `Required Mail config key '${missingKey}' is not set. The Mail module needs a 'config/mail.ts' file ` +
-            "in your app, exporting at least the default mailer's name and the mailers. Copy the template at " +
-            "'packages/create-voltis/template/config/mail.ts' into your app's 'config/' directory and reboot.",
+            "in your app, exporting at least the default mailer's name and the mailers. " +
+            StarterConfigFile.whereToFind("mail.ts"),
             options
         );
         this.name = "MailConfigMissingError";

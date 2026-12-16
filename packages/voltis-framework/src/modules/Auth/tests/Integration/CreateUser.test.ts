@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { InvalidNewUserError } from "@voltis/modules/Auth/Errors/InvalidNewUserError";
-import { ReservedUserColumnError } from "@voltis/modules/Auth/Errors/ReservedUserColumnError";
-import { AuthTableMissingError } from "@voltis/modules/Auth/Errors/AuthTableMissingError";
-import { UnknownUserColumnError } from "@voltis/modules/Auth/Errors/UnknownUserColumnError";
-import { UserInsertSkippedError } from "@voltis/modules/Auth/Errors/UserInsertSkippedError";
-import { UserCreatedEvent } from "@voltis/modules/Auth/Events/UserCreatedEvent";
-import { EmailTakenException } from "@voltis/modules/Auth/Exceptions/EmailTakenException";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { TestNewUser } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { InvalidNewUserError } from "#voltis/modules/Auth/Errors/InvalidNewUserError";
+import { ReservedUserColumnError } from "#voltis/modules/Auth/Errors/ReservedUserColumnError";
+import { AuthTableMissingError } from "#voltis/modules/Auth/Errors/AuthTableMissingError";
+import { UnknownUserColumnError } from "#voltis/modules/Auth/Errors/UnknownUserColumnError";
+import { UserInsertSkippedError } from "#voltis/modules/Auth/Errors/UserInsertSkippedError";
+import { UserCreatedEvent } from "#voltis/modules/Auth/Events/UserCreatedEvent";
+import { EmailTakenException } from "#voltis/modules/Auth/Exceptions/EmailTakenException";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { TestNewUser } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * `Auth.createUser()`, the one way a user row is made. What a sign-up

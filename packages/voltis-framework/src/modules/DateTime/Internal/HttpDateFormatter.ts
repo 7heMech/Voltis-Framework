@@ -1,4 +1,4 @@
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { LuxonAdapter } from "#voltis/modules/DateTime/Internal/LuxonAdapter";
 
 /**
  * Emitter for HTTP `Date`-style header values per RFC 7231

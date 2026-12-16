@@ -1,12 +1,12 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { keepLiveDatabaseState } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import type { ConnectionSideConfig, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { LockNotAvailableError } from "#voltis/modules/Database/Errors/LockNotAvailableError";
+import { PostgresDriver } from "#voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { keepLiveDatabaseState } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import type { ConnectionSideConfig, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
+import type { DriverConnection } from "#voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverQueryResult } from "#voltis/modules/Database/Types/DriverQueryResult";
+import type { ResolvedConnectionTarget } from "#voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 /** One column of a table in a live test file's schema, as `LiveDatabaseHarness.columnsOf()` reads it from the catalogue. */
 export type SchemaColumn = {

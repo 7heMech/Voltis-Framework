@@ -1,4 +1,4 @@
-import { CookieError } from "@voltis/modules/Http/Cookies/Errors/CookieError";
+import { CookieError } from "#voltis/modules/Http/Cookies/Errors/CookieError";
 
 /**
  * Thrown when a cookie name is not a valid RFC 6265 token — it is empty or

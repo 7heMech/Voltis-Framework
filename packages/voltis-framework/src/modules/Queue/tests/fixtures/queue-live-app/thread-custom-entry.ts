@@ -1,4 +1,4 @@
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "#voltis/modules/System/Application";
 
 // A hand-written entry, composed in as `main.ts`: it boots and dispatches
 // a command itself rather than through `runFromCommandLine()`, so it never

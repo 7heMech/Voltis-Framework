@@ -1,7 +1,7 @@
-import { ArrayColumnDefinition } from "@voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import { ArrayColumnDefinition } from "#voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnDefinition } from "#voltis/modules/Database/Schema/ColumnDefinition";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
  * The column types the ORM keys rows by: a table's primary key, the

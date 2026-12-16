@@ -1,28 +1,28 @@
 import { describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { AuthPruneOutcome } from "@voltis/modules/Auth/Enums/AuthPruneOutcome";
-import { AuthAlreadyConfiguredError } from "@voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
-import { AuthConfiguredTooLateError } from "@voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
-import { AuthMailClassError } from "@voltis/modules/Auth/Errors/AuthMailClassError";
-import { AuthNotConfiguredError } from "@voltis/modules/Auth/Errors/AuthNotConfiguredError";
-import { AuthUsersTableError } from "@voltis/modules/Auth/Errors/AuthUsersTableError";
-import { InvalidAuthOptionError } from "@voltis/modules/Auth/Errors/InvalidAuthOptionError";
-import { AuthTokenPruner } from "@voltis/modules/Auth/Internal/AuthTokenPruner";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import type { AuthDeclaration } from "@voltis/modules/Auth/Types/AuthDeclaration";
-import { userColumns } from "@voltis/modules/Auth/Schema/Helpers/userColumns";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { AccountsMagicLinkMail } from "@voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsMagicLinkMail";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { AuthPruneOutcome } from "#voltis/modules/Auth/Enums/AuthPruneOutcome";
+import { AuthAlreadyConfiguredError } from "#voltis/modules/Auth/Errors/AuthAlreadyConfiguredError";
+import { AuthConfiguredTooLateError } from "#voltis/modules/Auth/Errors/AuthConfiguredTooLateError";
+import { AuthMailClassError } from "#voltis/modules/Auth/Errors/AuthMailClassError";
+import { AuthNotConfiguredError } from "#voltis/modules/Auth/Errors/AuthNotConfiguredError";
+import { AuthUsersTableError } from "#voltis/modules/Auth/Errors/AuthUsersTableError";
+import { InvalidAuthOptionError } from "#voltis/modules/Auth/Errors/InvalidAuthOptionError";
+import { AuthTokenPruner } from "#voltis/modules/Auth/Internal/AuthTokenPruner";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import type { AuthDeclaration } from "#voltis/modules/Auth/Types/AuthDeclaration";
+import { userColumns } from "#voltis/modules/Auth/Schema/Helpers/userColumns";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { AccountsMagicLinkMail } from "#voltis/modules/Auth/tests/fixtures/auth-app/modules/Accounts/Application/Mail/AccountsMagicLinkMail";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * `Auth.configure()`, the call by which an app names its users table,

@@ -1,11 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { Command } from "@voltis/modules/Console/Command";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { Application } from "@voltis/modules/System/main";
-import { setCompiledArtefacts, type CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import { Command } from "#voltis/modules/Console/Command";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { Application } from "#voltis/modules/System/main";
+import { setCompiledArtefacts, type CompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
-import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+import { ProcessStreamCapture } from "#voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 
 /**
  * Black-box coverage of the console channel's assembled surface: a real

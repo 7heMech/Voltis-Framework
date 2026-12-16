@@ -1,5 +1,5 @@
-import { getGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
-import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
+import { getGlobalPasswordManager } from "#voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
+import type { PasswordManager } from "#voltis/modules/Auth/PasswordManager";
 
 /**
  * Returns the bound `PasswordManager`, as a function-style accessor

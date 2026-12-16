@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
-import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import type { TrustedProxyConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { ForwardedHeaderResolver } from "#voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import type { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { TrustedProxyConfiguration } from "#voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import type { TrustedProxyConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 function resolverFor(httpConfig: TrustedProxyConfigShape | undefined): ForwardedHeaderResolver
 {

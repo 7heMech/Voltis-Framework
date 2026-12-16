@@ -1,7 +1,7 @@
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { TemporalColumnDefinition } from "#voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 
 /**
  * What `softDeletes()` returns, spread into a column map: a nullable

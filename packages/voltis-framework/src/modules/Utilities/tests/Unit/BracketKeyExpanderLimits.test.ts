@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import {
     KeyExpansionError,
     MaxFieldCountExceededError,
     MaxNestingDepthExceededError,
-} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+} from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 
 /**
  * Build a single bracket-notation key with exactly `segmentCount` segments.

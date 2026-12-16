@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { SessionToken } from "@voltis/modules/Session/Internal/SessionToken";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { SessionToken } from "#voltis/modules/Session/Internal/SessionToken";
 
 /**
  * A session's ID is 256 random bits, carried only by the cookie; the

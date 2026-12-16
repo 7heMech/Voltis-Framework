@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { LogMailDriver } from "@voltis/modules/Mail/Drivers/Log/LogMailDriver";
-import { MailDriverFactory } from "@voltis/modules/Mail/Drivers/MailDriverFactory";
-import { SmtpMailDriver } from "@voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailerSettings } from "@voltis/modules/Mail/Types/MailerSettings";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { LogMailDriver } from "#voltis/modules/Mail/Drivers/Log/LogMailDriver";
+import { MailDriverFactory } from "#voltis/modules/Mail/Drivers/MailDriverFactory";
+import { SmtpMailDriver } from "#voltis/modules/Mail/Drivers/Smtp/SmtpMailDriver";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailerSettings } from "#voltis/modules/Mail/Types/MailerSettings";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * The one place that turns a mailer's settings into its driver. A mailer

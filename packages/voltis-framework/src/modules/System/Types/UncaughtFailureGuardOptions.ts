@@ -1,5 +1,5 @@
-import type { UnhandledRejectionPolicy } from "@voltis/modules/System/Enums/UnhandledRejectionPolicy";
-import type { UncaughtFailureReporter } from "@voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
+import type { UnhandledRejectionPolicy } from "#voltis/modules/System/Enums/UnhandledRejectionPolicy";
+import type { UncaughtFailureReporter } from "#voltis/modules/System/UncaughtFailures/UncaughtFailureReporter";
 
 /** The two process events an uncaught failure arrives as. */
 export type UncaughtFailureEventName = "uncaughtException" | "unhandledRejection";

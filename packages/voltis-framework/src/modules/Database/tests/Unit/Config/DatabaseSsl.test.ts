@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
-import { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
-import { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
+import { DatabaseConfigInvalidError } from "#voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseEnvInvalidError } from "#voltis/modules/Database/Errors/DatabaseEnvInvalidError";
+import { DatabaseSsl } from "#voltis/modules/Database/Config/DatabaseSsl";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
 import {
     endConfigFileLoadingPhase,
     resetGlobalConfigState,
     setGlobalValidatedEnv,
     startConfigFileLoadingPhase,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
-import type { DatabaseSslConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
+import type { DatabaseSslConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * Runs `fromEnv()` inside a real config-loading window over the given

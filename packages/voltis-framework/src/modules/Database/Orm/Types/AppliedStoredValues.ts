@@ -1,4 +1,4 @@
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { WriteShape } from "#voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
  * What bringing an object up to date with what its write stored

@@ -1,11 +1,11 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Uri } from "@voltis/modules/Http/Url/Uri";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for request-level route introspection: the state the

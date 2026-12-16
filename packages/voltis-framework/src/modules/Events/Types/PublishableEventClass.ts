@@ -1,5 +1,5 @@
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { EventConstructor } from "@voltis/modules/Events/Types/EventConstructor";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { EventConstructor } from "#voltis/modules/Events/Types/EventConstructor";
 
 /**
  * An application event class that can publish a domain event: it

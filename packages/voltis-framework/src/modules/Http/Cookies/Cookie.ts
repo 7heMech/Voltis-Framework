@@ -1,8 +1,8 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { InvalidCookieAttributesError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
-import { InvalidCookieNameError } from "@voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import { CookieProtection } from "#voltis/modules/Http/Cookies/Enums/CookieProtection";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { InvalidCookieAttributesError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieAttributesError";
+import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/InvalidCookieNameError";
 
 /**
  * The attributes a cookie may carry, stored present-only — an absent field

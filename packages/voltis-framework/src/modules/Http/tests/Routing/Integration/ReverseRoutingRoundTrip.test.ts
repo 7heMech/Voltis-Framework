@@ -1,13 +1,13 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
-import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
-import { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { RouteUrlMaterialiser } from "#voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlSigner } from "#voltis/modules/Http/Url/UrlSigner";
+import { InvalidRouteParameterError } from "#voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Reverse-routing round-trip parity: a URL the {@link UrlGenerator} produces for

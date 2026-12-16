@@ -1,5 +1,5 @@
-import type { ScheduleOccurrences } from "@voltis/modules/Queue/Scheduling/ScheduleOccurrences";
-import type { QueueableWork } from "@voltis/modules/Queue/Types/QueueableWork";
+import type { ScheduleOccurrences } from "#voltis/modules/Queue/Scheduling/ScheduleOccurrences";
+import type { QueueableWork } from "#voltis/modules/Queue/Types/QueueableWork";
 
 /**
  * One declared schedule, fixed once the application has booted: the work

@@ -1,5 +1,5 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 import { GreetingWording } from "../Services/GreetingWording";
 import { WelcomeMailView } from "./Views/WelcomeMailView";
 

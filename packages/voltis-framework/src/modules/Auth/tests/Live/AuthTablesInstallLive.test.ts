@@ -1,23 +1,23 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { AuthInstallationGap } from "@voltis/modules/Auth/Enums/AuthInstallationGap";
-import { AuthConfigInvalidError } from "@voltis/modules/Auth/Errors/AuthConfigInvalidError";
-import { AuthTableMismatchError } from "@voltis/modules/Auth/Errors/AuthTableMismatchError";
-import type { AuthTableInstallReport } from "@voltis/modules/Auth/Types/AuthTableInstallReport";
-import type { AuthTableKey } from "@voltis/modules/Auth/Types/AuthTableKey";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
-import type { Application } from "@voltis/modules/System/Application";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { AuthInstallationGap } from "#voltis/modules/Auth/Enums/AuthInstallationGap";
+import { AuthConfigInvalidError } from "#voltis/modules/Auth/Errors/AuthConfigInvalidError";
+import { AuthTableMismatchError } from "#voltis/modules/Auth/Errors/AuthTableMismatchError";
+import type { AuthTableInstallReport } from "#voltis/modules/Auth/Types/AuthTableInstallReport";
+import type { AuthTableKey } from "#voltis/modules/Auth/Types/AuthTableKey";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
+import type { Application } from "#voltis/modules/System/Application";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { FixtureOverrides } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
 
 /**
  * `auth:install-tables` against real Postgres, and the two inspectors

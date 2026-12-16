@@ -1,7 +1,7 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import { MailHelperUnavailableError } from "#voltis/modules/Mail/Errors/MailHelperUnavailableError";
 
 /**
  * Builds the links a mail carries, for the helpers of a mail class and a

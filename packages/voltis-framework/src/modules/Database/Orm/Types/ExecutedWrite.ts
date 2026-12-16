@@ -1,6 +1,6 @@
-import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { PlannedWrite } from "#voltis/modules/Database/Orm/Types/PlannedWrite";
+import type { RecordedKey } from "#voltis/modules/Database/Orm/Types/RecordedKey";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * A planned write once its statement has run and the answer matched the

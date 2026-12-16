@@ -1,4 +1,4 @@
-import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
+import { ServerError } from "#voltis/modules/Server/Errors/ServerError";
 
 export type ServerAlreadyRunningErrorOptions = {
     readonly existingPid: number;

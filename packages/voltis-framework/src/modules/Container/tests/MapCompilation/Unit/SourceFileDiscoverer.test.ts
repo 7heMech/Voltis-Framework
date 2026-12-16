@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
-import { SourceFileDiscoverer } from "@voltis/modules/Container/MapCompilation/SourceFileDiscoverer";
+import { SourceFileDiscoverer } from "#voltis/modules/Container/MapCompilation/SourceFileDiscoverer";
 
 async function writeFixtureFile(absolutePath: string, contents: string): Promise<void>
 {

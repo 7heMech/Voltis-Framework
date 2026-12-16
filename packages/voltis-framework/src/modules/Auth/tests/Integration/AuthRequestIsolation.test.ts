@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { Auth } from "@voltis/modules/Auth/Auth";
-import { EmailVerification } from "@voltis/modules/Auth/EmailVerification";
-import { MagicLinks } from "@voltis/modules/Auth/MagicLinks";
-import { Passwords } from "@voltis/modules/Auth/Passwords";
-import { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { Auth } from "#voltis/modules/Auth/Auth";
+import { EmailVerification } from "#voltis/modules/Auth/EmailVerification";
+import { MagicLinks } from "#voltis/modules/Auth/MagicLinks";
+import { Passwords } from "#voltis/modules/Auth/Passwords";
+import { RequestAuth } from "#voltis/modules/Auth/RequestAuth";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import { Context } from "#voltis/modules/Http/Context";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * Whether one request can ever read another request's user. Each

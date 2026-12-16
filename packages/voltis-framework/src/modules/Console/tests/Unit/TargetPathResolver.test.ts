@@ -4,10 +4,10 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { basename as basenamePath, dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
-import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
-import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
+import { GeneratorPathEscapeError } from "#voltis/modules/Console/Errors/GeneratorPathEscapeError";
+import { NotAVoltisAppRootError } from "#voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
+import { TemporaryDiskCasing } from "#voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
 
 // Only a disk that matches names case-insensitively, as macOS's does by
 // default, shows the hazard a case-sensitive existence check guards

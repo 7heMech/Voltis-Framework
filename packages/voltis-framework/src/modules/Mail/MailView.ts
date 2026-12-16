@@ -1,17 +1,17 @@
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
-import type { MailEmbedOptions } from "@voltis/modules/Mail/Types/MailEmbedOptions";
-import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
-import { MailViewRenderContext } from "@voltis/modules/Mail/Rendering/MailViewRenderContext";
-import type { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { RenderableView } from "@voltis/modules/View/RenderableView";
-import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
-import type { Template } from "@voltis/modules/View/Template";
-import type { NoViewProps } from "@voltis/modules/View/Types/NoViewProps";
-import type { StyleMap } from "@voltis/modules/View/Types/StyleMap";
-import type { ViewConstructorArguments } from "@voltis/modules/View/Types/ViewConstructorArguments";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import { MailHelperUnavailableError } from "#voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import type { MailEmbedOptions } from "#voltis/modules/Mail/Types/MailEmbedOptions";
+import type { MailLinks } from "#voltis/modules/Mail/Rendering/MailLinks";
+import { MailViewRenderContext } from "#voltis/modules/Mail/Rendering/MailViewRenderContext";
+import type { EmbeddedContent } from "#voltis/modules/View/EmbeddedContent";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { RenderableView } from "#voltis/modules/View/RenderableView";
+import { StyleDeclarations } from "#voltis/modules/View/StyleDeclarations";
+import type { Template } from "#voltis/modules/View/Template";
+import type { NoViewProps } from "#voltis/modules/View/Types/NoViewProps";
+import type { StyleMap } from "#voltis/modules/View/Types/StyleMap";
+import type { ViewConstructorArguments } from "#voltis/modules/View/Types/ViewConstructorArguments";
 
 /**
  * The base of a mail view: the HTML body of an email, or a layout or a

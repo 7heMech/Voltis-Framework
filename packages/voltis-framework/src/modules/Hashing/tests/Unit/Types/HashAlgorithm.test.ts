@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
 
 describe("HashAlgorithm", () => {
     describe("as-const shape", () => {

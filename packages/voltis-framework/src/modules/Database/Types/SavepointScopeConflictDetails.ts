@@ -1,4 +1,4 @@
-import type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import type { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
 
 /** The kind of work a savepoint-scope conflict refused. */
 export type SavepointScopeWork =

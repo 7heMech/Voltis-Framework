@@ -1,9 +1,9 @@
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import type { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
-import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
-import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
-import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import type { BigintColumnDefinition } from "#voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
+import type { Fresh } from "#voltis/modules/Database/Schema/Types/Fresh";
+import type { Override } from "#voltis/modules/Database/Schema/Types/Override";
+import type { ReferenceOptions } from "#voltis/modules/Database/Schema/Types/ReferenceOptions";
+import type { ReferencesThunk } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * A foreign key to an `idPrimaryKey()` —

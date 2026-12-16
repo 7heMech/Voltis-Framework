@@ -9,8 +9,8 @@
  * each `Queue` line naming its worker by an id holding its pid. A case's
  * in-process boot leaves the variable unset and logs nothing.
  */
-import { env } from "@voltis/modules/Config/Helpers/env";
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import { env } from "#voltis/modules/Config/Helpers/env";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 export const loggingConfig: LoggingConfigShape = {
     level: "debug",

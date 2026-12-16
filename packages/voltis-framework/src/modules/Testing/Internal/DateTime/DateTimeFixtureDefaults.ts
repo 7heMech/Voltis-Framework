@@ -13,7 +13,7 @@ import { IsoPrecision, Weekday } from "voltis/datetime";
  * Re-export this from each fixture's `config/datetime.ts`:
  *
  * ```ts
- * export { datetimeConfig } from "@voltis/modules/Testing/Internal/DateTime/DateTimeFixtureDefaults";
+ * export { datetimeConfig } from "#voltis/modules/Testing/Internal/DateTime/DateTimeFixtureDefaults";
  * ```
  *
  * Mirrors the canonical defaults shipped to userland by

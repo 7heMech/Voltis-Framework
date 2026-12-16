@@ -1,5 +1,5 @@
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 
 /**
  * Thrown by the HTTP kernel's trusted-host firewall when a request's

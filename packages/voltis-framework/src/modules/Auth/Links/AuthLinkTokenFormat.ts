@@ -1,5 +1,5 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import type { TokenPair } from "@voltis/modules/Hashing/Types/TokenPair";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import type { TokenPair } from "#voltis/modules/Hashing/Types/TokenPair";
 
 /**
  * The shape of the token a mailed link carries: how one is made, and

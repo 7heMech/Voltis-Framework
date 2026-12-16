@@ -1,35 +1,35 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import { DomainEventDispatchError } from "@voltis/modules/Events/Errors/DomainEventDispatchError";
-import { FrameworkEventDispatchError } from "@voltis/modules/Events/Errors/FrameworkEventDispatchError";
-import { FrameworkEvent } from "@voltis/modules/Events/FrameworkEvent";
-import { InvalidEventError } from "@voltis/modules/Events/Errors/InvalidEventError";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "#voltis/modules/Database/Errors/SerializationFailureError";
+import { StaleEntityError } from "#voltis/modules/Database/Errors/StaleEntityError";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import { DomainEventDispatchError } from "#voltis/modules/Events/Errors/DomainEventDispatchError";
+import { FrameworkEventDispatchError } from "#voltis/modules/Events/Errors/FrameworkEventDispatchError";
+import { FrameworkEvent } from "#voltis/modules/Events/FrameworkEvent";
+import { InvalidEventError } from "#voltis/modules/Events/Errors/InvalidEventError";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import {
     Basket,
     BasketCreated,
     BasketRenamed,
     BasketReportedEvent,
     BasketRepository,
-} from "@voltis/modules/Testing/Internal/Events/DomainEventTestModel";
-import { EventRecorder } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Events/DomainEventTestModel";
+import { EventRecorder } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "#voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { FakeOrmDatabaseOptions } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Events declared on `commit({ events })` and on

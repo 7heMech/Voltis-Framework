@@ -1,10 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import { CsrfToken } from "@voltis/modules/Session/Csrf/CsrfToken";
-import { CsrfTokenMask } from "@voltis/modules/Session/Csrf/CsrfTokenMask";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import { SessionTestWiring } from "@voltis/modules/Testing/Internal/Session/SessionTestWiring";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import { CsrfToken } from "#voltis/modules/Session/Csrf/CsrfToken";
+import { CsrfTokenMask } from "#voltis/modules/Session/Csrf/CsrfTokenMask";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import { SessionTestWiring } from "#voltis/modules/Testing/Internal/Session/SessionTestWiring";
 
 /**
  * `CsrfTokenMask` disguises a session's one CSRF token for each response

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
-import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { QueryInputs } from "#voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "#voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { MalformedInputException } from "#voltis/modules/Http/Exceptions/MalformedInputException";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 // `QueryInputs` is the typed accessor wrapping the parsed
 // `URLSearchParams` from a request's URL. It carries two intertwined

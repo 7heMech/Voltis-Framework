@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { avg } from "@voltis/modules/Database/Query/Helpers/avg";
-import { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { count } from "@voltis/modules/Database/Query/Helpers/count";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { avg } from "#voltis/modules/Database/Query/Helpers/avg";
+import { boolAnd } from "#voltis/modules/Database/Query/Helpers/boolAnd";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { count } from "#voltis/modules/Database/Query/Helpers/count";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 
 /**
  * Which operators a column reference OFFERS, per family. The lens is

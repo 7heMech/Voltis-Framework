@@ -1,5 +1,5 @@
-import type { CastNode, ExpressionNode, ExtractNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
+import type { CastNode, ExpressionNode, ExtractNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { DatePartField } from "#voltis/modules/Database/Query/Ast/DatePartField";
 
 /**
  * The nodes behind a temporal's parts, shared by `TemporalExpression`

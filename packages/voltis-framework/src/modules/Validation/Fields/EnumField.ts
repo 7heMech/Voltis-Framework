@@ -1,4 +1,4 @@
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FieldValidator } from "#voltis/modules/Validation/FieldValidator";
 
 /**
  * Chainable enum field validator. Accepts a `readonly` array of allowed

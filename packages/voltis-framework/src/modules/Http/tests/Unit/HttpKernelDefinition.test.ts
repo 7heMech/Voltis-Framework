@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import type { Application } from "@voltis/modules/System/Application";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
-import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { Application } from "#voltis/modules/System/Application";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import type { ExceptionHandlerMapping } from "#voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { InputTransform } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformReference } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 /**
  * Minimal Application stub that records every fluent registration call. We do

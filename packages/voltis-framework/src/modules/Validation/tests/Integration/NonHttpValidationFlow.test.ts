@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { v } from "@voltis/modules/Validation/Helpers/v";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "#voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * End-to-end pin that the validation pipeline works in a non-HTTP
@@ -10,7 +10,7 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  *
  * The validators (`v.validate`, `SchemaValidator.validate`,
  * `RequestValidation.validateAgainst`) used to throw an exception
- * imported from `@voltis/modules/Http/Exceptions/ValidationException`,
+ * imported from `#voltis/modules/Http/Exceptions/ValidationException`,
  * which extended `HttpException` and hardcoded a 422 status code.
  * That coupling meant a CLI command, a queued job, or any
  * non-HTTP caller that wanted to validate its input couldn't run

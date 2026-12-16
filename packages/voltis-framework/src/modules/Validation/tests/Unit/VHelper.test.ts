@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { FieldReference, isFieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { SchemaValidator } from "#voltis/modules/Validation/SchemaValidator";
+import { v } from "#voltis/modules/Validation/Helpers/v";
 
 /**
  * The `v` namespace is userland's primary entry point. Most of its

@@ -1,9 +1,9 @@
-import { AggregateExpression } from "@voltis/modules/Database/Query/Expressions/AggregateExpression";
-import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { AggregateExpression } from "#voltis/modules/Database/Query/Expressions/AggregateExpression";
+import { AggregateName } from "#voltis/modules/Database/Query/Ast/AggregateName";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import type { AnyExpression } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
 
 /** The aggregate node behind every aggregate helper; `argument: null` is `count(*)`. */
 export class AggregateCall

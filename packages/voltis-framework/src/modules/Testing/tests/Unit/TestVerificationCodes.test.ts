@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { VerificationCodePurpose } from "@voltis/modules/Auth/Enums/VerificationCodePurpose";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { TestVerificationCodes } from "@voltis/modules/Testing/Internal/Auth/TestVerificationCodes";
+import { VerificationCodePurpose } from "#voltis/modules/Auth/Enums/VerificationCodePurpose";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { TestVerificationCodes } from "#voltis/modules/Testing/Internal/Auth/TestVerificationCodes";
 
 /**
  * The rows of the verification codes table the code suites hold in the

@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `modules/Signals/Interface/Commands/AnnounceUnscopedCommand.ts`.
-import { Command, defineSignature } from "@voltis/modules/Console/main";
+import { Command, defineSignature } from "#voltis/modules/Console/main";
 import { NoticeEvent } from "../../Application/Events/NoticeEvent";
 
 // Announces a notice two ways with no request scope: it declares

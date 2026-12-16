@@ -1,4 +1,4 @@
-import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
+import { CsrfTokenNames } from "#voltis/modules/Session/Csrf/CsrfTokenNames";
 
 /** What a case may say about one request a signed-in client sends, beyond its method and path. */
 export type SignedInClientRequest = {

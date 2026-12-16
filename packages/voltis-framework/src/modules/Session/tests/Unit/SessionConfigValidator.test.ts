@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionConfigShape } from "@voltis/modules/Session/Config/SessionConfig";
-import { SessionConfigInvalidError } from "@voltis/modules/Session/Errors/SessionConfigInvalidError";
-import { SessionConfigValidator } from "@voltis/modules/Session/Internal/SessionConfigValidator";
-import { SessionValueDomain } from "@voltis/modules/Session/Internal/SessionValueDomain";
-import { SessionSettings } from "@voltis/modules/Session/SessionSettings";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { resetBoundClock } from "#voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionConfigShape } from "#voltis/modules/Session/Config/SessionConfig";
+import { SessionConfigInvalidError } from "#voltis/modules/Session/Errors/SessionConfigInvalidError";
+import { SessionConfigValidator } from "#voltis/modules/Session/Internal/SessionConfigValidator";
+import { SessionValueDomain } from "#voltis/modules/Session/Internal/SessionValueDomain";
+import { SessionSettings } from "#voltis/modules/Session/SessionSettings";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * `SessionConfigValidator` judges `config/session.ts` at boot, so a

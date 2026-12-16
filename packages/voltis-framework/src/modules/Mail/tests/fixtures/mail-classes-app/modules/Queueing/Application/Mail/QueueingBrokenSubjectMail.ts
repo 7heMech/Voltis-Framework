@@ -1,4 +1,4 @@
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
 
 /** What the mail's `subject()` throws: a mistake in the mail class's own code. */
 export class QueueingSubjectFailure extends Error

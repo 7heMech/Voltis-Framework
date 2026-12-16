@@ -1,4 +1,4 @@
-import { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
+import { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
 
 /**
  * The base of an application event: something that happened in the

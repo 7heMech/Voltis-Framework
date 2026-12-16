@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { installCapturingLogger, warningsCapturedBy } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import { EmbeddedContent } from "@voltis/modules/View/EmbeddedContent";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
-import { ViewKindMismatchError } from "@voltis/modules/View/Errors/ViewKindMismatchError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { RenderableView } from "@voltis/modules/View/RenderableView";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import { StyleDeclarations } from "@voltis/modules/View/StyleDeclarations";
-import type { Template } from "@voltis/modules/View/Template";
-import type { AttributeMap } from "@voltis/modules/View/Types/AttributeMap";
-import { View } from "@voltis/modules/View/View";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { installCapturingLogger, warningsCapturedBy } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import { EmbeddedContent } from "#voltis/modules/View/EmbeddedContent";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { UnrenderableValueError } from "#voltis/modules/View/Errors/UnrenderableValueError";
+import { ViewKindMismatchError } from "#voltis/modules/View/Errors/ViewKindMismatchError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { RenderableView } from "#voltis/modules/View/RenderableView";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { StyleDeclarations } from "#voltis/modules/View/StyleDeclarations";
+import type { Template } from "#voltis/modules/View/Template";
+import type { AttributeMap } from "#voltis/modules/View/Types/AttributeMap";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A render has a kind, a page or an email, and so has every view. The

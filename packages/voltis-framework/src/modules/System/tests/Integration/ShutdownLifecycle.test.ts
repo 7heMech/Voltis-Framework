@@ -2,23 +2,23 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
-import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
-import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
-import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
-import { Application } from "@voltis/modules/System/Application";
-import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { ContainerDisposedError } from "#voltis/modules/Container/ContainerDisposedError";
+import { DatabaseFrameworkModule } from "#voltis/modules/Database/DatabaseFrameworkModule";
+import { LoggingFrameworkModule } from "#voltis/modules/Logging/LoggingFrameworkModule";
+import { QueueFrameworkModule } from "#voltis/modules/Queue/QueueFrameworkModule";
+import { Application } from "#voltis/modules/System/Application";
+import type { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { frameworkModules } from "#voltis/modules/System/FrameworkModules";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
 import type {
     ShutdownReport,
     ShutdownStepName,
     ShutdownStepOutcome,
     ShutdownStepRecord,
-} from "@voltis/modules/System/Shutdown/ShutdownReport";
-import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+} from "#voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownStepFailedError } from "#voltis/modules/System/Shutdown/ShutdownStepFailedError";
+import { resetFrameworkGlobals } from "#voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { AlphaModule } from "../fixtures/shutdown-lifecycle/modules/Alpha/AlphaModule";
 import { BetaModule } from "../fixtures/shutdown-lifecycle/modules/Beta/BetaModule";
 import { GammaModule } from "../fixtures/shutdown-lifecycle/modules/Gamma/GammaModule";

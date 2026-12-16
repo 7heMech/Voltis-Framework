@@ -5,17 +5,17 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import { Input } from "@voltis/modules/Console/Input/Input";
-import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ServerRestartCommand } from "#voltis/modules/Console/Commands/ServerRestartCommand";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import { Input } from "#voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "#voltis/modules/Console/Invocation/SignalTrapRegistry";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import type { StopReport } from "#voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis server:restart` driven directly through `handle()` on the

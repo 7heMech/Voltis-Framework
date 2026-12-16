@@ -1,19 +1,19 @@
-import { AuthFrameworkModule } from "@voltis/modules/Auth/AuthFrameworkModule";
-import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFrameworkModule";
-import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
-import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
-import { EncryptionFrameworkModule } from "@voltis/modules/Encryption/EncryptionFrameworkModule";
-import { EventsFrameworkModule } from "@voltis/modules/Events/EventsFrameworkModule";
-import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
-import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
-import { MailFrameworkModule } from "@voltis/modules/Mail/MailFrameworkModule";
-import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
-import { QueueFrameworkModule } from "@voltis/modules/Queue/QueueFrameworkModule";
-import { SessionFrameworkModule } from "@voltis/modules/Session/SessionFrameworkModule";
-import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
-import { ViewFrameworkModule } from "@voltis/modules/View/ViewFrameworkModule";
+import { AuthFrameworkModule } from "#voltis/modules/Auth/AuthFrameworkModule";
+import { ConsoleFrameworkModule } from "#voltis/modules/Console/ConsoleFrameworkModule";
+import { DatabaseFrameworkModule } from "#voltis/modules/Database/DatabaseFrameworkModule";
+import { DateTimeFrameworkModule } from "#voltis/modules/DateTime/DateTimeFrameworkModule";
+import { EncryptionFrameworkModule } from "#voltis/modules/Encryption/EncryptionFrameworkModule";
+import { EventsFrameworkModule } from "#voltis/modules/Events/EventsFrameworkModule";
+import { HashingFrameworkModule } from "#voltis/modules/Hashing/HashingFrameworkModule";
+import { HttpFrameworkModule } from "#voltis/modules/Http/HttpFrameworkModule";
+import type { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
+import { LoggingFrameworkModule } from "#voltis/modules/Logging/LoggingFrameworkModule";
+import { MailFrameworkModule } from "#voltis/modules/Mail/MailFrameworkModule";
+import { PaginationFrameworkModule } from "#voltis/modules/Pagination/PaginationFrameworkModule";
+import { QueueFrameworkModule } from "#voltis/modules/Queue/QueueFrameworkModule";
+import { SessionFrameworkModule } from "#voltis/modules/Session/SessionFrameworkModule";
+import { ValidationFrameworkModule } from "#voltis/modules/Validation/ValidationFrameworkModule";
+import { ViewFrameworkModule } from "#voltis/modules/View/ViewFrameworkModule";
 
 /**
  * All framework modules that register injectable services on the container.

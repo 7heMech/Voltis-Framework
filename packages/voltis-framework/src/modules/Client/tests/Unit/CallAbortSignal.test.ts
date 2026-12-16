@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { CallAbortSignal } from "@voltis/modules/Client/Internal/CallAbortSignal";
-import { TimerRecorder } from "@voltis/modules/Testing/Internal/Timers/TimerRecorder";
+import { CallAbortSignal } from "#voltis/modules/Client/Internal/CallAbortSignal";
+import { TimerRecorder } from "#voltis/modules/Testing/Internal/Timers/TimerRecorder";
 
 /**
  * The signal one call of the browser client sends its requests with.

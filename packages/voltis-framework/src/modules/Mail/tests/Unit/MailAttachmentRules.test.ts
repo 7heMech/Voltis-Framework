@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { MailAttachmentRules } from "@voltis/modules/Mail/Composition/MailAttachmentRules";
-import { MailAttachmentProblem } from "@voltis/modules/Mail/Enums/MailAttachmentProblem";
-import { MailAttachmentError } from "@voltis/modules/Mail/Errors/MailAttachmentError";
+import { MailAttachmentRules } from "#voltis/modules/Mail/Composition/MailAttachmentRules";
+import { MailAttachmentProblem } from "#voltis/modules/Mail/Enums/MailAttachmentProblem";
+import { MailAttachmentError } from "#voltis/modules/Mail/Errors/MailAttachmentError";
 
 /**
  * What an email says about a file it carries. The file's name and its

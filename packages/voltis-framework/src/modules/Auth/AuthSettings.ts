@@ -1,6 +1,6 @@
-import type { AuthConfigShape, AuthPagesConfig } from "@voltis/modules/Auth/Config/AuthConfig";
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import type { AuthTableNames } from "@voltis/modules/Auth/Types/AuthTableNames";
+import type { AuthConfigShape, AuthPagesConfig } from "#voltis/modules/Auth/Config/AuthConfig";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import type { AuthTableNames } from "#voltis/modules/Auth/Types/AuthTableNames";
 
 /**
  * The auth settings as the module reads them: `config/auth.ts` with

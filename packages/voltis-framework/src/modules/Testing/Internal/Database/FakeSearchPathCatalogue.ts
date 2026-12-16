@@ -1,5 +1,5 @@
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { ScriptableQueryResult } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /** One relation a `FakeSearchPathCatalogue` holds. */
 export type FakeCatalogueRelation = {

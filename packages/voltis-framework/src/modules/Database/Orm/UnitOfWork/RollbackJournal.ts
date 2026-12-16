@@ -1,5 +1,5 @@
-import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * How the unit of work undoes what it changed in memory on the strength

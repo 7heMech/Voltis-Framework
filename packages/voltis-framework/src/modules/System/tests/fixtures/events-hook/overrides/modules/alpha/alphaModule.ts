@@ -1,8 +1,8 @@
 // Composed over `app` as `modules/alpha/alphaModule.ts`.
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import { Events } from "@voltis/modules/Events/Events";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import { Events } from "#voltis/modules/Events/Events";
 import { BootTrail } from "../Zeta/Application/BootTrail";
 import { BootProbeEvent } from "../Zeta/Application/Events/BootProbeEvent";
 

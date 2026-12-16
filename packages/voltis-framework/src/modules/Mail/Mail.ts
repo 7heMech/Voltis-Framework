@@ -1,8 +1,8 @@
-import { getGlobalMailManager, setGlobalMailManager } from "@voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
-import type { Mailer } from "@voltis/modules/Mail/Mailer";
-import type { MailManager } from "@voltis/modules/Mail/MailManager";
-import type { PendingMail } from "@voltis/modules/Mail/PendingMail";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
+import { getGlobalMailManager, setGlobalMailManager } from "#voltis/modules/Mail/Internal/GlobalMailManagerAccessor";
+import type { Mailer } from "#voltis/modules/Mail/Mailer";
+import type { MailManager } from "#voltis/modules/Mail/MailManager";
+import type { PendingMail } from "#voltis/modules/Mail/PendingMail";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
 
 /**
  * The static facade over the application's `MailManager`, for code with

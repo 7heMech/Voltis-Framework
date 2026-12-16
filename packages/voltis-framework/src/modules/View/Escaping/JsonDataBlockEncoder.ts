@@ -1,4 +1,4 @@
-import { JsonDataBlockError } from "@voltis/modules/View/Errors/JsonDataBlockError";
+import { JsonDataBlockError } from "#voltis/modules/View/Errors/JsonDataBlockError";
 
 /**
  * Writes data as JSON that is safe inside a `<script>` block.

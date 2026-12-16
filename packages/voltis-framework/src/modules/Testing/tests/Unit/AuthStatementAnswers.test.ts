@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { db } from "@voltis/modules/Database/Helpers/db";
-import { AuthStatementAnswers } from "@voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { db } from "#voltis/modules/Database/Helpers/db";
+import { AuthStatementAnswers } from "#voltis/modules/Testing/Internal/Auth/AuthStatementAnswers";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { FakeOrmDatabase } from "#voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * The scripted answers the password, link, change-of-address and delete

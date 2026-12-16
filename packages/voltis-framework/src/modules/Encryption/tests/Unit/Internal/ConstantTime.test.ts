@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ConstantTime } from "@voltis/modules/Encryption/Internal/ConstantTime";
+import { ConstantTime } from "#voltis/modules/Encryption/Internal/ConstantTime";
 
 describe("ConstantTime.equal", () =>
 {

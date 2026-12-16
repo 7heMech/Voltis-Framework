@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+import { ForeignKeyAction } from "#voltis/modules/Database/Types/ForeignKeyAction";
 
 /**
  * What a foreign key does when the row it references is deleted or

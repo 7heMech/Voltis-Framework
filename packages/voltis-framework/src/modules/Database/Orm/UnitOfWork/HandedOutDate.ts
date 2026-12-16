@@ -1,4 +1,4 @@
-import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
+import { OwnedValueCopier } from "#voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 
 /** A `Date` setter, as the date's class defines it. */
 type DateSetter = (this: Date, ...setterArguments: unknown[]) => number;

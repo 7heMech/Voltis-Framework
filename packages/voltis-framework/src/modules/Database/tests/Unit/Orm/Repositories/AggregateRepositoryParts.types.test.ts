@@ -1,23 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
-import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
-import { ownsOne } from "@voltis/modules/Database/Orm/Helpers/ownsOne";
-import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
-import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
-import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
-import { Entity } from "@voltis/modules/Domain/Entity";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import type { OnePartOrNull } from "@voltis/modules/Database/Orm/Types/OnePartOrNull";
-import type { PartsOf } from "@voltis/modules/Database/Orm/Types/PartsOf";
-import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
-import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import { duplicateOf } from "#voltis/modules/Database/Orm/Helpers/duplicateOf";
+import { ownsMany } from "#voltis/modules/Database/Orm/Helpers/ownsMany";
+import { ownsOne } from "#voltis/modules/Database/Orm/Helpers/ownsOne";
+import { parts } from "#voltis/modules/Database/Orm/Helpers/parts";
+import { AggregateRepository } from "#voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { foreignId } from "#voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "#voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
+import { Entity } from "#voltis/modules/Domain/Entity";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import type { OnePartOrNull } from "#voltis/modules/Database/Orm/Types/OnePartOrNull";
+import type { PartsOf } from "#voltis/modules/Database/Orm/Types/PartsOf";
+import type { InferInsert } from "#voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "#voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * How an aggregate repository's part declarations are typed. The third

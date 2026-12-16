@@ -1,5 +1,5 @@
-import { getGlobalMagicLinkManager, setGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
-import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
+import { getGlobalMagicLinkManager, setGlobalMagicLinkManager } from "#voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import type { MagicLinkManager } from "#voltis/modules/Auth/MagicLinkManager";
 
 /**
  * Static facade for magic sign-in links.

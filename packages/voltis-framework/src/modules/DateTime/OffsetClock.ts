@@ -1,10 +1,10 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import { resolveDefaultZone } from "#voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { IanaTimeZone } from "#voltis/modules/DateTime/Types/IanaTimeZone";
+import { ZonedDateTime } from "#voltis/modules/DateTime/ZonedDateTime";
 
 /**
  * Test `Clock` backend that wraps another `Clock` and adds a fixed

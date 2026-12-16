@@ -1,20 +1,20 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
-import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import type { Context } from "@voltis/modules/Http/Context";
-import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
-import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
-import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
-import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
-import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcomeRecorder } from "#voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
+import type { ParameterMetadata } from "#voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import type { Context } from "#voltis/modules/Http/Context";
+import type { ControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import type { ControllerExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import type { ControllerExceptionHandlerConstructor } from "#voltis/modules/Http/Controllers/Controller";
+import { AlreadyReportedError } from "#voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
+import { assertHandlerResponseIsContextResponse } from "#voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
+import { RequestAbortClassifier } from "#voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import { writeExceptionReport } from "#voltis/modules/Http/ExceptionHandling/writeExceptionReport";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Context", "RouteContext"]);
 

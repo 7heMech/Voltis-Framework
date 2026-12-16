@@ -63,7 +63,7 @@ An admin is a user whose `is_admin` column is true. No page makes one, so set it
 update users set is_admin = true where email = 'ada@example.com';
 ```
 
-The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, and `bun run start` runs `main.ts`.
+The package scripts are thin wrappers over the same entry points: `bun run dev` is `bun voltis dev`, `bun run build` is `bun voltis build --minify`, and `bun run start` runs that build, `dist/main.compiled.js`.
 
 The server listens on port 80 (`APP_PORT`). Run in the dev container, it is reached from the host at the port compose publishes, `HTTP_PORT` (`http://127.0.0.1:8080` by default; see [Running in the container or on the host](#running-in-the-container-or-on-the-host)). Its pages:
 
@@ -131,6 +131,7 @@ The app has two kinds of page. The front page, the subscribe form and the stream
 bun voltis dev                # the server and Vite's development server; open the address it prints
 bun voltis dev --vite-port=5183   # the same, with Vite on another port, for when 5173 is taken
 bun voltis build --minify     # builds the front end into public/build/, then the server's bundle
+bun run typecheck:server      # type-checks the server's code
 bun run typecheck:resources   # type-checks the browser code and vite.config.ts
 ```
 
@@ -521,7 +522,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 
 The `voltis/*` rows are the entries an app reaches for most. The framework's [`package.json`](../../packages/voltis-framework/package.json) `exports` map lists every one, `voltis/hashing`, `voltis/validation` and `voltis/utilities` among them.
 
-Never use `@voltis/*` in userland — that alias is for internal framework code only.
+`#voltis/*` is the framework's own, for its internal files: an app cannot import through it.
 
 ---
 

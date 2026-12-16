@@ -1,51 +1,52 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
-import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
-import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
-import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
-import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
-import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
-import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
-import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
-import { MatchedRouteHandle } from "@voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
-import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
-import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
-import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
-import { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
-import { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
-import { DuplicateFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
-import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
-import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
-import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { ServedRoute } from "@voltis/modules/Http/Routing/Types/ServedRoute";
-import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
-import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
-import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
-import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { resolveMiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
-import type { MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareResolver } from "#voltis/modules/Http/Middleware/MiddlewareResolver";
+import { MiddlewareRunner } from "#voltis/modules/Http/Middleware/MiddlewareRunner";
+import { MiddlewareStackBuilder } from "#voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import { MiddlewareGroupRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "#voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import type { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { createInheritedRouteCorsDefinition } from "#voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { DynamicRouteMatcher } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
+import type { CompiledRouteMatch } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { materialiseMatchedRouteParameters } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { resolveCompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+import { MatchedRouteHandle } from "#voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
+import { createInheritedRouteBodyLimit } from "#voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import { RouteDefinitionBuilder } from "#voltis/modules/Http/Routing/RouteDefinitionBuilder";
+import { normaliseRoutePath } from "#voltis/modules/Http/Routing/RoutePath";
+import { RouteCompiler } from "#voltis/modules/Http/Routing/RouteCompiler";
+import { NamedRouteRegistry } from "#voltis/modules/Http/Routing/NamedRouteRegistry";
+import { ControllerActionRouteIndex } from "#voltis/modules/Http/Routing/ControllerActionRouteIndex";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
+import { RouteGroupRegistrar } from "#voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { DuplicateFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/DuplicateFallbackRouteError";
+import { RegexRouteMatcher } from "#voltis/modules/Http/Routing/RegexRouteMatcher";
+import { StaticRouteTable } from "#voltis/modules/Http/Routing/StaticRouteTable";
+import { SameOriginPath } from "#voltis/modules/Http/Url/SameOriginPath";
+import { isControllerActionReference } from "#voltis/modules/Http/Controllers/ControllerActionReference";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { ServedRoute } from "#voltis/modules/Http/Routing/Types/ServedRoute";
+import type { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { asResolvedMiddlewareIdentity } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
+import type { RouteDefinitionMetadata } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { RouteGroupOptions } from "#voltis/modules/Http/Routing/Types/RouteGroupOptions";
+import type { RouteHandler, RoutePlainHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { PlainHandlerInvoker } from "#voltis/modules/Http/Routing/PlainHandlerInvoker";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { createEmptyRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
+import type { InferRoutePathParams, JoinRoutePaths } from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import type { MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { resolveMiddlewareIdentity } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareIdentity } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareRouteReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import type { MiddlewareGroupKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareAliasKey } from "#voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 /**
  * Callback the router invokes to dispatch a matched route's handler after its middleware
@@ -958,9 +959,13 @@ export class Router
 
         if (options.shouldRedirectTrailingSlash)
         {
+            // The matcher never matches a path that starts with an empty
+            // segment, so this path cannot start with `//`. It still goes
+            // through SameOriginPath, as every other redirect the framework
+            // builds does, so no later change can make it another site's address.
             return {
                 status: "redirect",
-                location: options.pathWithQueryString,
+                location: SameOriginPath.coerce(options.pathWithQueryString),
                 statusCode: HttpStatus.PERMANENT_REDIRECT,
             };
         }

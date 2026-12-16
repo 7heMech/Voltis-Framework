@@ -1,7 +1,7 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 import { SyncJobSteps } from "../../Services/SyncJobSteps";
 
 // The handler attached to SelfHandledJob, which behaves as the running

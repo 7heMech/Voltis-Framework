@@ -1,7 +1,7 @@
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
-import { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
-import { IsoPatterns } from "@voltis/modules/DateTime/Internal/IsoPatterns";
-import { Result } from "@voltis/modules/Utilities/Result/Result";
+import { InvalidIsoStringError } from "#voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidDurationError } from "#voltis/modules/DateTime/Errors/InvalidDurationError";
+import { IsoPatterns } from "#voltis/modules/DateTime/Internal/IsoPatterns";
+import { Result } from "#voltis/modules/Utilities/Result/Result";
 
 /**
  * Parses strict ISO 8601 forms into the typed `Parsed*` shapes

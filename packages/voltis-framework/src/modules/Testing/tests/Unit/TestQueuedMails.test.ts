@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueuedMailPayload } from "@voltis/modules/Mail/Internal/QueuedMailPayload";
-import { TestQueuedMails } from "@voltis/modules/Testing/Internal/Mail/TestQueuedMails";
+import { QueuedMailPayload } from "#voltis/modules/Mail/Internal/QueuedMailPayload";
+import { TestQueuedMails } from "#voltis/modules/Testing/Internal/Mail/TestQueuedMails";
 
 /**
  * The stored mails the delivery suites hand the Mail module. Each must

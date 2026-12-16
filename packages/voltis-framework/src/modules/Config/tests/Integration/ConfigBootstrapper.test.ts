@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { EnvAccessError } from "@voltis/modules/Config/EnvAccessError";
-import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
-import { env } from "@voltis/modules/Config/Helpers/env";
+import { ConfigBootstrapper } from "#voltis/modules/Config/ConfigBootstrapper";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { EnvAccessError } from "#voltis/modules/Config/EnvAccessError";
+import { EnvValidationError } from "#voltis/modules/Config/Env/EnvValidationError";
+import { env } from "#voltis/modules/Config/Helpers/env";
 import {
     getGlobalConfigRepository,
     isCurrentlyLoadingConfigFiles,
-} from "@voltis/modules/Config/GlobalConfigAccessor";
-import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Config/GlobalConfigAccessor";
+import { clearGlobalConfigState } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 function fixturePath(relative: string): string
 {

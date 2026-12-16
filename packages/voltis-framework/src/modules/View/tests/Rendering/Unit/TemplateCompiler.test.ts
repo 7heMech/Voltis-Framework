@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { ElementNamespace } from "@voltis/modules/View/Enums/ElementNamespace";
-import { IntegrationPoint } from "@voltis/modules/View/Enums/IntegrationPoint";
-import { SlotPosition } from "@voltis/modules/View/Enums/SlotPosition";
-import { TemplatePositionReason } from "@voltis/modules/View/Enums/TemplatePositionReason";
-import { TemplatePositionError } from "@voltis/modules/View/Errors/TemplatePositionError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { MarkupContexts } from "@voltis/modules/View/Rendering/MarkupContexts";
-import { TemplateCompiler } from "@voltis/modules/View/Rendering/TemplateCompiler";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import type { Template } from "@voltis/modules/View/Template";
-import type { TemplateOperation } from "@voltis/modules/View/Types/CompiledTemplate";
-import type { MarkupContext } from "@voltis/modules/View/Types/MarkupContext";
-import { View } from "@voltis/modules/View/View";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ElementNamespace } from "#voltis/modules/View/Enums/ElementNamespace";
+import { IntegrationPoint } from "#voltis/modules/View/Enums/IntegrationPoint";
+import { SlotPosition } from "#voltis/modules/View/Enums/SlotPosition";
+import { TemplatePositionReason } from "#voltis/modules/View/Enums/TemplatePositionReason";
+import { TemplatePositionError } from "#voltis/modules/View/Errors/TemplatePositionError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { MarkupContexts } from "#voltis/modules/View/Rendering/MarkupContexts";
+import { TemplateCompiler } from "#voltis/modules/View/Rendering/TemplateCompiler";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import type { Template } from "#voltis/modules/View/Template";
+import type { TemplateOperation } from "#voltis/modules/View/Types/CompiledTemplate";
+import type { MarkupContext } from "#voltis/modules/View/Types/MarkupContext";
+import { View } from "#voltis/modules/View/View";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The template compiler decides where each `${…}` sits in the HTML, and

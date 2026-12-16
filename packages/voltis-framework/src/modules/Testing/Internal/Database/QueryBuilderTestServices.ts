@@ -1,24 +1,24 @@
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
-import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
-import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
-import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
-import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
-import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { ColumnCipher } from "#voltis/modules/Database/Query/Execution/ColumnCipher";
+import { CursorCodec } from "#voltis/modules/Database/Query/Execution/CursorCodec";
+import { DebugSqlRenderer } from "#voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryGrammarResolver } from "#voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { RowAssembler } from "#voltis/modules/Database/Query/Execution/RowAssembler";
+import { RowDecoder } from "#voltis/modules/Database/Query/Execution/RowDecoder";
+import { StatementAnnotator } from "#voltis/modules/Database/Query/Execution/StatementAnnotator";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { makePaginationSettings } from "#voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { QueryBuilderServices } from "#voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
+import type { QueryTarget } from "#voltis/modules/Database/Query/Execution/QueryTarget";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 
 /** What a suite may vary about the services it builds; everything omitted takes the shipped default. */
 export type QueryBuilderTestServiceOverrides = {

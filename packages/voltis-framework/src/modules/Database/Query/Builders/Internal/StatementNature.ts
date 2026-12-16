@@ -1,5 +1,5 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import type { SelectStatementNode, SetOperationNode, StatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The routing nature a statement node declares — read from the

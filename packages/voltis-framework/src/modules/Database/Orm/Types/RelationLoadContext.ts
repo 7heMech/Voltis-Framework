@@ -1,6 +1,6 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { TrackedRead } from "#voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 
 /**
  * The repository a relation load runs for: its name, for the refusals

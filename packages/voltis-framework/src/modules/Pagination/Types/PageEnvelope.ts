@@ -1,5 +1,5 @@
-import type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import type { KeysetPageLinks } from "#voltis/modules/Pagination/Links/Types/KeysetPageLinks";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The server's types of a keyset page, exported from

@@ -1,5 +1,5 @@
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { JobReservation } from "@voltis/modules/Queue/Types/JobReservation";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { JobReservation } from "#voltis/modules/Queue/Types/JobReservation";
 
 /**
  * What a worker got when it asked for a job:

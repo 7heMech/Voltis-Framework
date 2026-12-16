@@ -1,9 +1,9 @@
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { SameOriginPath } from "@voltis/modules/Http/Url/SameOriginPath";
-import { Uri } from "@voltis/modules/Http/Url/Uri";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
-import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { SameOriginPath } from "#voltis/modules/Http/Url/SameOriginPath";
+import { Uri } from "#voltis/modules/Http/Url/Uri";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { PageFieldGuards } from "#voltis/modules/Pagination/Internal/PageFieldGuards";
+import type { PageLinkOptions } from "#voltis/modules/Pagination/Links/Types/PageLinkOptions";
 
 /**
  * The one place a pagination link touches the request URL.

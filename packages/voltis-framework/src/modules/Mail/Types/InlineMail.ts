@@ -1,8 +1,8 @@
-import type { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
-import type { MailHeaders } from "@voltis/modules/Mail/Types/MailHeaders";
-import type { MailHtmlBody } from "@voltis/modules/Mail/Types/MailHtmlBody";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
+import type { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import type { MailAddressInput } from "#voltis/modules/Mail/Types/MailAddressInput";
+import type { MailHeaders } from "#voltis/modules/Mail/Types/MailHeaders";
+import type { MailHtmlBody } from "#voltis/modules/Mail/Types/MailHtmlBody";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
 
 /**
  * A mail written where it is sent, with no class of its own: a subject

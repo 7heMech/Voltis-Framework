@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { Application } from "@voltis/modules/System/Application";
-import type { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
+import { Command } from "#voltis/modules/Console/Command";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ConsoleExceptionHandlerMapping } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { resetGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { Application } from "#voltis/modules/System/Application";
+import type { CommandManifest } from "#voltis/modules/Console/Manifest/CommandManifest";
 import {
     resetCompiledArtefactsForTesting,
     setCompiledArtefacts,
     type CompiledArtefacts,
-} from "@voltis/modules/System/CompiledArtefacts";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
-import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/System/CompiledArtefacts";
+import { FixtureComposer } from "#voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { flushTestLogger, installCapturingLogger } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The CONSOLE half of Application's public surface: the two dispatch

@@ -1,4 +1,4 @@
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
 
 /**
  * What became of a stored value on its way back: the value, frozen, or

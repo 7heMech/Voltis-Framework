@@ -1,8 +1,8 @@
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { SearchPathTableInspector } from "@voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
-import type { TableInspection } from "@voltis/modules/Database/Schema/Inspection/Types/TableInspection";
-import { SessionSchemaSql } from "@voltis/modules/Session/Drivers/Database/SessionSchemaSql";
-import type { SessionUserIdType } from "@voltis/modules/Session/Enums/SessionUserIdType";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import { SearchPathTableInspector } from "#voltis/modules/Database/Schema/Inspection/SearchPathTableInspector";
+import type { TableInspection } from "#voltis/modules/Database/Schema/Inspection/Types/TableInspection";
+import { SessionSchemaSql } from "#voltis/modules/Session/Drivers/Database/SessionSchemaSql";
+import type { SessionUserIdType } from "#voltis/modules/Session/Enums/SessionUserIdType";
 
 /**
  * Reads what the session table's name reaches on the connection's search

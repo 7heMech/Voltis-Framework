@@ -1,5 +1,5 @@
 // Composed over `minimal-app` as `config/logging.ts`.
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
 
 /**
  * JSON lines written to a file inside the composed app's `storage/`, so a

@@ -1,5 +1,5 @@
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
 
 /**
  * What `context.onResponseFinalised()` registers: called once, by the

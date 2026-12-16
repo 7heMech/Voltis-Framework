@@ -1,7 +1,7 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import { WorkerMessageProtocol } from "@voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
-import type { WorkerMessage } from "@voltis/modules/Queue/Supervisor/Types/WorkerMessage";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import { WorkerMessageProtocol } from "#voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
+import type { WorkerMessage } from "#voltis/modules/Queue/Supervisor/Types/WorkerMessage";
 
 /**
  * A worker's side of its supervisor: it reports that it is taking jobs,

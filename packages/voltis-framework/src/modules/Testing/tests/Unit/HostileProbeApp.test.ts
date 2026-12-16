@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { HostileProbeApp } from "@voltis/modules/Testing/Internal/Auth/HostileProbeApp";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { HostileProbeApp } from "#voltis/modules/Testing/Internal/Auth/HostileProbeApp";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
 
 /**
  * The options the live suites of hostile requests and of the secrets

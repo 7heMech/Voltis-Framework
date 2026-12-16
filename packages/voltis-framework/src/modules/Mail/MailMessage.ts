@@ -1,16 +1,16 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
-import type { Backoff } from "@voltis/modules/Job/Backoff";
-import { MailHelperUnavailableError } from "@voltis/modules/Mail/Errors/MailHelperUnavailableError";
-import type { MailAttachment } from "@voltis/modules/Mail/MailAttachment";
-import { MailProtocol } from "@voltis/modules/Mail/MailProtocol";
-import type { MailLinks } from "@voltis/modules/Mail/Rendering/MailLinks";
-import type { MailAddressInput } from "@voltis/modules/Mail/Types/MailAddressInput";
-import type { MailHeaders } from "@voltis/modules/Mail/Types/MailHeaders";
-import type { MailHtmlBody } from "@voltis/modules/Mail/Types/MailHtmlBody";
-import type { MailRecipients } from "@voltis/modules/Mail/Types/MailRecipients";
-import type { NoMailProps } from "@voltis/modules/Mail/Types/NoMailProps";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { RouteParameterMap } from "#voltis/modules/Http/Routing/Types/RouteParameterMap";
+import type { Backoff } from "#voltis/modules/Job/Backoff";
+import { MailHelperUnavailableError } from "#voltis/modules/Mail/Errors/MailHelperUnavailableError";
+import type { MailAttachment } from "#voltis/modules/Mail/MailAttachment";
+import { MailProtocol } from "#voltis/modules/Mail/MailProtocol";
+import type { MailLinks } from "#voltis/modules/Mail/Rendering/MailLinks";
+import type { MailAddressInput } from "#voltis/modules/Mail/Types/MailAddressInput";
+import type { MailHeaders } from "#voltis/modules/Mail/Types/MailHeaders";
+import type { MailHtmlBody } from "#voltis/modules/Mail/Types/MailHtmlBody";
+import type { MailRecipients } from "#voltis/modules/Mail/Types/MailRecipients";
+import type { NoMailProps } from "#voltis/modules/Mail/Types/NoMailProps";
 
 /**
  * The base of a mail class: one kind of email the application sends, with

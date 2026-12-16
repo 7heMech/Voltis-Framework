@@ -1,6 +1,6 @@
-import type { MergeArmBuilder } from "@voltis/modules/Database/Query/Builders/MergeArmBuilder";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { MergeArmBuilder } from "#voltis/modules/Database/Query/Builders/MergeArmBuilder";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { WriteTarget } from "#voltis/modules/Database/Query/Builders/Types/WriteScope";
 
 /**
  * The actions each match admits, as Postgres defines them: a matched

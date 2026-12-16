@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { WorkerMessageProtocol } from "@voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
-import { WorkerStopBudget } from "@voltis/modules/Queue/Supervisor/WorkerStopBudget";
+import { WorkerMessageProtocol } from "#voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
+import { WorkerStopBudget } from "#voltis/modules/Queue/Supervisor/WorkerStopBudget";
 
 /**
  * `WorkerMessageProtocol` is the one message a worker sends its

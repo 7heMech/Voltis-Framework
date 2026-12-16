@@ -1,10 +1,10 @@
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
-import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
-import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
-import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import type { DatabaseShutdownReport } from "#voltis/modules/Database/Types/DatabaseShutdownReport";
+import type { SpinnerHandle } from "#voltis/modules/Console/Io/Spinner";
+import { Verbosity } from "#voltis/modules/Console/Io/Verbosity";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { ShutdownObserver } from "#voltis/modules/System/Shutdown/ShutdownObserver";
+import type { ShutdownReport, ShutdownStepRecord } from "#voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * Renders graceful-shutdown progress to the terminal — the observer the

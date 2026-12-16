@@ -1,4 +1,4 @@
-import type { SecretFieldNames } from "@voltis/modules/Logging/Masking/SecretFieldNames";
+import type { SecretFieldNames } from "#voltis/modules/Logging/Masking/SecretFieldNames";
 
 /**
  * Replaces the secrets written inside a piece of text: a log message, an

@@ -1,16 +1,16 @@
 import { EventEmitter } from "node:events";
 import { MessageChannel } from "node:worker_threads";
 
-import type { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { LeaseThread } from "@voltis/modules/Queue/Worker/LeaseThread";
-import type { LeaseThreadTimer, LeaseThreadTimers } from "@voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
-import type { LeaseThreadHandle } from "@voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
+import type { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import { LeaseThread } from "#voltis/modules/Queue/Worker/LeaseThread";
+import type { LeaseThreadTimer, LeaseThreadTimers } from "#voltis/modules/Queue/Worker/Types/LeaseThreadDependencies";
+import type { LeaseThreadHandle } from "#voltis/modules/Queue/Worker/Types/LeaseThreadHandle";
 import type {
     LeaseThreadInstruction,
     LeaseThreadReport,
     LeaseThreadStart,
-} from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import type { ScriptedLeaseRenewer } from "@voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
+} from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import type { ScriptedLeaseRenewer } from "#voltis/modules/Testing/Internal/Queue/ScriptedLeaseRenewer";
 
 /** How a thread run in-process dies, as a real one does: with an error, or an exit of its own. */
 export type InProcessThreadDeath =

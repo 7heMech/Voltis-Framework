@@ -1,16 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
-import { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
-import { StreamWriter } from "@voltis/modules/Http/Streaming/StreamWriter";
-import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
-import { log } from "@voltis/modules/Logging/Helpers/log";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeFailureReason, ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { RequestAbortClassifier } from "#voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { EventStreamHeartbeat } from "#voltis/modules/Http/Streaming/EventStreamHeartbeat";
+import { EventStreamWriter } from "#voltis/modules/Http/Streaming/EventStreamWriter";
+import { StreamWriter } from "#voltis/modules/Http/Streaming/StreamWriter";
+import { StreamClosedError } from "#voltis/modules/Http/Streaming/Errors/StreamClosedError";
+import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
  * A user producer driving a raw streamed response. Receives the writer at

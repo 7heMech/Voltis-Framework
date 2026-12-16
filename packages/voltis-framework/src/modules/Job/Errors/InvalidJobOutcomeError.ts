@@ -1,4 +1,4 @@
-import { JobError } from "@voltis/modules/Job/Errors/JobError";
+import { JobError } from "#voltis/modules/Job/Errors/JobError";
 
 /**
  * Thrown when a `JobOutcome` is given a value it cannot honour: a retry

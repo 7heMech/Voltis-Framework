@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { getGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";

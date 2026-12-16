@@ -1,10 +1,10 @@
-import { WorkerMessageProtocol } from "@voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
-import { WorkerSpawner } from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
+import { WorkerMessageProtocol } from "#voltis/modules/Queue/Supervisor/WorkerMessageProtocol";
+import { WorkerSpawner } from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
 import type {
     SpawnedWorkerProcess,
     WorkerProcessExit,
     WorkerSpawnOptions,
-} from "@voltis/modules/Queue/Supervisor/WorkerSpawner";
+} from "#voltis/modules/Queue/Supervisor/WorkerSpawner";
 
 type WorkerSignalName = "SIGTERM" | "SIGKILL";
 

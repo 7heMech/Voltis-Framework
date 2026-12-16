@@ -1,8 +1,8 @@
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { ScheduledJob } from "@voltis/modules/Queue/Scheduling/ScheduledJob";
-import type { ScheduleEntryDeclarer } from "@voltis/modules/Queue/Scheduling/Types/ScheduleEntryDeclarer";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
-import type { QueueOptions } from "@voltis/modules/Queue/Types/QueueOptions";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { ScheduledJob } from "#voltis/modules/Queue/Scheduling/ScheduledJob";
+import type { ScheduleEntryDeclarer } from "#voltis/modules/Queue/Scheduling/Types/ScheduleEntryDeclarer";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
+import type { QueueOptions } from "#voltis/modules/Queue/Types/QueueOptions";
 
 /**
  * One module's schedule: where it declares the jobs the queue's workers

@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ScannedFixtureTree } from "@voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ScannedFixtureTree } from "#voltis/modules/Testing/Internal/Container/ScannedFixtureTree";
 import { Catalogue } from "../fixtures/scanned-fixture-tree/modules/Library/Application/Services/Catalogue";
 import { Shelf } from "../fixtures/scanned-fixture-tree/modules/Library/Application/Services/Shelf";
 

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { ExistsExpression } from "@voltis/modules/Database/Query/Expressions/ExistsExpression";
-import { SubqueryExpression } from "@voltis/modules/Database/Query/Expressions/SubqueryExpression";
-import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
-import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SubqueryLike } from "@voltis/modules/Database/Query/Expressions/Types/SubqueryLike";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { ExistsExpression } from "#voltis/modules/Database/Query/Expressions/ExistsExpression";
+import { SubqueryExpression } from "#voltis/modules/Database/Query/Expressions/SubqueryExpression";
+import { exists } from "#voltis/modules/Database/Query/Helpers/exists";
+import { notExists } from "#voltis/modules/Database/Query/Helpers/notExists";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SubqueryLike } from "#voltis/modules/Database/Query/Expressions/Types/SubqueryLike";
 
 /**
  * A subquery in expression position. What matters at this layer is

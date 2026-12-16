@@ -1,5 +1,5 @@
-import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
+import type { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Pbkdf2Digest } from "#voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * The parsed shape of a password hash produced by this module — what

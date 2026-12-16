@@ -1,8 +1,8 @@
-import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
-import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
-import type { CalibrationConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
-import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
-import type { Argon2idHashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+import { CalibrationFailedError } from "#voltis/modules/Hashing/Errors/CalibrationFailedError";
+import { Argon2idDriver } from "#voltis/modules/Hashing/Drivers/Argon2idDriver";
+import type { CalibrationConfig } from "#voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "#voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Argon2idHashInfo } from "#voltis/modules/Hashing/Types/HashInfo";
 
 /**
  * Tunes the Argon2id driver's parameters to hit a target per-hash

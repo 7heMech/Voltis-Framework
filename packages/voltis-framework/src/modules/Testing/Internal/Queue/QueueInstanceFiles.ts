@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 
-import { QueueCaptureLog } from "@voltis/modules/Queue/Supervisor/QueueCaptureLog";
-import { QueuePidFile } from "@voltis/modules/Queue/Supervisor/QueuePidFile";
-import { QueueStatusFile } from "@voltis/modules/Queue/Supervisor/QueueStatusFile";
-import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "@voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
+import { QueueCaptureLog } from "#voltis/modules/Queue/Supervisor/QueueCaptureLog";
+import { QueuePidFile } from "#voltis/modules/Queue/Supervisor/QueuePidFile";
+import { QueueStatusFile } from "#voltis/modules/Queue/Supervisor/QueueStatusFile";
+import type { QueueStatusSnapshot, WorkerSlotSnapshot } from "#voltis/modules/Queue/Supervisor/Types/QueueStatusSnapshot";
 
 /**
  * The instance files a queue supervisor leaves in an app root, read as a

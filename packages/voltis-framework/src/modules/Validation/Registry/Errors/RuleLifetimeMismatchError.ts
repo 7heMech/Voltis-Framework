@@ -1,4 +1,4 @@
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 type RuleLifetimeMismatchErrorOptions = {
     readonly ruleName: string;

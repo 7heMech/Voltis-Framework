@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { resetGlobalLogger, setGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { JsonFormatter } from "#voltis/modules/Logging/Formatters/JsonFormatter";
+import { resetGlobalLogger, setGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { FileTransport } from "#voltis/modules/Logging/Transports/FileTransport";
 import {
     createTempLogDirectory,
     removeTempLogDirectory,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogFileReader } from "./LogFileReader";
 
 /**

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
-import { InvalidSecurityHeadersConfigError } from "@voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
-import { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
-import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { InvalidSecurityHeadersConfigError } from "#voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
+import { XFrameOption } from "#voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+import { ReferrerPolicy } from "#voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
 import type {
     HttpSecurityHeadersConfigShape,
     NormalisedSecurityHeadersPolicy,
-} from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+} from "#voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 
 const normaliser = new SecurityHeadersConfigurationNormaliser();
 

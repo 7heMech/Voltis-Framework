@@ -1,4 +1,4 @@
-import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
+import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
 
 /**
  * The `console.*` config namespace read from userland

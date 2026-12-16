@@ -1,4 +1,4 @@
-import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
+import { ResourceError } from "#voltis/modules/Http/Resources/Errors/ResourceError";
 
 /**
  * Thrown when a resource's `make()`, `collection()` or `page()` runs

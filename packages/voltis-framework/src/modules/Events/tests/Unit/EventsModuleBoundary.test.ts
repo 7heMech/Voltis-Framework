@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
+import { RuntimeImportGraph } from "#voltis/modules/Testing/Internal/Boundaries/RuntimeImportGraph";
 
 /**
  * The Events module sits below every module that announces or reacts
@@ -16,7 +16,7 @@ import { RuntimeImportGraph } from "@voltis/modules/Testing/Internal/Boundaries/
 
 const graph = RuntimeImportGraph.ofFramework();
 const EVENTS_ROOT = join(graph.modulesRoot, "Events");
-const ACCESSOR_SPECIFIER = "@voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
+const ACCESSOR_SPECIFIER = "#voltis/modules/Events/Internal/GlobalEventDispatcherAccessor";
 
 /** The modules above Events, which it must never import. */
 const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console", "Job", "Queue", "Session", "View", "Mail", "Auth"];
@@ -24,7 +24,7 @@ const MODULES_ABOVE = ["Database", "Application", "Domain", "Http", "Console", "
 describe("the Events module's boundary", () => {
     test("no Events file imports Database, Application, Domain, Http, Console, Job, Queue, Session, View or Mail — type-only imports included", () => {
         const offenders = graph.sourceFilesUnder(EVENTS_ROOT).flatMap((filePath) => graph.importsOf(filePath)
-            .filter((statement) => MODULES_ABOVE.some((moduleName) => statement.specifier.startsWith(`@voltis/modules/${moduleName}/`)))
+            .filter((statement) => MODULES_ABOVE.some((moduleName) => statement.specifier.startsWith(`#voltis/modules/${moduleName}/`)))
             .map((statement) => `${graph.relativeToModules(filePath)} imports ${statement.specifier}`));
 
         // The fix is a seam in the higher module, never an import here.
@@ -35,9 +35,9 @@ describe("the Events module's boundary", () => {
         const systemImports = graph.sourceFilesUnder(EVENTS_ROOT)
             .flatMap((filePath) => graph.importsOf(filePath))
             .map((statement) => statement.specifier)
-            .filter((specifier) => specifier.startsWith("@voltis/modules/System/"));
+            .filter((specifier) => specifier.startsWith("#voltis/modules/System/"));
 
-        expect([...new Set(systemImports)]).toEqual(["@voltis/modules/System/FrameworkModule"]);
+        expect([...new Set(systemImports)]).toEqual(["#voltis/modules/System/FrameworkModule"]);
     });
 
     test("no Events file has a runtime path into the Database module, which connects to Events at boot", () => {
@@ -64,7 +64,7 @@ describe("the Events module's boundary", () => {
     test("the scans see the Events module's files and its imports, so a clean result above is a real one", () => {
         const eventsFiles = graph.sourceFilesUnder(EVENTS_ROOT).map((filePath) => graph.relativeToModules(filePath));
         const gatewayImporters = graph.sourceFilesUnder(join(graph.modulesRoot, "Application"))
-            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier === "@voltis/modules/Events/EventDispatchGateway"));
+            .filter((filePath) => graph.importsOf(filePath).some((statement) => statement.specifier === "#voltis/modules/Events/EventDispatchGateway"));
 
         expect(eventsFiles).toContain("Events/EventDispatcher.ts");
         expect(eventsFiles).toContain("Events/EventsFrameworkModule.ts");

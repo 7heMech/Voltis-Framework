@@ -1,11 +1,11 @@
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import type { ActiveImpersonation } from "@voltis/modules/Auth/Types/ActiveImpersonation";
-import type { ImpersonationStateReading } from "@voltis/modules/Auth/Types/ImpersonationStateReading";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { FrameworkSessionValues } from "@voltis/modules/Session/FrameworkSessionValues";
-import { SessionFrameworkKeys } from "@voltis/modules/Session/Internal/SessionFrameworkKeys";
-import type { RequestSession } from "@voltis/modules/Session/RequestSession";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import type { ActiveImpersonation } from "#voltis/modules/Auth/Types/ActiveImpersonation";
+import type { ImpersonationStateReading } from "#voltis/modules/Auth/Types/ImpersonationStateReading";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { FrameworkSessionValues } from "#voltis/modules/Session/FrameworkSessionValues";
+import { SessionFrameworkKeys } from "#voltis/modules/Session/Internal/SessionFrameworkKeys";
+import type { RequestSession } from "#voltis/modules/Session/RequestSession";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The record that a session's user is signed in as another user, kept

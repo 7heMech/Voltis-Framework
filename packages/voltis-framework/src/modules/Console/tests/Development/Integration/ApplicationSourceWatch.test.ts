@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
-import { ApplicationSourceWatch } from "@voltis/modules/Console/Development/ApplicationSourceWatch";
-import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { ApplicationSourceWatch } from "#voltis/modules/Console/Development/ApplicationSourceWatch";
+import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 
 /**
  * The watch `voltis dev` restarts the server from, over real files. It

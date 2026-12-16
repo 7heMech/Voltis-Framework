@@ -1,8 +1,8 @@
-import { ClassMetadataSerialiser } from "@voltis/modules/Container/Cache/ClassMetadataSerialiser";
-import { DependencyMapBuilder } from "@voltis/modules/Container/MapCompilation/DependencyMapBuilder";
-import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
-import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
-import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import { ClassMetadataSerialiser } from "#voltis/modules/Container/Cache/ClassMetadataSerialiser";
+import { DependencyMapBuilder } from "#voltis/modules/Container/MapCompilation/DependencyMapBuilder";
+import { ClassNameIndexBuilder } from "#voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
+import type { CompiledDependencyMapArtefacts } from "#voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { CompiledArtefacts } from "#voltis/modules/System/CompiledArtefacts";
 
 /**
  * Re-hydrates {@link CompiledDependencyMapArtefacts} from the embedded JSON

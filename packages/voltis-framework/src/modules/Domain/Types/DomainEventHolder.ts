@@ -1,5 +1,5 @@
-import type { DomainEvent } from "@voltis/modules/Domain/DomainEvent";
-import type { DomainEventProtocol } from "@voltis/modules/Domain/Internal/DomainEventProtocol";
+import type { DomainEvent } from "#voltis/modules/Domain/DomainEvent";
+import type { DomainEventProtocol } from "#voltis/modules/Domain/Internal/DomainEventProtocol";
 
 /**
  * Any object holding domain events under the domain event protocol: an

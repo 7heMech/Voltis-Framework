@@ -1,5 +1,5 @@
-import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { CompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
 
 // An opaque handle returned by Router.resolve() that packages the matched route record
 // for use in Router.executeMatchedRoute(). This is an internal framework type and is

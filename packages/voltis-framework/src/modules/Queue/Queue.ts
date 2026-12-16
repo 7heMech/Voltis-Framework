@@ -1,7 +1,7 @@
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { getGlobalQueueManager, setGlobalQueueManager } from "@voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
-import type { QueueManager } from "@voltis/modules/Queue/QueueManager";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { getGlobalQueueManager, setGlobalQueueManager } from "#voltis/modules/Queue/Internal/GlobalQueueManagerAccessor";
+import type { QueueManager } from "#voltis/modules/Queue/QueueManager";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
 
 /**
  * Static facade for queueing jobs, a thin proxy over the application's

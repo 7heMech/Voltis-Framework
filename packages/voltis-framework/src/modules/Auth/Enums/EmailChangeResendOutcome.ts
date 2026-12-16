@@ -1,4 +1,4 @@
-import { EmailChangeRequestOutcome } from "@voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
+import { EmailChangeRequestOutcome } from "#voltis/modules/Auth/Enums/EmailChangeRequestOutcome";
 
 /**
  * What `context.auth.resendEmailChangeCode()` did, so a page can say

@@ -1,10 +1,10 @@
 import { join as joinPath } from "node:path";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
-import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Command } from "#voltis/modules/Console/Command";
+import { ApplicationKeyGenerator } from "#voltis/modules/Console/Env/ApplicationKeyGenerator";
+import { EnvFileEditor } from "#voltis/modules/Console/Env/EnvFileEditor";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * Implements `voltis key:generate` — sets APP_KEY in the project's

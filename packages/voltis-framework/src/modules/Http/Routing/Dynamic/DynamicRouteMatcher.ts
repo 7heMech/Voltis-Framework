@@ -1,5 +1,5 @@
-import type { DynamicRouteNode } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
-import type { CompiledRouteMatch, RouteCaptureSpan } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import type { DynamicRouteNode } from "#voltis/modules/Http/Routing/Dynamic/DynamicRouteNode";
+import type { CompiledRouteMatch, RouteCaptureSpan } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 
 export class DynamicRouteMatcher
 {
@@ -40,6 +40,19 @@ export class DynamicRouteMatcher
 
         const segmentStart = cursor;
         const segmentEnd = this.resolveSegmentEnd(path, cursor);
+
+        // An empty segment, from two slashes in a row, matches no route: no
+        // static route has one, and a parameter, a wildcard or the start of a
+        // greedy capture never takes one. Otherwise `//evil.example/` would
+        // match `/:owner/:project` or `/**`, and the trailing-slash redirect
+        // would answer with `Location: //evil.example`, another site's
+        // address. A greedy capture that has already started takes the rest
+        // of the path whole, empty segments included, and never reaches here.
+        if (segmentEnd === segmentStart)
+        {
+            return null;
+        }
+
         const nextCursor = segmentEnd < path.length ? segmentEnd + 1 : path.length;
         const pathSegment = path.slice(segmentStart, segmentEnd);
         const staticRouteMatch = this.matchStaticChild(node, pathSegment, path, nextCursor, routeCaptureSpans);

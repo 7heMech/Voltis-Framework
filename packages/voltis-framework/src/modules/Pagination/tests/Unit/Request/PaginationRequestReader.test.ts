@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationOptionError } from "#voltis/modules/Pagination/Errors/PaginationOptionError";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import type { KeysetPageRequestOptions } from "#voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
  * How a request asks for a page. Every 422 pins `ValidationException`

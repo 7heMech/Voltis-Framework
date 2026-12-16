@@ -1,4 +1,4 @@
-import type { TrustedHtml } from "@voltis/modules/View/TrustedHtml";
+import type { TrustedHtml } from "#voltis/modules/View/TrustedHtml";
 
 /**
  * What a view's `assets()` writes through: the front-end tags of the

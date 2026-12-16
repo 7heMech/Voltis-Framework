@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Audit/AuditModule.ts`.
-import type { EventRegistrar } from "@voltis/modules/Events/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { EventRegistrar } from "#voltis/modules/Events/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { SignalRaisedEvent } from "../Signals/Application/Events/SignalRaisedEvent";
 import { HearSignal } from "./Application/Listeners/HearSignal";
 

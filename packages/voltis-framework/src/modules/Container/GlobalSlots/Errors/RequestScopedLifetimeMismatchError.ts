@@ -1,4 +1,4 @@
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
 
 /**
  * Thrown when `RequestScopedServiceSlot.bind` receives a token whose

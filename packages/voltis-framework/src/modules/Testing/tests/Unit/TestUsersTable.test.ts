@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { UserIdType } from "@voltis/modules/Auth/Enums/UserIdType";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { UserIdType } from "#voltis/modules/Auth/Enums/UserIdType";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
 
 /**
  * The users tables the Auth module's suites configure it with. Each form

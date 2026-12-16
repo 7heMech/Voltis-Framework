@@ -1,7 +1,7 @@
 // Composed over `detached-server-app` as `modules/DevProbe/DevProbeModule.ts`.
-import { Router } from "@voltis/modules/Http/main";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Router } from "#voltis/modules/Http/main";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
 import { registerDevProbeRoutes } from "./Interface/Routes/dev-probe.routes";
 
 /**

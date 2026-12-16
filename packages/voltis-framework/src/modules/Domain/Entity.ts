@@ -1,10 +1,10 @@
-import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
-import { Identity } from "@voltis/modules/Domain/Identity";
-import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
-import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
-import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
-import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
-import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { EntityIdentityNotAssignedError } from "#voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
+import { Identity } from "#voltis/modules/Domain/Identity";
+import { EntityIdentityProtocol } from "#voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import { EntityOwnership } from "#voltis/modules/Domain/Internal/EntityOwnership";
+import type { EntityKey } from "#voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "#voltis/modules/Domain/Types/IdentityAssignment";
+import { readConstructorName } from "#voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * The base for entities: domain objects identified by an id rather than

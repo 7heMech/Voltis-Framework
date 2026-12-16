@@ -1,6 +1,6 @@
-import type { DevelopmentProcessExit } from "@voltis/modules/Console/Development/Types/DevelopmentProcessExit";
-import type { SpawnedDevelopmentProcess } from "@voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
-import { ExitSignalName } from "@voltis/modules/Server/Instance/ExitSignalName";
+import type { DevelopmentProcessExit } from "#voltis/modules/Console/Development/Types/DevelopmentProcessExit";
+import type { SpawnedDevelopmentProcess } from "#voltis/modules/Console/Development/Types/SpawnedDevelopmentProcess";
+import { ExitSignalName } from "#voltis/modules/Server/Instance/ExitSignalName";
 
 /**
  * Thin injectable seam over `Bun.spawn` for the two processes the `dev`

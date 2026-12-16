@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { GlobalOptionDefinitions } from "@voltis/modules/Console/Signature/GlobalOptionDefinitions";
+import { GlobalOptionDefinitions } from "#voltis/modules/Console/Signature/GlobalOptionDefinitions";
 
 /**
  * The single source of truth for the framework-owned global flags.

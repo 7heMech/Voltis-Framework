@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
+import { CookiePrefix } from "#voltis/modules/Http/Cookies/CookiePrefix";
 
 // The browser-enforced __Host- / __Secure- prefix rules (RFC 6265bis §4.1.3),
 // centralised so the outbound validator (CookieManager) and the deletion

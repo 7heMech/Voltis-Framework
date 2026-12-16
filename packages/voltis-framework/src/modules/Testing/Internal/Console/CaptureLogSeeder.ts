@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname as dirnamePath } from "node:path";
 
-import type { CaptureLog } from "@voltis/modules/Console/ServerControl/CaptureLog";
+import type { CaptureLog } from "#voltis/modules/Console/ServerControl/CaptureLog";
 
 /**
  * Writes the text an earlier run left in a capture log before a case

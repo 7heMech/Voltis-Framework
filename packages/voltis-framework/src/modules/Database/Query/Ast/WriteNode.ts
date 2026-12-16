@@ -1,5 +1,5 @@
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { MergeMatch } from "#voltis/modules/Database/Query/Ast/MergeMatch";
 
 /** One `column = value` in an update, an `on conflict … do update`, or a merge arm. */
 export type AssignmentNode = {

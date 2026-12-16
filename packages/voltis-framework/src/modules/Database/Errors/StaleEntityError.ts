@@ -1,6 +1,6 @@
-import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEntityReason";
+import { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "#voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { StaleEntityReason } from "#voltis/modules/Database/Types/StaleEntityReason";
 
 /**
  * The unit of work found an object stale, and refused to go on with it.

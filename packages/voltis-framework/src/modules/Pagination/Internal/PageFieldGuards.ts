@@ -1,5 +1,5 @@
-import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import { PageInvariantError } from "#voltis/modules/Pagination/Errors/PageInvariantError";
+import type { Cursor } from "#voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The runtime twins of the page classes' field types. A page can be

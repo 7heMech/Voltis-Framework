@@ -1,7 +1,7 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import { ConsoleConfigMissingError } from "@voltis/modules/Console/Config/ConsoleConfigMissingError";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import { ConsoleConfigMissingError } from "#voltis/modules/Console/Config/ConsoleConfigMissingError";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "#voltis/modules/System/FrameworkModule";
 
 /**
  * Config keys the console channel reads. Each is validated eagerly so a

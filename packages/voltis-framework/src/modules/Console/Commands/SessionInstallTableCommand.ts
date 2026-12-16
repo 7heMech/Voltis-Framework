@@ -1,8 +1,8 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { Input } from "@voltis/modules/Console/Input/Input";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { SessionManager } from "@voltis/modules/Session/SessionManager";
+import { Command } from "#voltis/modules/Console/Command";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { Input } from "#voltis/modules/Console/Input/Input";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { SessionManager } from "#voltis/modules/Session/SessionManager";
 
 /**
  * Implements `voltis session:install-table`: creates the table sessions

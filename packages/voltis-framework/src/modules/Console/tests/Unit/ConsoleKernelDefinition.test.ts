@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { ConsoleKernelDefinition } from "@voltis/modules/Console/ConsoleKernelDefinition";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
-import type { Application } from "@voltis/modules/System/Application";
+import { Command } from "#voltis/modules/Console/Command";
+import { ConsoleKernelDefinition } from "#voltis/modules/Console/ConsoleKernelDefinition";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ConsoleExceptionHandlerMapping } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import type { CommandClass } from "#voltis/modules/Console/Types/CommandClass";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
+import type { Application } from "#voltis/modules/System/Application";
 
 class StubCommand extends Command
 {

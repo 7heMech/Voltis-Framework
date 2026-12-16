@@ -1,8 +1,8 @@
 // Composed over `app` as `modules/Reports/ReportsModule.ts`.
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
-import type { Schedule } from "@voltis/modules/Queue/Scheduling/Schedule";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Weekday } from "#voltis/modules/DateTime/Types/Weekday";
+import type { Schedule } from "#voltis/modules/Queue/Scheduling/Schedule";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { CompileReportJob } from "./Application/Jobs/CompileReportJob";
 
 /**

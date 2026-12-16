@@ -1,12 +1,12 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
-import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
-import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import { TsQueryExpression } from "@voltis/modules/Database/Query/Expressions/TsQueryExpression";
-import { TsQueryParser } from "@voltis/modules/Database/Query/Ast/TsQueryParser";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "#voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { FamilyExpressionFactory } from "#voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { SqlFunctionName } from "#voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { TextExpression } from "#voltis/modules/Database/Query/Expressions/TextExpression";
+import { TsQueryExpression } from "#voltis/modules/Database/Query/Expressions/TsQueryExpression";
+import { TsQueryParser } from "#voltis/modules/Database/Query/Ast/TsQueryParser";
+import type { ExpressionNode } from "#voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /** `ts_headline([config,] document, query)` — the document with matches highlighted; a search-text query parses under the given configuration; lands under `tsHeadline`. */
 export function tsHeadline<Refs extends string, OtherRefs extends string = never>(

@@ -1,4 +1,4 @@
-import { FrameworkJobRegistry } from "@voltis/modules/Job/FrameworkJobRegistry";
+import { FrameworkJobRegistry } from "#voltis/modules/Job/FrameworkJobRegistry";
 
 /**
  * A job class as an operator names it on the command line: the module

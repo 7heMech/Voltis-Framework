@@ -1,6 +1,6 @@
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import type { CountableVersion } from "@voltis/modules/Database/Orm/Types/CountableVersion";
-import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
+import { RepositoryDefinitionError } from "#voltis/modules/Database/Errors/RepositoryDefinitionError";
+import type { CountableVersion } from "#voltis/modules/Database/Orm/Types/CountableVersion";
+import type { ManagedColumns } from "#voltis/modules/Database/Orm/Types/ManagedColumns";
 
 /**
  * How a repository counts a version column, and the one judge of what

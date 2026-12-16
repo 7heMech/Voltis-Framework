@@ -1,4 +1,4 @@
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
 
 /**
  * The immutable result of resolving a request's effective client

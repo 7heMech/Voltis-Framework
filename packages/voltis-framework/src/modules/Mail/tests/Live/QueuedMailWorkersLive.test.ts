@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
 
-import type { SmtpMailerConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { MailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import type { BootedMailLiveApp } from "@voltis/modules/Testing/Internal/Mail/MailLiveApp";
-import { RunningProcesses } from "@voltis/modules/Testing/Internal/Process/RunningProcesses";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { JobRowTable } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { SmtpMailerConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { MailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import type { BootedMailLiveApp } from "#voltis/modules/Testing/Internal/Mail/MailLiveApp";
+import { RunningProcesses } from "#voltis/modules/Testing/Internal/Process/RunningProcesses";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { JobRowTable } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * Queued mail as real `queue:work` processes send it, on real Postgres,

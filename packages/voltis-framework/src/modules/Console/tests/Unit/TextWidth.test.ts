@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { TextWidth } from "@voltis/modules/Console/Io/TextWidth";
+import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
 
 /**
  * Terminal-column measurement, padding, and truncation. The whole

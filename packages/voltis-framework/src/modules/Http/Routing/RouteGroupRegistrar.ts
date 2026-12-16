@@ -1,34 +1,34 @@
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
 import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
-} from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
-import { joinRoutePaths } from "@voltis/modules/Http/Routing/RoutePath";
-import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import { FallbackRouteScope } from "@voltis/modules/Http/Routing/Enums/FallbackRouteScope";
-import { ScopedFallbackRouteError } from "@voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
-import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
-import { cloneRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/cloneRouteCorsDefinition";
-import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
-import { cloneRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
-import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
-import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
-import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
-import { cloneRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/cloneRouteBodyLimit";
-import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
-import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
-import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
-import { cloneRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/cloneRouteMiddlewareDefinition";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
-import { cloneRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/cloneRouteInputTransformsDefinition";
-import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
+} from "#voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { joinRoutePaths } from "#voltis/modules/Http/Routing/RoutePath";
+import { RouteName } from "#voltis/modules/Http/Routing/RouteName";
+import { FallbackRouteScope } from "#voltis/modules/Http/Routing/Enums/FallbackRouteScope";
+import { ScopedFallbackRouteError } from "#voltis/modules/Http/Routing/Errors/ScopedFallbackRouteError";
+import { RouteDefinitionBuilder } from "#voltis/modules/Http/Routing/RouteDefinitionBuilder";
+import { cloneRouteCorsDefinition } from "#voltis/modules/Http/Cors/Helpers/cloneRouteCorsDefinition";
+import { createInheritedRouteCorsDefinition } from "#voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
+import { cloneRouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "#voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { GroupSecurityHeadersOptOutError } from "#voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
+import { InvalidBodySizeLimitError } from "#voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
+import { cloneRouteBodyLimit } from "#voltis/modules/Http/Routing/Helpers/cloneRouteBodyLimit";
+import { createInheritedRouteBodyLimit } from "#voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import type { RouteBodyLimit } from "#voltis/modules/Http/Routing/Types/RouteBodyLimit";
+import type { RouteDefinitionMetadata } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import type { RouteGroupOptions } from "#voltis/modules/Http/Routing/Types/RouteGroupOptions";
+import { cloneRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/cloneRouteMiddlewareDefinition";
+import { createEmptyRouteMiddlewareDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { cloneRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/cloneRouteInputTransformsDefinition";
+import { createEmptyRouteInputTransformsDefinition } from "#voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
 import {
     type InferRoutePathParams,
     type JoinRoutePaths,
-} from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+} from "#voltis/modules/Http/Routing/Types/RoutePathParams";
+import type { RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
 
 type RouteDefinitionRegistrar = (
     method: HttpMethod,

@@ -1,26 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Command } from "@voltis/modules/Console/Command";
-import { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
-import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { ConsoleKernel, type ConsoleKernelOptions } from "@voltis/modules/Console/ConsoleKernel";
-import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
-import type { ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
-import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
-import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
-import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { Command } from "#voltis/modules/Console/Command";
+import { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { ServeCommand } from "#voltis/modules/Console/Commands/ServeCommand";
+import { defaultConsoleConfig } from "#voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleKernel, type ConsoleKernelOptions } from "#voltis/modules/Console/ConsoleKernel";
+import { ConsoleExceptionHandler } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
+import type { ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
+import { FrameworkCommandRegistry } from "#voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { RequestScopedServiceSlot } from "#voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { NoActiveRequestScopeError } from "#voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import { RequestScopeEndedError } from "#voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { StoreDisposalRecorder } from "#voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The console kernel's request scope: one frame per command invocation,

@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
-import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
-import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
-import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
-import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
-import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { clearGlobalConfigState, installTestConfigRepository } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
-import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import { StarterConfigFile } from "#voltis/modules/Config/StarterConfigFile";
+import { Lifetime } from "#voltis/modules/Container/Types/Lifetime";
+import { CursorProtection } from "#voltis/modules/Pagination/Enums/CursorProtection";
+import { PaginationConfigInvalidError } from "#voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigMissingError } from "#voltis/modules/Pagination/Errors/PaginationConfigMissingError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
+import { OffsetPage } from "#voltis/modules/Pagination/OffsetPage";
+import { PaginationFrameworkModule } from "#voltis/modules/Pagination/PaginationFrameworkModule";
+import { PaginationRequestReader } from "#voltis/modules/Pagination/Request/PaginationRequestReader";
+import { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import { clearGlobalConfigState, installTestConfigRepository } from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { paginationConfig } from "#voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
 
 /**
  * `PaginationFrameworkModule.register()` against a real config
@@ -73,13 +74,13 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
             expect((error as PaginationConfigMissingError).missingKey).toBe("pagination.cursor");
         });
 
-        test("the message points at config/pagination.ts and the template to copy, and the code is stable", () => {
+        test("the message points at config/pagination.ts and where a complete one is, and the code is stable", () => {
             installTestConfigRepository();
 
             const error = captureRegisterError() as PaginationConfigMissingError;
 
             expect(error.message).toContain("config/pagination.ts");
-            expect(error.message).toContain("packages/create-voltis/template/config/pagination.ts");
+            expect(error.message).toEndWith(StarterConfigFile.whereToFind("pagination.ts"));
             expect(error.code).toBe("pagination-config-missing");
         });
 

@@ -1,4 +1,4 @@
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * One result row as the driver returns it: column name → the honest

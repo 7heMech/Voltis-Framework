@@ -1,4 +1,4 @@
-import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
+import type { TrappableSignal } from "#voltis/modules/Console/Types/TrappableSignal";
 
 type InstalledTrapListener = {
     readonly signal: TrappableSignal;

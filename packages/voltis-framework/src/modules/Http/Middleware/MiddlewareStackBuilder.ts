@@ -1,9 +1,9 @@
-import type { MiddlewareIdentity, MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { resolveMiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import { asResolvedMiddlewareReference } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareReference";
-import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
+import type { MiddlewareIdentity, MiddlewareReference } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { resolveMiddlewareIdentity } from "#voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { RouteDefinition } from "#voltis/modules/Http/Routing/Types/RouteDefinition";
+import { asResolvedMiddlewareReference } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareReference";
+import { asResolvedMiddlewareIdentity } from "#voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
 
 export class MiddlewareStackBuilder
 {

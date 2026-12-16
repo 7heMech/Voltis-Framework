@@ -1,5 +1,5 @@
-import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
-import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { MagicLinkManager } from "#voltis/modules/Auth/MagicLinkManager";
+import { GlobalServiceSlot } from "#voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
 /**
  * The slot behind the `MagicLinks` facade and the `magicLinks()` helper.

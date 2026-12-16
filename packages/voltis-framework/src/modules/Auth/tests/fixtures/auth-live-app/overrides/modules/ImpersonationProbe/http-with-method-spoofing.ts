@@ -1,5 +1,5 @@
 // Composed over `queue-live-app` as `config/http.ts`.
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { HttpConfigShape } from "#voltis/modules/Http/Config/HttpConfig";
 
 /**
  * The queue live fixture's HTTP settings, with method spoofing on, so a

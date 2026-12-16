@@ -1,6 +1,6 @@
-import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { commandStub } from "@voltis/modules/Console/Generators/Stubs/commandStub";
-import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { Generator } from "#voltis/modules/Console/Generators/Generator";
+import { commandStub } from "#voltis/modules/Console/Generators/Stubs/commandStub";
+import { defineSignature } from "#voltis/modules/Console/Signature/CommandSignature";
 
 /**
  * `voltis create:command` — scaffolds a console command class into

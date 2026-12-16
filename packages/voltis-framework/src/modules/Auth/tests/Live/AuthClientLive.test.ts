@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { EmailUnverifiedError } from "@voltis/modules/Client/Errors/EmailUnverifiedError";
-import { UnauthenticatedError } from "@voltis/modules/Client/Errors/UnauthenticatedError";
-import { VoltisClient } from "@voltis/modules/Client/VoltisClient";
-import type { Application } from "@voltis/modules/System/Application";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { ImpersonationProbeApp } from "@voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
-import { CookieKeepingFetch } from "@voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
-import type { BrowserSentRequest } from "@voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { EmailUnverifiedError } from "#voltis/modules/Client/Errors/EmailUnverifiedError";
+import { UnauthenticatedError } from "#voltis/modules/Client/Errors/UnauthenticatedError";
+import { VoltisClient } from "#voltis/modules/Client/VoltisClient";
+import type { Application } from "#voltis/modules/System/Application";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { ImpersonationProbeApp } from "#voltis/modules/Testing/Internal/Auth/ImpersonationProbeApp";
+import { CookieKeepingFetch } from "#voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
+import type { BrowserSentRequest } from "#voltis/modules/Testing/Internal/Client/CookieKeepingFetch";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 
 /**
  * The browser client, `VoltisClient`, against a real kernel over a

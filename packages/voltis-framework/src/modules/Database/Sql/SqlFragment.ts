@@ -1,5 +1,5 @@
-import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import { SqlCompilationError } from "#voltis/modules/Database/Errors/SqlCompilationError";
+import type { SqlInterpolation } from "#voltis/modules/Database/Types/SqlInterpolation";
 
 /**
  * The raw pieces of one tagged SQL template: the literal string parts

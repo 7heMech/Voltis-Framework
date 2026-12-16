@@ -1,7 +1,7 @@
 // Composed over `minimal-app` as `modules/Calendar/CalendarModule.ts`.
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 
 // Contributes the `calendar` namespace the config-boot suite asserts AFTER
 // boot, through the public config() surface — the observable signal that a

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { RegexRouteMatcher, type RegexRouteMatcherInput } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
-import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
-import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { RegexRouteMatcher, type RegexRouteMatcherInput } from "#voltis/modules/Http/Routing/RegexRouteMatcher";
+import { resolveCompiledRouteRecord } from "#voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import { materialiseMatchedRouteParameters } from "#voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { createRouteDefinition } from "#voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 function createRegexRouteMatcherInput(
     method: HttpMethod,

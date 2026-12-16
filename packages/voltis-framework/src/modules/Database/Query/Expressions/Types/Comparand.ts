@@ -1,5 +1,5 @@
-import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { NoCiphertext } from "#voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 
 /**
  * What a comparison accepts beside a value of the cell type: an

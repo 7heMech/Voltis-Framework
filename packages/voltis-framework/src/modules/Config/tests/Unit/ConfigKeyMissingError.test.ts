@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigKeyMissingError } from "#voltis/modules/Config/ConfigKeyMissingError";
 
 describe("ConfigKeyMissingError", () => {
     test("extends the native Error so instanceof Error holds (regression: stack handling relies on this)", () => {

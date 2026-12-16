@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type { TableOwnerDescription } from "@voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
-import { UnusableTableMessage } from "@voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
-import { TestTableInspections } from "@voltis/modules/Testing/Internal/Database/TestTableInspections";
+import type { TableOwnerDescription } from "#voltis/modules/Database/Schema/Inspection/Types/TableOwnerDescription";
+import { UnusableTableMessage } from "#voltis/modules/Database/Schema/Inspection/UnusableTableMessage";
+import { TestTableInspections } from "#voltis/modules/Testing/Internal/Database/TestTableInspections";
 
 /**
  * The refusal a module gives when its table name reaches something it

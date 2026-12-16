@@ -1,18 +1,18 @@
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { LeaseRenewalPlan } from "@voltis/modules/Queue/Types/LeaseRenewalPlan";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { LeaseRenewalPlan } from "#voltis/modules/Queue/Types/LeaseRenewalPlan";
 import type {
     JobFailureRecord,
     JobFinishRecord,
     JobRelease,
     LeaseSettlement,
     StartClaim,
-} from "@voltis/modules/Queue/Types/JobSettlement";
-import type { QueuedJobEnvelope } from "@voltis/modules/Queue/Types/QueuedJobEnvelope";
-import type { ScheduledRunClaim } from "@voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
-import type { ScheduleBeginning, ScheduledRunPush } from "@voltis/modules/Queue/Types/ScheduledRunPush";
+} from "#voltis/modules/Queue/Types/JobSettlement";
+import type { QueuedJobEnvelope } from "#voltis/modules/Queue/Types/QueuedJobEnvelope";
+import type { ScheduledRunClaim } from "#voltis/modules/Queue/Scheduling/Types/ScheduledRunClaim";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
+import type { ScheduleBeginning, ScheduledRunPush } from "#voltis/modules/Queue/Types/ScheduledRunPush";
 
 /**
  * What the queue needs from a place jobs can go. It deals in envelopes, which

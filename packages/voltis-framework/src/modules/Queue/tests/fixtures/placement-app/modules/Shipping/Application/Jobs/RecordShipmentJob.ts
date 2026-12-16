@@ -1,4 +1,4 @@
-import { Job } from "@voltis/modules/Application/Job";
+import { Job } from "#voltis/modules/Application/Job";
 import { ShipmentRecordFailure } from "../Exceptions/ShipmentRecordFailure";
 import { ShipmentLedger } from "../Services/ShipmentLedger";
 

@@ -1,6 +1,6 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
-import type { JobContext } from "@voltis/modules/Job/JobContext";
-import type { JobOutcome } from "@voltis/modules/Job/JobOutcome";
+import type { ExceptionReport } from "#voltis/modules/ExceptionHandling/ExceptionReport";
+import type { JobContext } from "#voltis/modules/Job/JobContext";
+import type { JobOutcome } from "#voltis/modules/Job/JobOutcome";
 
 /**
  * What a fixture job's `handle()` hands the step a case set for it. The

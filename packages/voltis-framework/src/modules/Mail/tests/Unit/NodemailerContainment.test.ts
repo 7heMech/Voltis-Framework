@@ -111,7 +111,7 @@ describe("the import scan itself", () =>
         ["the name in a string that is not a specifier", "const names = [\"nodemailer\", \"createTransport\"];"],
         ["another package whose name starts the same", "import { x } from \"nodemailer-mock\";"],
         ["another package whose name ends the same", "import { x } from \"not-nodemailer\";"],
-        ["a framework path that holds the name", "import { x } from \"@voltis/modules/Mail/nodemailer\";"],
+        ["a framework path that holds the name", "import { x } from \"#voltis/modules/Mail/nodemailer\";"],
     ])("does not take %s for an import", (_label, source) =>
     {
         expect(importsPackage(source, "nodemailer")).toBe(false);

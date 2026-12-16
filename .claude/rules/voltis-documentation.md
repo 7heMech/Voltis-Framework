@@ -10,6 +10,8 @@ It is written to:
 
 It is not internal implementation documentation. Documentation should be written as if it will eventually be published publicly.
 
+It never describes how the framework itself is built, packaged or released. That is for contributors, and lives in these rules and the tickets. A page may say what an installed framework gives an application, such as declaration files for its type-check.
+
 ## Documentation location
 
 - All Voltis documentation lives in `packages/voltis-framework/docs`
@@ -90,7 +92,7 @@ Code examples are critical for both developers and AI tools.
 
 **To catch shape mismatches that eyeballing misses, compile-check any TypeScript code block in `docs/` that contains its own `import` statements and is meant to be standalone:** drop it into a temporary `packages/voltis-framework/src/__doc_check__.ts`, run `bunx tsc --noEmit` from the framework root, delete the file. Stub any userland types (`type User = { id: number };`) inside the check file — the goal is to verify the *Voltis* API surface, not the user's domain. ~30 seconds per snippet. That protocol is for framework-only snippets.
 
-**Userland snippets go through `GeneratedStubTypeChecker` instead** (`packages/voltis-framework/src/modules/Testing/Internal/TypeScript/`). A block written as app code — a repository over `@shared/*` bases, a handler, a controller importing `@modules/*` — neither resolves inside the framework's `src/`, which maps only `@voltis/*`, nor compiles under the framework's stricter settings (`exactOptionalPropertyTypes` is on there, off in an app). Drive the checker from a scratch script outside the repo: key each snippet by its app-relative path (`modules/Blog/Infrastructure/Persistence/PostRepository.ts`), pass the template's `shared/` bases (`packages/create-voltis/template/shared/`) and every other file a snippet imports beside it, and call `new GeneratedStubTypeChecker().check(files)` once for the lot. It writes a temporary project outside the repo, maps `voltis/*` through the framework `package.json`'s `exports` map, reads the template's aliases from its tsconfig, mirrors its compiler settings (with `skipLibCheck` on), and returns tsc's diagnostics verbatim. **Never check a snippet by adding a temporary module under `apps/example-app/modules/`** — module discovery, the AST scanner, `schema:validate` and the e2e build all read that tree.
+**Userland snippets go through `GeneratedStubTypeChecker` instead** (`packages/voltis-framework/src/modules/Testing/Internal/TypeScript/`). A block written as app code — a repository over `@shared/*` bases, a handler, a controller importing `@modules/*` — neither resolves inside the framework's `src/`, where those aliases do not exist, nor compiles under the framework's stricter settings (`exactOptionalPropertyTypes` is on there, off in an app). Drive the checker from a scratch script outside the repo: key each snippet by its app-relative path (`modules/Blog/Infrastructure/Persistence/PostRepository.ts`), pass the template's `shared/` bases (`packages/create-voltis/template/shared/`) and every other file a snippet imports beside it, and call `new GeneratedStubTypeChecker().check(files)` once for the lot. It writes a temporary project outside the repo, maps `voltis/*` through the framework `package.json`'s `exports` map, reads the template's aliases from its tsconfig, mirrors its compiler settings (with `skipLibCheck` on), and returns tsc's diagnostics verbatim. **Never check a snippet by adding a temporary module under `apps/example-app/modules/`** — module discovery, the AST scanner, `schema:validate` and the e2e build all read that tree.
 
 Skip the check for pseudo-code, fragments without imports, type signatures shown for reference, or any block where the prose makes "this is illustrative, not runnable" obvious. When a block IS a fragment, a one-line leading comment (`// Illustrative — assumes a User entity`) keeps that visible to readers. When a working canonical pattern already exists in the codebase, mirror its shape rather than reinventing.
 
@@ -238,6 +240,18 @@ Example:
 TODO: This feature is planned but not yet implemented.
 ```
 
+## AI guidance for app builders (`agents/`)
+
+`packages/voltis-framework/agents/` is guidance for an AI agent building an app with Voltis: the entry `README.md`, and one rule file per area in `rules/` (`voltis-http.md`, `voltis-database.md` and the rest). It has the docs' audience, an app's builder, and is held to the same standard.
+
+- **It ships with the framework.** The `files` list names `agents`, and an app reads it at `node_modules/voltis/agents/`. The template's `AGENTS.md` points an agent to the entry, and its `CLAUDE.md` imports the entry, which imports each rule file with an `@rules/<file>.md` line. So a release that changes the guidance reaches every app with nothing in the app to update.
+- **It changes with the docs.** A change to an API, a convention, a command or a default an app uses updates the guidance in the same change as the docs page it touches.
+- **Every file opens by saying what it is,** in the same words (the guard below holds them): guidance for an AI agent building an app, not a rule for working on the framework.
+- **About 150 lines a file, never more than 200.** Claude Code loads every file at the start of an app's session. Plain British English, no other framework named, and a feature called not built only where the docs say so.
+- **A new rule file** gets its `@rules/<file>.md` line in the entry, with when to read it. Never add one to the template's `CLAUDE.md`, never name a guidance file `CLAUDE.md` or `AGENTS.md`, and never put one under a `.claude/rules/` folder: either would make Claude Code load it in sessions here.
+- **Every code example names its path in an app on its first line** (`// modules/Orders/OrdersModule.ts`) and compiles as app code. `System/tests/Unit/AgentGuidanceExamples.test.ts` (slow-gated) checks each file's examples through `GeneratedStubTypeChecker`, with the starter's `shared/`, `bootstrap/` and users table, and, for the app files an example imports but does not show, the stubs in `System/tests/fixtures/agent-guidance-examples/<rule file>/`, at their paths in an app. The framework's `tsconfig.json` leaves that folder out, since its files import `voltis/*` and `@modules/*` as an app's do.
+- **What a file names exists.** `System/tests/Unit/AgentGuidance.test.ts` holds that every docs path, `node_modules/voltis/` path, `bun voltis` command, `bun run` script and `voltis/*` import a guidance file names is real, that the entry imports every rule file once, and that each file opens as it should and keeps to the length.
+
 ## Behaviour
 
 When generating or refactoring significant Voltis framework code, always consider whether documentation should also be created or updated under `packages/voltis-framework/docs`.
@@ -257,7 +271,7 @@ Voltis documentation includes two important navigation files:
 
 These files must stay in sync with the documentation structure.
 
-Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. A `packages/voltis-framework/README.md` does exist, but it is a **placeholder for the npm package page** to be written at publish time; do **not** treat it as the docs-sync target or mirror the documentation structure into it during development.
+Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. `packages/voltis-framework/README.md` and `packages/create-voltis/README.md` are the **npm package pages**, which npm shows for each package: short, with what the package is, the `0.x` line, what is needed, how to start, and links. Do **not** mirror the documentation structure into them. Their links are full URLs into the repository, since a link relative to the package does not resolve on npm. When a change makes a line of one untrue (a requirement, the command, the address a new app listens on), update it in the same change, and type-check any example that imports, as a docs example is checked.
 
 ### Framework README updates
 

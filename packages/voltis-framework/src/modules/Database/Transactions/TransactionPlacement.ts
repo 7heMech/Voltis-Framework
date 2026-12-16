@@ -1,12 +1,12 @@
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
-import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
-import type { TransactionPlacedWork } from "@voltis/modules/Database/Types/TransactionPlacedWork";
-import type { TransactionPlacementOutcome } from "@voltis/modules/Database/Types/TransactionPlacementOutcome";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { DatabaseRequestState } from "#voltis/modules/Database/Internal/DatabaseRequestState";
+import { TransactionScope } from "#voltis/modules/Database/Transactions/TransactionScope";
+import type { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import type { TransactionHook } from "#voltis/modules/Database/Types/TransactionHook";
+import type { TransactionPlacedWork } from "#voltis/modules/Database/Types/TransactionPlacedWork";
+import type { TransactionPlacementOutcome } from "#voltis/modules/Database/Types/TransactionPlacementOutcome";
 
 /**
  * Says where work that must stand or fall with the transactions around it

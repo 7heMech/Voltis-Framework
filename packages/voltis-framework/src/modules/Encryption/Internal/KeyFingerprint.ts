@@ -1,4 +1,4 @@
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
 
 /**
  * Computes the `kid` (key fingerprint) embedded in every encrypted

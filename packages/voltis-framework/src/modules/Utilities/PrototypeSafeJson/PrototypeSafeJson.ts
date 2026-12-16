@@ -1,5 +1,6 @@
-import { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
-import { UnremovableJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
+import { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { UnremovableJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";
+import type { SanitiseStep } from "#voltis/modules/Utilities/PrototypeSafeJson/Types/SanitiseStep";
 
 /**
  * What to do with a prototype-pollution vector when one is found:
@@ -45,7 +46,8 @@ export type PrototypeSafeJsonOptions = {
  * `parse()` is the drop-in `JSON.parse` for untrusted text;
  * `sanitise()` covers structures a third-party library already parsed
  * (it walks IN PLACE and returns the same reference, with a cycle
- * guard so non-JSON object graphs cannot recurse forever). First
+ * guard so non-JSON object graphs cannot walk forever). Both walk any
+ * depth `JSON.parse` accepts, since the walk keeps its own stack. First
  * adopter: the Database module's json / jsonb column parsers, which
  * strip — stored rows must stay readable, and a planted document must
  * not be able to break reads. Inbound-request surfaces should prefer
@@ -60,47 +62,89 @@ export class PrototypeSafeJson
 
     public static sanitise<ValueType>(value: ValueType, options: PrototypeSafeJsonOptions = {}): ValueType
     {
-        PrototypeSafeJson.sanitiseInPlace(value, options.dangerousKeys ?? "reject", "$", new WeakSet());
+        PrototypeSafeJson.sanitiseInPlace(value, options.dangerousKeys ?? "reject");
 
         return value;
     }
 
-    private static sanitiseInPlace(
-        value: unknown,
-        action: DangerousKeyAction,
-        jsonPath: string,
-        visitedObjects: WeakSet<object>
-    ): void
+    /**
+     * Walks every object and array under `root`, depth first, acting on
+     * each dangerous key as it is reached. The walk keeps its own stack
+     * rather than calling itself, so a document nested deeper than the
+     * call stack allows, which `JSON.parse` reads, is sanitised as any
+     * other. Each object is walked once, so a non-JSON graph that holds
+     * itself does not walk forever.
+     */
+    private static sanitiseInPlace(root: unknown, action: DangerousKeyAction): void
     {
-        if (value === null || typeof value !== "object")
+        if (root === null || typeof root !== "object")
         {
             return;
         }
 
-        if (visitedObjects.has(value))
-        {
-            return;
-        }
+        const visitedObjects = new WeakSet<object>([root]);
+        const objectsToVisit: SanitiseStep[] = [{ value: root, jsonPath: "$" }];
 
-        visitedObjects.add(value);
-
-        if (Array.isArray(value))
+        while (objectsToVisit.length > 0)
         {
-            for (let elementIndex = 0; elementIndex < value.length; elementIndex += 1)
+            const { value, jsonPath } = objectsToVisit.pop() as SanitiseStep;
+
+            if (Array.isArray(value) === false)
             {
-                PrototypeSafeJson.sanitiseInPlace(
-                    value[elementIndex],
-                    action,
-                    `${jsonPath}[${elementIndex}]`,
-                    visitedObjects
-                );
+                PrototypeSafeJson.actOnDangerousKeysOf(value as Record<string, unknown>, action, jsonPath);
             }
 
+            // Pushed last to first, so they are visited first to last, as a
+            // reading of the document would find them. A path is written only
+            // for an object or an array pushed, never for a string or a number.
+            if (Array.isArray(value))
+            {
+                for (let elementIndex = value.length - 1; elementIndex >= 0; elementIndex -= 1)
+                {
+                    PrototypeSafeJson.pushUnvisited(objectsToVisit, visitedObjects, value[elementIndex], jsonPath, elementIndex);
+                }
+
+                continue;
+            }
+
+            const record = value as Record<string, unknown>;
+            const propertyKeys = Object.keys(record);
+
+            for (let keyIndex = propertyKeys.length - 1; keyIndex >= 0; keyIndex -= 1)
+            {
+                const propertyKey = propertyKeys[keyIndex] as string;
+
+                PrototypeSafeJson.pushUnvisited(objectsToVisit, visitedObjects, record[propertyKey], jsonPath, propertyKey);
+            }
+        }
+    }
+
+    /**
+     * Adds `childValue`, held at `positionOrKey` of its parent, to the
+     * objects still to visit, when it is an object or an array not yet
+     * visited.
+     */
+    private static pushUnvisited(
+        objectsToVisit: SanitiseStep[],
+        visitedObjects: WeakSet<object>,
+        childValue: unknown,
+        parentJsonPath: string,
+        positionOrKey: number | string
+    ): void
+    {
+        if (childValue === null || typeof childValue !== "object" || visitedObjects.has(childValue))
+        {
             return;
         }
 
-        const record = value as Record<string, unknown>;
+        visitedObjects.add(childValue);
+        const pathStep = typeof positionOrKey === "number" ? `[${positionOrKey}]` : `.${positionOrKey}`;
 
+        objectsToVisit.push({ value: childValue, jsonPath: `${parentJsonPath}${pathStep}` });
+    }
+
+    private static actOnDangerousKeysOf(record: Record<string, unknown>, action: DangerousKeyAction, jsonPath: string): void
+    {
         if (Object.hasOwn(record, "__proto__"))
         {
             PrototypeSafeJson.actOnDangerousKey(record, "__proto__", action, jsonPath);
@@ -109,16 +153,6 @@ export class PrototypeSafeJson
         if (PrototypeSafeJson.hasDangerousConstructorKey(record))
         {
             PrototypeSafeJson.actOnDangerousKey(record, "constructor", action, jsonPath);
-        }
-
-        for (const propertyKey of Object.keys(record))
-        {
-            PrototypeSafeJson.sanitiseInPlace(
-                record[propertyKey],
-                action,
-                `${jsonPath}.${propertyKey}`,
-                visitedObjects
-            );
         }
     }
 

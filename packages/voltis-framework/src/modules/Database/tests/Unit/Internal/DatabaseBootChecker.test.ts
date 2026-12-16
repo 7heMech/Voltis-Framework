@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { DatabaseBootChecker } from "@voltis/modules/Database/Internal/DatabaseBootChecker";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { ConnectionFailedError } from "#voltis/modules/Database/Errors/ConnectionFailedError";
+import { DatabaseBootChecker } from "#voltis/modules/Database/Internal/DatabaseBootChecker";
+import { FakeDriver } from "#voltis/modules/Testing/Internal/Database/FakeDriver";
 import {
     CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConfigShape, DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
 
 const FULL_VERSION_BANNER = "PostgreSQL 18.6 (Ubuntu 18.6-1) on aarch64-unknown-linux-gnu";
 

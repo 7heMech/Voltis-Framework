@@ -1,11 +1,11 @@
-import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import type { ConfiguredAuth } from "@voltis/modules/Auth/Internal/ConfiguredAuth";
-import { EmailAddressRule } from "@voltis/modules/Auth/Internal/EmailAddressRule";
-import type { StoredPasswordCheck } from "@voltis/modules/Auth/Internal/StoredPasswordCheck";
-import type { UsersTable } from "@voltis/modules/Auth/Internal/UsersTable";
-import type { PasswordCheckOutcome } from "@voltis/modules/Auth/Types/PasswordCheckOutcome";
-import type { UserCredentials } from "@voltis/modules/Auth/Types/UserCredentials";
-import type { HashManager } from "@voltis/modules/Hashing/HashManager";
+import { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import type { ConfiguredAuth } from "#voltis/modules/Auth/Internal/ConfiguredAuth";
+import { EmailAddressRule } from "#voltis/modules/Auth/Internal/EmailAddressRule";
+import type { StoredPasswordCheck } from "#voltis/modules/Auth/Internal/StoredPasswordCheck";
+import type { UsersTable } from "#voltis/modules/Auth/Internal/UsersTable";
+import type { PasswordCheckOutcome } from "#voltis/modules/Auth/Types/PasswordCheckOutcome";
+import type { UserCredentials } from "#voltis/modules/Auth/Types/UserCredentials";
+import type { HashManager } from "#voltis/modules/Hashing/HashManager";
 
 /**
  * Checks an address and a password, for a sign-in.

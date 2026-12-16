@@ -1,8 +1,8 @@
-import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
-import type { ViewRenderContext } from "@voltis/modules/View/Contracts/ViewRenderContext";
-import type { ViewSessionReader } from "@voltis/modules/View/Contracts/ViewSessionReader";
-import type { ViewUrlBuilder } from "@voltis/modules/View/Contracts/ViewUrlBuilder";
-import { RenderKind } from "@voltis/modules/View/Enums/RenderKind";
+import type { UrlGenerator } from "#voltis/modules/Http/Url/UrlGenerator";
+import type { ViewRenderContext } from "#voltis/modules/View/Contracts/ViewRenderContext";
+import type { ViewSessionReader } from "#voltis/modules/View/Contracts/ViewSessionReader";
+import type { ViewUrlBuilder } from "#voltis/modules/View/Contracts/ViewUrlBuilder";
+import { RenderKind } from "#voltis/modules/View/Enums/RenderKind";
 
 /**
  * The context of a view rendered as an error page. It has no session

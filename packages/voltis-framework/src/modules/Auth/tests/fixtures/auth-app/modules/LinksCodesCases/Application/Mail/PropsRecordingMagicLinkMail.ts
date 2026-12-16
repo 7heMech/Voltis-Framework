@@ -1,5 +1,5 @@
-import { MagicLinkMail } from "@voltis/modules/Auth/Mail/MagicLinkMail";
-import { text } from "@voltis/modules/Mail/Helpers/text";
+import { MagicLinkMail } from "#voltis/modules/Auth/Mail/MagicLinkMail";
+import { text } from "#voltis/modules/Mail/Helpers/text";
 
 /**
  * A mail class for this auth email that writes, beside each value the

@@ -1,7 +1,7 @@
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { RequestInputSurface } from "@voltis/modules/Http/Enums/RequestInputSurface";
-import type { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+import { HttpException } from "#voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
+import type { DangerousJsonKeyError } from "#voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
 
 /**
  * Thrown when a request's body or query string parses cleanly but holds

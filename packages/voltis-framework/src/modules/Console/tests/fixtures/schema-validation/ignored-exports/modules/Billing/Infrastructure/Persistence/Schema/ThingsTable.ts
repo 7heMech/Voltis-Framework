@@ -1,4 +1,4 @@
-import { idPrimaryKey, table, text } from "@voltis/modules/Database/main";
+import { idPrimaryKey, table, text } from "#voltis/modules/Database/main";
 
 // Every export here except `things` is something the scan must pass
 // over without a finding: a factory, strings, numbers, `null`, plain

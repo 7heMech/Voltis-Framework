@@ -1,5 +1,5 @@
-import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
+import type { InputTransform } from "#voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { StringLeafWalker } from "#voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
 /**
  * Built-in input transform: trims leading and trailing whitespace from
@@ -14,7 +14,8 @@ import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/Str
  * it on the web and nowhere else. A name is judged at every depth, as
  * the session judges what it never flashes, so `password`,
  * `user[password]` and both fields of `password[current]` and
- * `password[new]` are left alone. To
+ * `password[new]` are left alone. Each field's name is judged once, as
+ * the walk reaches it, however many strings it holds. To
  * leave other fields alone, extend the class, override
  * `neverTrimmedNames()`, and list the subclass in the HTTP kernel's
  * `inputTransforms` in place of this one:
@@ -38,10 +39,17 @@ export class TrimStrings implements InputTransform
     {
         const neverTrimmedNameParts = this.neverTrimmedNames().map((namePart) => namePart.toLowerCase());
 
-        return StringLeafWalker.walk(input, (leaf, _key, path) =>
+        const trimLeaf = (leaf: string): string =>
         {
-            return TrimStrings.isNeverTrimmed(path, neverTrimmedNameParts) ? leaf : leaf.trim();
-        });
+            return leaf.trim();
+        };
+
+        const isNeverTrimmed = (fieldName: string): boolean =>
+        {
+            return TrimStrings.namesNeverTrimmedField(fieldName, neverTrimmedNameParts);
+        };
+
+        return StringLeafWalker.walk(input, trimLeaf, { skipProperty: isNeverTrimmed });
     }
 
     /**
@@ -53,14 +61,11 @@ export class TrimStrings implements InputTransform
         return TrimStrings.DEFAULT_NEVER_TRIMMED_NAMES;
     }
 
-    /** Whether any name on `path`, from the root down to the string, contains one of `neverTrimmedNameParts`. */
-    private static isNeverTrimmed(path: readonly string[], neverTrimmedNameParts: readonly string[]): boolean
+    /** Whether `fieldName` contains one of `neverTrimmedNameParts`, whatever its case. */
+    private static namesNeverTrimmedField(fieldName: string, neverTrimmedNameParts: readonly string[]): boolean
     {
-        return path.some((fieldName) =>
-        {
-            const lowerCaseName = fieldName.toLowerCase();
+        const lowerCaseName = fieldName.toLowerCase();
 
-            return neverTrimmedNameParts.some((namePart) => lowerCaseName.includes(namePart));
-        });
+        return neverTrimmedNameParts.some((namePart) => lowerCaseName.includes(namePart));
     }
 }

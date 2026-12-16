@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
-import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ContainerDisposedError } from "#voltis/modules/Container/ContainerDisposedError";
+import { RequestScopedInstanceStore } from "#voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "#voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "#voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeOutcome } from "#voltis/modules/Container/Types/ScopeOutcome";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * `container.runInScope(work)`: out-of-band work — a script, a scheduled

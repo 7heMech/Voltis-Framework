@@ -1,10 +1,10 @@
-import { LocalPathRule } from "@voltis/modules/Auth/Internal/LocalPathRule";
-import { RequestAuth } from "@voltis/modules/Auth/RequestAuth";
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { LocalPathRule } from "#voltis/modules/Auth/Internal/LocalPathRule";
+import { RequestAuth } from "#voltis/modules/Auth/RequestAuth";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 
 /**
  * Answers a guest who asked for something that needs a signed-in user,

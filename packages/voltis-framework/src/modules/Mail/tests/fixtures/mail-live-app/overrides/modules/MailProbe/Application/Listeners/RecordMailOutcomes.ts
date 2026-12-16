@@ -1,11 +1,11 @@
 // Composed over `queue-live-app` as `modules/MailProbe/Application/Listeners/RecordMailOutcomes.ts`.
 import { appendFileSync } from "node:fs";
 
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { SubscriptionRegistrar } from "@voltis/modules/Events/SubscriptionRegistrar";
-import { MailFailedEvent } from "@voltis/modules/Mail/Events/MailFailedEvent";
-import { MailSentEvent } from "@voltis/modules/Mail/Events/MailSentEvent";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { SubscriptionRegistrar } from "#voltis/modules/Events/SubscriptionRegistrar";
+import { MailFailedEvent } from "#voltis/modules/Mail/Events/MailFailedEvent";
+import { MailSentEvent } from "#voltis/modules/Mail/Events/MailSentEvent";
 
 /**
  * Appends one JSON line for each mail event to the file the composed

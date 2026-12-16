@@ -1,13 +1,13 @@
-import { BootlessAccessErrorSignatures } from "@voltis/modules/Console/SchemaValidation/BootlessAccessErrorSignatures";
-import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
-import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
-import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
-import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
-import type { SchemaSourceLoadReport } from "@voltis/modules/Console/SchemaValidation/Types/SchemaSourceLoadReport";
+import { BootlessAccessErrorSignatures } from "#voltis/modules/Console/SchemaValidation/BootlessAccessErrorSignatures";
+import { EnumColumnDefinition } from "#voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import { SchemaFindingKind } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
+import { SchemaRegistry } from "#voltis/modules/Database/Schema/Registry/SchemaRegistry";
+import { TableReference } from "#voltis/modules/Database/Schema/TableReference";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import type { DiscoveredSchemaSourceFile } from "#voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
+import type { SchemaFinding } from "#voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
+import type { SchemaSourceLoadReport } from "#voltis/modules/Console/SchemaValidation/Types/SchemaSourceLoadReport";
 
 /**
  * Imports the scanned schema files one at a time, in sorted order, and

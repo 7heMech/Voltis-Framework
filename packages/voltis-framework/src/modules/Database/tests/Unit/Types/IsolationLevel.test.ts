@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+import { IsolationLevel } from "#voltis/modules/Database/Types/IsolationLevel";
 
 describe("IsolationLevel", () => {
     describe("as-const shape", () => {

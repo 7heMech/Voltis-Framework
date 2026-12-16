@@ -1,13 +1,13 @@
-import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { WiredDatabaseManager } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
-import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { DatabaseManagerTestWiring } from "#voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
+import { PostgresDriver } from "#voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { makeEncryptionManager } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { DatabaseConfigShape } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { PaginationSettings } from "#voltis/modules/Pagination/PaginationSettings";
+import type { WiredDatabaseManager } from "#voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
+import type { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import type { MakeEncryptionManagerOverrides } from "#voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * The pieces the live files need, so each one states its own scenario

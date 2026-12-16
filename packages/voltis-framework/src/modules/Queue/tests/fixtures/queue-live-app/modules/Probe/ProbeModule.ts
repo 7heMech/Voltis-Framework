@@ -1,4 +1,4 @@
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 import { ProbeNotes } from "./Application/Services/ProbeNotes";
 
 export class ProbeModule extends Module

@@ -1,9 +1,9 @@
-import { ThrownValueDescriber } from "@voltis/modules/ExceptionHandling/ThrownValueDescriber";
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
+import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
+import { normaliseRoutePath } from "#voltis/modules/Http/Routing/RoutePath";
 import {
     RoutePatternSegmentKind,
     type RoutePatternSegment,
-} from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
+} from "#voltis/modules/Http/Routing/Dynamic/DynamicRoutePattern";
 
 /**
  * Parses a route path string into its ordered {@link RoutePatternSegment}

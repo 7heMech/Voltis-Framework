@@ -1,5 +1,5 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { InferRow } from "#voltis/modules/Database/Schema/Types/InferRow";
 
 /**
  * What a table repository stages, removes and hands to `persisted()`: a

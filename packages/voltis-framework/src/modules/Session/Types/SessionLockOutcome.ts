@@ -1,4 +1,4 @@
-import type { SessionRecord } from "@voltis/modules/Session/Types/SessionRecord";
+import type { SessionRecord } from "#voltis/modules/Session/Types/SessionRecord";
 
 /**
  * What became of a request for a session's lease:

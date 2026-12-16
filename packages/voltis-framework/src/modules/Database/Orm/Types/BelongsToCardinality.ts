@@ -1,6 +1,6 @@
-import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationColumn } from "@voltis/modules/Database/Orm/Types/RelationColumn";
-import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+import type { AnyTable } from "#voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationColumn } from "#voltis/modules/Database/Orm/Types/RelationColumn";
+import type { NoSoftDeletesTable } from "#voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 
 /**
  * What a `belongsTo()` through `Via` holds: a row or `null` when the

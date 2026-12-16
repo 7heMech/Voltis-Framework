@@ -1,5 +1,5 @@
-import type { OldestFinishedJobReader } from "@voltis/modules/Queue/History/Types/OldestFinishedJobReader";
-import type { QueueSettings } from "@voltis/modules/Queue/QueueSettings";
+import type { OldestFinishedJobReader } from "#voltis/modules/Queue/History/Types/OldestFinishedJobReader";
+import type { QueueSettings } from "#voltis/modules/Queue/QueueSettings";
 
 /**
  * What the framework's prune job and a starting worker share: how to tell

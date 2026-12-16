@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Clock, Instant } from "@voltis/modules/DateTime/main";
-import { DomainEvent } from "@voltis/modules/Domain/main";
+import { Clock, Instant } from "#voltis/modules/DateTime/main";
+import { DomainEvent } from "#voltis/modules/Domain/main";
 
 /**
  * A domain event is stamped, as it is created, with the framework

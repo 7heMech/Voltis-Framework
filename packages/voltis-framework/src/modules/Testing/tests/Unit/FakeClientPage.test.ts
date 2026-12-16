@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { FakeClientPage } from "@voltis/modules/Testing/Internal/Client/FakeClientPage";
+import { FakeClientPage } from "#voltis/modules/Testing/Internal/Client/FakeClientPage";
 
 /**
  * `voltis/client` reads its origin and its CSRF token from this page in

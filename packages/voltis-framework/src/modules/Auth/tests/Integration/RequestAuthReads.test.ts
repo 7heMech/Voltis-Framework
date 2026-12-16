@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
-import type { AuthUser } from "@voltis/modules/Auth/Types/AuthUser";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { AuthUnavailableError } from "@voltis/modules/Http/Auth/Errors/AuthUnavailableError";
-import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { RouteContext, RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { AuthTestWiring } from "@voltis/modules/Testing/Internal/Auth/AuthTestWiring";
-import { TestUsersTable } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import type { TestUserPreferences } from "@voltis/modules/Testing/Internal/Auth/TestUsersTable";
-import { SessionKernelHarness } from "@voltis/modules/Testing/Internal/Session/SessionKernelHarness";
+import { SignInMethod } from "#voltis/modules/Auth/Enums/SignInMethod";
+import type { AuthUser } from "#voltis/modules/Auth/Types/AuthUser";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { AuthUnavailableError } from "#voltis/modules/Http/Auth/Errors/AuthUnavailableError";
+import { UnauthorisedException } from "#voltis/modules/Http/Exceptions/UnauthorisedException";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import type { RouteContext, RouteHandler } from "#voltis/modules/Http/Routing/Types/RouteHandler";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { AuthTestWiring } from "#voltis/modules/Testing/Internal/Auth/AuthTestWiring";
+import { TestUsersTable } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import type { TestUserPreferences } from "#voltis/modules/Testing/Internal/Auth/TestUsersTable";
+import { SessionKernelHarness } from "#voltis/modules/Testing/Internal/Session/SessionKernelHarness";
 
 /**
  * What a request reads of who is signed in: `context.user`, and

@@ -1,5 +1,5 @@
-import { getGlobalMagicLinkManager } from "@voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
-import type { MagicLinkManager } from "@voltis/modules/Auth/MagicLinkManager";
+import { getGlobalMagicLinkManager } from "#voltis/modules/Auth/Internal/GlobalMagicLinkManagerAccessor";
+import type { MagicLinkManager } from "#voltis/modules/Auth/MagicLinkManager";
 
 /**
  * Returns the bound `MagicLinkManager`, as a function-style accessor

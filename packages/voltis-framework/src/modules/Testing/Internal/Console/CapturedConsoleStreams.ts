@@ -1,4 +1,4 @@
-import type { ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import type { ConsoleIoStreams } from "#voltis/modules/Console/Io/ConsoleIo";
 
 /**
  * The options of `CapturedConsoleStreams.create()`: whether each

@@ -1,4 +1,4 @@
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
 
 /**
  * What a stored session holds under one of the framework's own keys,

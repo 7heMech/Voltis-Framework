@@ -1,24 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
-import { json } from "@voltis/modules/Database/Schema/Helpers/json";
-import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
-import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
-import { webSearchTsQuery } from "@voltis/modules/Database/Query/Helpers/webSearchTsQuery";
-import { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
-import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { bigint } from "#voltis/modules/Database/Schema/Helpers/bigint";
+import { withLiveManager } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { cast } from "#voltis/modules/Database/Query/Helpers/cast";
+import { ensureTestLoggerBootstrapped } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { enumType } from "#voltis/modules/Database/Schema/Helpers/enumType";
+import { json } from "#voltis/modules/Database/Schema/Helpers/json";
+import { jsonb } from "#voltis/modules/Database/Schema/Helpers/jsonb";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { tsvector } from "#voltis/modules/Database/Schema/Helpers/tsvector";
+import { vector } from "#voltis/modules/Database/Schema/Helpers/vector";
+import { webSearchTsQuery } from "#voltis/modules/Database/Query/Helpers/webSearchTsQuery";
+import { tsQuery } from "#voltis/modules/Database/Query/Helpers/tsQuery";
+import type { DatabaseConnection } from "#voltis/modules/Database/DatabaseConnection";
 
 /**
  * The typed column families against a real server. Each family exists

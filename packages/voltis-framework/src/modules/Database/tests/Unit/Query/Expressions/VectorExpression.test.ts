@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { vector } from "#voltis/modules/Database/Schema/Helpers/vector";
 
 /**
  * The pgvector family. A comparand is validated against the column's

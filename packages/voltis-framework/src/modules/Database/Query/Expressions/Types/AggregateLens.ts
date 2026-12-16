@@ -1,6 +1,6 @@
-import type { AggregateExpression } from "@voltis/modules/Database/Query/Expressions/AggregateExpression";
-import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
+import type { AggregateExpression } from "#voltis/modules/Database/Query/Expressions/AggregateExpression";
+import type { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { WindowExpression } from "#voltis/modules/Database/Query/Expressions/WindowExpression";
 
 /** The members every aggregate result exposes whatever its family — `$family` excluded, because the lens states it. */
 type AggregateOnlyKeys =

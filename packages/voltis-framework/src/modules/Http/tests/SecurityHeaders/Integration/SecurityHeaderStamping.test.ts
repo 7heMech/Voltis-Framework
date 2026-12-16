@@ -1,25 +1,25 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Context } from "@voltis/modules/Http/Context";
-import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
-import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
-import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
-import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
-import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
-import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import type { Context } from "#voltis/modules/Http/Context";
+import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
+import { CookieSameSite } from "#voltis/modules/Http/Cookies/Enums/CookieSameSite";
+import { CorsMiddleware } from "#voltis/modules/Http/Cors/CorsMiddleware";
+import { CorsRequestProcessor } from "#voltis/modules/Http/Cors/CorsRequestProcessor";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import { ForbiddenException } from "#voltis/modules/Http/Exceptions/ForbiddenException";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import { GroupSecurityHeadersOptOutError } from "#voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
+import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     createJsonRequestContext,
     createRequestContext,
-} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+} from "#voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The kernel-finalisation security-header stamp, driven end to end through

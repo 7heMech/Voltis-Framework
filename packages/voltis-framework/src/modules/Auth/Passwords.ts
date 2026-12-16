@@ -1,9 +1,9 @@
-import { getGlobalPasswordManager, setGlobalPasswordManager } from "@voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
-import type { PasswordManager } from "@voltis/modules/Auth/PasswordManager";
-import type { AuthUserId } from "@voltis/modules/Auth/Types/AuthUserId";
-import type { FirstPasswordLinkReport } from "@voltis/modules/Auth/Types/FirstPasswordLinkReport";
-import type { ResetPasswordInput } from "@voltis/modules/Auth/Types/ResetPasswordInput";
-import type { SetPasswordOptions } from "@voltis/modules/Auth/Types/SetPasswordOptions";
+import { getGlobalPasswordManager, setGlobalPasswordManager } from "#voltis/modules/Auth/Internal/GlobalPasswordManagerAccessor";
+import type { PasswordManager } from "#voltis/modules/Auth/PasswordManager";
+import type { AuthUserId } from "#voltis/modules/Auth/Types/AuthUserId";
+import type { FirstPasswordLinkReport } from "#voltis/modules/Auth/Types/FirstPasswordLinkReport";
+import type { ResetPasswordInput } from "#voltis/modules/Auth/Types/ResetPasswordInput";
+import type { SetPasswordOptions } from "#voltis/modules/Auth/Types/SetPasswordOptions";
 
 /**
  * Static facade for passwords: the reset link, the first-password link,

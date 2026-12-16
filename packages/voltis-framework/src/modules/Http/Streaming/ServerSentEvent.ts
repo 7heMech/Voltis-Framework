@@ -1,4 +1,4 @@
-import { InvalidServerSentEventError } from "@voltis/modules/Http/Streaming/Errors/InvalidServerSentEventError";
+import { InvalidServerSentEventError } from "#voltis/modules/Http/Streaming/Errors/InvalidServerSentEventError";
 
 /**
  * Optional fields on a server-sent event beyond its data payload.

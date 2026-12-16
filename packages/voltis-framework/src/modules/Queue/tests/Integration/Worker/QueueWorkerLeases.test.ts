@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
-import { Clock } from "@voltis/modules/DateTime/Clock";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
-import type { JobAttemptRequest } from "@voltis/modules/Job/Types/JobAttemptRequest";
-import type { JobAttemptResult } from "@voltis/modules/Job/Types/JobAttemptResult";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { JobFailureKind } from "@voltis/modules/Queue/Enums/JobFailureKind";
-import type { JobLease } from "@voltis/modules/Queue/Types/JobLease";
-import type { QueueSelection } from "@voltis/modules/Queue/Types/QueueSelection";
-import type { ReservationResult } from "@voltis/modules/Queue/Types/ReservationResult";
-import type { LeaseThreadInstruction, LeaseThreadReport } from "@voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
-import { QueueWorker } from "@voltis/modules/Queue/Worker/QueueWorker";
-import type { QueueWorkerEnding } from "@voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
-import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { InProcessLeaseThread } from "@voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
-import { InProcessQueueWorker } from "@voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
-import type { ProbeNote } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import { Clock } from "#voltis/modules/DateTime/Clock";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { FrozenClock } from "#voltis/modules/DateTime/FrozenClock";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { SystemClock } from "#voltis/modules/DateTime/SystemClock";
+import type { JobAttemptRequest } from "#voltis/modules/Job/Types/JobAttemptRequest";
+import type { JobAttemptResult } from "#voltis/modules/Job/Types/JobAttemptResult";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { JobFailureKind } from "#voltis/modules/Queue/Enums/JobFailureKind";
+import type { JobLease } from "#voltis/modules/Queue/Types/JobLease";
+import type { QueueSelection } from "#voltis/modules/Queue/Types/QueueSelection";
+import type { ReservationResult } from "#voltis/modules/Queue/Types/ReservationResult";
+import type { LeaseThreadInstruction, LeaseThreadReport } from "#voltis/modules/Queue/Worker/Types/LeaseThreadMessage";
+import { QueueWorker } from "#voltis/modules/Queue/Worker/QueueWorker";
+import type { QueueWorkerEnding } from "#voltis/modules/Queue/Worker/Types/QueueWorkerEnding";
+import { waitUntil } from "#voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { InProcessLeaseThread } from "#voltis/modules/Testing/Internal/Queue/InProcessLeaseThread";
+import { InProcessQueueWorker } from "#voltis/modules/Testing/Internal/Queue/InProcessQueueWorker";
+import type { ProbeNote } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
 
 /**
  * What a queue worker does with the lease on the job it runs, driven

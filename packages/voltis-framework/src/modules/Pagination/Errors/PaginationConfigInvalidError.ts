@@ -1,4 +1,4 @@
-import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationError } from "#voltis/modules/Pagination/Errors/PaginationError";
 
 /**
  * Thrown by `PaginationConfigValidator` when a `pagination.*` value is

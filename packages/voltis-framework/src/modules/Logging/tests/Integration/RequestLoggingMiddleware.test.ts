@@ -1,38 +1,38 @@
-import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
-import { Context } from "@voltis/modules/Http/Context";
-import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
-import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
-import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RequestEnding } from "@voltis/modules/Http/Session/Types/RequestEnding";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
-import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
-import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
-import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
-import { Logger } from "@voltis/modules/Logging/Logger";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { ConfigRepository } from "#voltis/modules/Config/ConfigRepository";
+import { Context } from "#voltis/modules/Http/Context";
+import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { MiddlewareGlobalRegistry } from "#voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { NotFoundException } from "#voltis/modules/Http/Exceptions/NotFoundException";
+import { RequestAbortBroker } from "#voltis/modules/Http/RequestAbortBroker";
+import { Router } from "#voltis/modules/Http/Routing/Router";
+import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { createTestHttpKernel } from "#voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { ValidationException } from "#voltis/modules/Validation/Exceptions/ValidationException";
+import { Cookie } from "#voltis/modules/Http/Cookies/Cookie";
+import { LoggerConfigurator } from "#voltis/modules/Logging/Config/LoggerConfigurator";
+import type { LoggingConfigShape } from "#voltis/modules/Logging/Config/LoggingConfig";
+import { LoggerError } from "#voltis/modules/Logging/Errors/LoggerError";
+import { Logger } from "#voltis/modules/Logging/Logger";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { RequestLoggingMiddleware } from "#voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
+import { resetGlobalLogger } from "#voltis/modules/Logging/GlobalLoggerAccessor";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
-} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+} from "#voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import {
     flushTestLogger,
     installCapturingLogger,
     type CapturingTransport,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function makeContext(path: string, remoteIp: string | null = null): Context
 {

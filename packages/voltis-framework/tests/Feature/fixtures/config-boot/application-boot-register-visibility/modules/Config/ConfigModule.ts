@@ -1,7 +1,7 @@
-import { config } from "@voltis/modules/Config/Helpers/config";
-import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
+import { config } from "#voltis/modules/Config/Helpers/config";
+import type { ConfigModuleContribution } from "#voltis/modules/Config/Types/ConfigModuleContribution";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import { Module } from "#voltis/modules/System/ModuleRegistry/Module";
 
 // Records what register() observes so the suite can assert the config tree is
 // fully merged (app-level values AND this module's own config() contribution)

@@ -1,6 +1,6 @@
-import type { MailPreview } from "@voltis/modules/Mail/Types/MailPreview";
-import type { OutgoingAttachment } from "@voltis/modules/Mail/Types/OutgoingAttachment";
-import type { OutgoingMail } from "@voltis/modules/Mail/Types/OutgoingMail";
+import type { MailPreview } from "#voltis/modules/Mail/Types/MailPreview";
+import type { OutgoingAttachment } from "#voltis/modules/Mail/Types/OutgoingAttachment";
+import type { OutgoingMail } from "#voltis/modules/Mail/Types/OutgoingMail";
 
 /**
  * Turns a mail that was built, and will not be sent, into what

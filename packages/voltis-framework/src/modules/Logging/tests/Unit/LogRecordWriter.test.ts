@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LogValueNormaliser } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import type { NormalisedLogRecord, SerialisedException } from "@voltis/modules/Logging/Formatters/LogValueNormaliser";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogRecordWriter } from "@voltis/modules/Logging/LogRecordWriter";
-import { LogSecretMasker } from "@voltis/modules/Logging/Masking/LogSecretMasker";
-import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LogValueNormaliser } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import type { NormalisedLogRecord, SerialisedException } from "#voltis/modules/Logging/Formatters/LogValueNormaliser";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogRecordWriter } from "#voltis/modules/Logging/LogRecordWriter";
+import { LogSecretMasker } from "#voltis/modules/Logging/Masking/LogSecretMasker";
+import { createTestLogRecord } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The step that turns a record a log call made into the record every

@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
-import { articles, memberships, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
-import type { AssignmentNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { InsertStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, driverResult } from "#voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { excluded } from "#voltis/modules/Database/Query/Helpers/excluded";
+import { articles, memberships, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { table } from "#voltis/modules/Database/Schema/Helpers/table";
+import { text } from "#voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "#voltis/modules/Database/Schema/Helpers/timestamps";
+import type { AssignmentNode } from "#voltis/modules/Database/Query/Ast/WriteNode";
+import type { InsertStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The upsert arm. `doUpdateFromExcluded()` is the one-line upsert, and

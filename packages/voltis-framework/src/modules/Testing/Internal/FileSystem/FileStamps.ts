@@ -1,6 +1,6 @@
 import { lstatSync, utimesSync } from "node:fs";
 
-import type { Instant } from "@voltis/modules/DateTime/Instant";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
 
 /**
  * What a suite reads or sets of a file on disk to tell files apart and to

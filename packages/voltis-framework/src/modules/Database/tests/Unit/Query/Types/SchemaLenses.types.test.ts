@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { archive, articles, keyed, memberships, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
-import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
+import { archive, articles, keyed, memberships, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { integer } from "#voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "#voltis/modules/Database/Schema/Helpers/serial";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import type { WritableKeys } from "#voltis/modules/Database/Schema/Types/WritableKeys";
 
 /**
  * The schema lenses: what a declaration says a ROW looks like, what an

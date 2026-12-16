@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { AuthValueDomain } from "@voltis/modules/Auth/Internal/AuthValueDomain";
-import { ImpersonationState } from "@voltis/modules/Auth/Internal/ImpersonationState";
-import type { ImpersonationStateReading } from "@voltis/modules/Auth/Types/ImpersonationStateReading";
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import type { SessionUserId } from "@voltis/modules/Session/Types/SessionUserId";
+import { AuthValueDomain } from "#voltis/modules/Auth/Internal/AuthValueDomain";
+import { ImpersonationState } from "#voltis/modules/Auth/Internal/ImpersonationState";
+import type { ImpersonationStateReading } from "#voltis/modules/Auth/Types/ImpersonationStateReading";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import type { SessionUserId } from "#voltis/modules/Session/Types/SessionUserId";
 
 /**
  * The record a session keeps while its user is signed in as another

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { JobExceptionHandler } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
-import type { JobExceptionHandlerMapping } from "@voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
-import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
-import type { Application } from "@voltis/modules/System/Application";
-import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import { JobExceptionHandler } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandler";
+import type { JobExceptionHandlerMapping } from "#voltis/modules/Job/ExceptionHandling/JobExceptionHandlerMapping";
+import { JobKernelDefinition } from "#voltis/modules/Job/JobKernelDefinition";
+import type { Application } from "#voltis/modules/System/Application";
+import { KernelDefinition } from "#voltis/modules/System/KernelDefinition";
 
 class StubJobKernel extends JobKernelDefinition
 {

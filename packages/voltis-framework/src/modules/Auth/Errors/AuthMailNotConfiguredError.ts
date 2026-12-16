@@ -1,5 +1,5 @@
-import type { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { AuthError } from "@voltis/modules/Auth/Errors/AuthError";
+import type { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { AuthError } from "#voltis/modules/Auth/Errors/AuthError";
 
 /**
  * Thrown by a call that would send an auth email when the app named no

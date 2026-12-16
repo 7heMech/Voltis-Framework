@@ -1,10 +1,10 @@
-import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
-import { Instant } from "@voltis/modules/DateTime/Instant";
-import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import { ColumnValueDomain } from "#voltis/modules/Database/Schema/ColumnValueDomain";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
+import { Instant } from "#voltis/modules/DateTime/Instant";
+import { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { DatabaseValue } from "#voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * In-memory equality for a column's keys, shared by identity tracking,

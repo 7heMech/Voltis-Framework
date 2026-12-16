@@ -1,6 +1,6 @@
-import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
-import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
-import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+import { NonInteractivePromptError } from "#voltis/modules/Console/Errors/NonInteractivePromptError";
+import { PromptCancelledError } from "#voltis/modules/Console/Errors/PromptCancelledError";
+import { OptionalLibraryImporter } from "#voltis/modules/Console/Io/OptionalLibraryImporter";
 
 export type AskOptions = {
     readonly default?: string;

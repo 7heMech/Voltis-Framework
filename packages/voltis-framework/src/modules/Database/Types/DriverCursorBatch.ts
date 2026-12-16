@@ -1,4 +1,4 @@
-import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseRow } from "#voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * One `DriverCursor.read()` result: the batch's rows plus the

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 
 // Security-critical coverage for BracketKeyExpander. The expander consumes untrusted, flat
 // bracket-notation input (form bodies, query strings) where an attacker controls every key.

@@ -1,4 +1,4 @@
-import { MailManager } from "@voltis/modules/Mail/MailManager";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
 
 /**
  * A wired class that takes the mail manager through its constructor, as

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { LogMailDriver } from "@voltis/modules/Mail/Drivers/Log/LogMailDriver";
-import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { flushTestLogger, installCapturingLogger, recordsCapturedOnChannel } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { MailTestWiring } from "@voltis/modules/Testing/Internal/Mail/MailTestWiring";
-import { TestOutgoingMails } from "@voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
+import { LogMailDriver } from "#voltis/modules/Mail/Drivers/Log/LogMailDriver";
+import type { LogRecord } from "#voltis/modules/Logging/LogRecord";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger, recordsCapturedOnChannel } from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { MailTestWiring } from "#voltis/modules/Testing/Internal/Mail/MailTestWiring";
+import { TestOutgoingMails } from "#voltis/modules/Testing/Internal/Mail/TestOutgoingMails";
 
 /**
  * The driver a fresh app sends through: it writes each mail to the log

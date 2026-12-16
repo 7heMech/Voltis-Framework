@@ -1,5 +1,5 @@
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
-import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { DatabaseError } from "#voltis/modules/Database/Errors/DatabaseError";
+import type { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
 
 /**
  * The settle functions of one waiting `acquire()` promise.

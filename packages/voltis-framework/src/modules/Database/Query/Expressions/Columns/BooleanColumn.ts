@@ -1,8 +1,8 @@
-import { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
-import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { CellType } from "#voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "#voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "#voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "#voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The runtime column reference of the boolean family: its family

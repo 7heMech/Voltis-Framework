@@ -1,23 +1,23 @@
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { EventRegistrar } from "@voltis/modules/Events/EventRegistrar";
-import type { MailConfigShape } from "@voltis/modules/Mail/Config/MailConfig";
-import { MailHistory } from "@voltis/modules/Mail/History/MailHistory";
-import { MailConfigValidator } from "@voltis/modules/Mail/Internal/MailConfigValidator";
-import { MailDispatcher } from "@voltis/modules/Mail/Internal/MailDispatcher";
-import { MailOutcomeReporter } from "@voltis/modules/Mail/Internal/MailOutcomeReporter";
-import { MailManager } from "@voltis/modules/Mail/MailManager";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import type { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
-import type { EventRecorderOptions } from "@voltis/modules/Testing/Internal/Events/EventRecorder";
-import { InMemoryMailDriver } from "@voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
-import { MailEventRecording } from "@voltis/modules/Testing/Internal/Mail/MailEventRecording";
-import { RecordingFrameworkJobQueue } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
-import type { RecordedFrameworkPush } from "@voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
-import { HtmlSanitiser } from "@voltis/modules/View/Sanitisation/HtmlSanitiser";
-import { ViewRenderer } from "@voltis/modules/View/Rendering/ViewRenderer";
+import type { ServiceContainer } from "#voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "#voltis/modules/Container/Types/ServiceConstructor";
+import { DatabaseManager } from "#voltis/modules/Database/DatabaseManager";
+import type { EventRegistrar } from "#voltis/modules/Events/EventRegistrar";
+import type { MailConfigShape } from "#voltis/modules/Mail/Config/MailConfig";
+import { MailHistory } from "#voltis/modules/Mail/History/MailHistory";
+import { MailConfigValidator } from "#voltis/modules/Mail/Internal/MailConfigValidator";
+import { MailDispatcher } from "#voltis/modules/Mail/Internal/MailDispatcher";
+import { MailOutcomeReporter } from "#voltis/modules/Mail/Internal/MailOutcomeReporter";
+import { MailManager } from "#voltis/modules/Mail/MailManager";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { FakeDatabase } from "#voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { EventRecorderOptions } from "#voltis/modules/Testing/Internal/Events/EventRecorder";
+import { InMemoryMailDriver } from "#voltis/modules/Testing/Internal/Mail/InMemoryMailDriver";
+import { MailEventRecording } from "#voltis/modules/Testing/Internal/Mail/MailEventRecording";
+import { RecordingFrameworkJobQueue } from "#voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
+import type { RecordedFrameworkPush } from "#voltis/modules/Testing/Internal/Queue/RecordingFrameworkJobQueue";
+import { HtmlSanitiser } from "#voltis/modules/View/Sanitisation/HtmlSanitiser";
+import { ViewRenderer } from "#voltis/modules/View/Rendering/ViewRenderer";
 
 /** What a case may change about the wiring; everything else is the default below. */
 export type MailTestWiringOptions = {

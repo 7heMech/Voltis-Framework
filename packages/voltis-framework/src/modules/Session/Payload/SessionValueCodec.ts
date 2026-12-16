@@ -1,12 +1,12 @@
-import { RequestOwnedPlainDataRefusal } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedPlainDataRefusal";
-import { TemporalPlainDataExtension } from "@voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
-import { SessionValueError } from "@voltis/modules/Session/Errors/SessionValueError";
-import type { SessionValue } from "@voltis/modules/Session/Types/SessionValue";
-import type { SessionValueDecoding } from "@voltis/modules/Session/Types/SessionValueDecoding";
-import { PlainDataError } from "@voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
-import { PlainDataCodec } from "@voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
-import type { PlainDataExtension } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
-import type { PlainDataValue } from "@voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
+import { RequestOwnedPlainDataRefusal } from "#voltis/modules/Database/Orm/UnitOfWork/RequestOwnedPlainDataRefusal";
+import { TemporalPlainDataExtension } from "#voltis/modules/DateTime/PlainData/TemporalPlainDataExtension";
+import { SessionValueError } from "#voltis/modules/Session/Errors/SessionValueError";
+import type { SessionValue } from "#voltis/modules/Session/Types/SessionValue";
+import type { SessionValueDecoding } from "#voltis/modules/Session/Types/SessionValueDecoding";
+import { PlainDataError } from "#voltis/modules/Utilities/PlainDataCodec/Errors/PlainDataError";
+import { PlainDataCodec } from "#voltis/modules/Utilities/PlainDataCodec/PlainDataCodec";
+import type { PlainDataExtension } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataExtension";
+import type { PlainDataValue } from "#voltis/modules/Utilities/PlainDataCodec/Types/PlainDataValue";
 
 /**
  * The boundary a session's values cross: what a request stores, and what

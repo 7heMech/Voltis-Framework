@@ -1,4 +1,4 @@
-import type { CteNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import type { CteNode } from "#voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * The names one statement level brings into scope: its source aliases

@@ -3,16 +3,16 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "bun:test";
 
-import * as applicationBarrel from "@voltis/modules/Application/main";
-import { ApplicationEvent } from "@voltis/modules/Application/ApplicationEvent";
-import { Handler } from "@voltis/modules/Application/Handler";
-import { Job } from "@voltis/modules/Application/Job";
-import { Listener } from "@voltis/modules/Application/Listener";
-import { Publisher } from "@voltis/modules/Application/Publisher";
-import { Service } from "@voltis/modules/Application/Service";
-import { Subscriber } from "@voltis/modules/Application/Subscriber";
-import type { AggregateRepositoryContract, TransactionalOptions } from "@voltis/modules/Application/main";
-import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
+import * as applicationBarrel from "#voltis/modules/Application/main";
+import { ApplicationEvent } from "#voltis/modules/Application/ApplicationEvent";
+import { Handler } from "#voltis/modules/Application/Handler";
+import { Job } from "#voltis/modules/Application/Job";
+import { Listener } from "#voltis/modules/Application/Listener";
+import { Publisher } from "#voltis/modules/Application/Publisher";
+import { Service } from "#voltis/modules/Application/Service";
+import { Subscriber } from "#voltis/modules/Application/Subscriber";
+import type { AggregateRepositoryContract, TransactionalOptions } from "#voltis/modules/Application/main";
+import type { AggregateRoot } from "#voltis/modules/Domain/AggregateRoot";
 
 describe("voltis/application export surface", () => {
     test("the runtime surface is exactly the deliberate public API — additions and leaks both fail here", () => {

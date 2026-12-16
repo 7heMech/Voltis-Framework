@@ -1,12 +1,12 @@
-import type { Result } from "@voltis/modules/Utilities/Result/Result";
-import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
-import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import type { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
-import { getGlobalEncryptionManager, setGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import type { DecryptOptions } from "@voltis/modules/Encryption/Types/DecryptOptions";
-import type { DecryptionContext } from "@voltis/modules/Encryption/Types/DecryptionContext";
-import type { EncryptOptions } from "@voltis/modules/Encryption/Types/EncryptOptions";
-import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import type { Result } from "#voltis/modules/Utilities/Result/Result";
+import type { BoundLockbox } from "#voltis/modules/Encryption/BoundLockbox";
+import type { EncryptionManager } from "#voltis/modules/Encryption/EncryptionManager";
+import type { EncryptionError } from "#voltis/modules/Encryption/Errors/EncryptionError";
+import { getGlobalEncryptionManager, setGlobalEncryptionManager } from "#voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import type { DecryptOptions } from "#voltis/modules/Encryption/Types/DecryptOptions";
+import type { DecryptionContext } from "#voltis/modules/Encryption/Types/DecryptionContext";
+import type { EncryptOptions } from "#voltis/modules/Encryption/Types/EncryptOptions";
+import type { EncryptionAlgorithm } from "#voltis/modules/Encryption/Types/EncryptionAlgorithm";
 
 /**
  * Static facade for symmetric encryption — userland's primary

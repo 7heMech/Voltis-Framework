@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 
 // These tests pin the conflict-resolution contract of `BracketKeyExpander.expand()`: what
 // happens when two entries disagree about the SHAPE of a node (array vs object, scalar vs

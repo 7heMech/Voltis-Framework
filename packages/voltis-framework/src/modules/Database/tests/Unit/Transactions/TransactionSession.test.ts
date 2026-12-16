@@ -1,35 +1,35 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
-import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
-import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
-import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
-import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
-import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
+import { AfterCommitHookFailureMode } from "#voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ConnectionLostError } from "#voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionPool } from "#voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "#voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "#voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { FakeDriverConnection } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { LogLevel } from "#voltis/modules/Logging/LogLevel";
+import { PooledConnection } from "#voltis/modules/Database/Pool/PooledConnection";
+import { PooledConnectionState } from "#voltis/modules/Database/Types/PooledConnectionState";
+import { ProgrammedConnectionFactory } from "#voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "#voltis/modules/Database/Errors/TransactionAbortedError";
+import { SavepointScopeContext } from "#voltis/modules/Database/Transactions/SavepointScopeContext";
+import { SavepointScopeConflict } from "#voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "#voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { TransactionSession } from "#voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettledError } from "#voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "#voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { TransactionRunnerTestFactory } from "#voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
 import {
     CapturingTransport,
     installCapturingLogger,
-} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FakeDriverConnectionOptions } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
-import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
-import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
+} from "#voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "#voltis/modules/Logging/Helpers/log";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseConnectionConfig } from "#voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnectionOptions } from "#voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { OpenStream } from "#voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { StatementDescription } from "#voltis/modules/Database/Query/Execution/Types/StatementDescription";
+import type { TransactionStatementContext } from "#voltis/modules/Database/Types/TransactionStatementContext";
 
 const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
     driver: "postgres",

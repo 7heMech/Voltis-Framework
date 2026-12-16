@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
+import { JsonNumberText } from "#voltis/modules/Database/Drivers/JsonNumberText";
 
 describe("JsonNumberText judges whether a JSON number survives decoding to a JavaScript number", () => {
     test.each([

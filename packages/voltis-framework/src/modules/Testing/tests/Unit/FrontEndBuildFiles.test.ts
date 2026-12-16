@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { FrontEndBuildFiles } from "@voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
-import { AssetManifest } from "@voltis/modules/View/Assets/AssetManifest";
+import { FrontEndBuildFiles } from "#voltis/modules/Testing/Internal/View/FrontEndBuildFiles";
+import { AssetManifest } from "#voltis/modules/View/Assets/AssetManifest";
 
 /**
  * The asset suites hand the manifest and hot-file readers what this

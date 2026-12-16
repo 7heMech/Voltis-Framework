@@ -1,17 +1,17 @@
-import type { Context } from "@voltis/modules/Http/Context";
-import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
-import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
-import { CsrfOriginException } from "@voltis/modules/Http/Exceptions/CsrfOriginException";
-import { CsrfTokenMismatchException } from "@voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
-import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
-import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import type { CsrfOriginCheck } from "@voltis/modules/Session/Csrf/CsrfOriginCheck";
-import { CsrfTokenNames } from "@voltis/modules/Session/Csrf/CsrfTokenNames";
-import { RequestOrigin } from "@voltis/modules/Session/Enums/RequestOrigin";
-import type { SessionSettings } from "@voltis/modules/Session/SessionSettings";
+import type { Context } from "#voltis/modules/Http/Context";
+import { HttpMethod } from "#voltis/modules/Http/Enums/HttpMethod";
+import { MediaType } from "#voltis/modules/Http/Enums/MediaType";
+import { CsrfOriginException } from "#voltis/modules/Http/Exceptions/CsrfOriginException";
+import { CsrfTokenMismatchException } from "#voltis/modules/Http/Exceptions/CsrfTokenMismatchException";
+import { ContentTypeHeader } from "#voltis/modules/Http/Headers/ContentTypeHeader";
+import type { HttpRequest } from "#voltis/modules/Http/HttpRequest";
+import type { HttpResponse } from "#voltis/modules/Http/HttpResponse";
+import { Middleware } from "#voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "#voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import type { CsrfOriginCheck } from "#voltis/modules/Session/Csrf/CsrfOriginCheck";
+import { CsrfTokenNames } from "#voltis/modules/Session/Csrf/CsrfTokenNames";
+import { RequestOrigin } from "#voltis/modules/Session/Enums/RequestOrigin";
+import type { SessionSettings } from "#voltis/modules/Session/SessionSettings";
 
 /**
  * Refuses a request that would change something unless it came from one

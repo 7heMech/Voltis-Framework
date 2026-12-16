@@ -1,4 +1,4 @@
-import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
+import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
 
 /**
  * Single source of truth for "how long is this string" under the

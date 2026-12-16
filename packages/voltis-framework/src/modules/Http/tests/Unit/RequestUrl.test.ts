@@ -1,9 +1,9 @@
-import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { testRequest } from "#voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
-import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
-import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
-import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { RequestUrl } from "#voltis/modules/Http/RequestUrl";
+import { HttpScheme } from "#voltis/modules/Http/Enums/HttpScheme";
+import { ResolvedForwarding } from "#voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 
 // Direct-connection RequestUrl (no proxy): scheme/host/port come from the
 // request URL, which is what we want for the path / query / segment cases.

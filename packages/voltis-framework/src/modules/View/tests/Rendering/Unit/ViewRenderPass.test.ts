@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ViewRenderHarness } from "@voltis/modules/Testing/Internal/View/ViewRenderHarness";
-import { AttributeSet } from "@voltis/modules/View/AttributeSet";
-import { InvalidRenderResultError } from "@voltis/modules/View/Errors/InvalidRenderResultError";
-import { UnrenderableValueError } from "@voltis/modules/View/Errors/UnrenderableValueError";
-import { ViewNestingError } from "@voltis/modules/View/Errors/ViewNestingError";
-import { html } from "@voltis/modules/View/Helpers/html";
-import { raw } from "@voltis/modules/View/Helpers/raw";
-import { Template } from "@voltis/modules/View/Template";
-import { View } from "@voltis/modules/View/View";
+import { BracketKeyExpander } from "#voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { PrototypeSafeJson } from "#voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { FailureCapture } from "#voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { ViewRenderHarness } from "#voltis/modules/Testing/Internal/View/ViewRenderHarness";
+import { AttributeSet } from "#voltis/modules/View/AttributeSet";
+import { InvalidRenderResultError } from "#voltis/modules/View/Errors/InvalidRenderResultError";
+import { UnrenderableValueError } from "#voltis/modules/View/Errors/UnrenderableValueError";
+import { ViewNestingError } from "#voltis/modules/View/Errors/ViewNestingError";
+import { html } from "#voltis/modules/View/Helpers/html";
+import { raw } from "#voltis/modules/View/Helpers/raw";
+import { Template } from "#voltis/modules/View/Template";
+import { View } from "#voltis/modules/View/View";
 
 /**
  * A render pass writes each value by the place the compiler gave it:

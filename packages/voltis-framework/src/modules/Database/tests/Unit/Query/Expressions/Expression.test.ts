@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 
-import { AliasedExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
-import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
-import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
-import { and } from "@voltis/modules/Database/Query/Helpers/and";
-import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
-import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import { or } from "@voltis/modules/Database/Query/Helpers/or";
-import { sum } from "@voltis/modules/Database/Query/Helpers/sum";
-import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import { AliasedExpression, Expression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "#voltis/modules/Database/Schema/Types/ColumnFamily";
+import { NullPlacement } from "#voltis/modules/Database/Query/Ast/NullPlacement";
+import { PostgresDialect } from "#voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "#voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SPLICE_INTO } from "#voltis/modules/Database/Sql/SpliceProtocol";
+import { SortDirection } from "#voltis/modules/Database/Query/Ast/SortDirection";
+import { and } from "#voltis/modules/Database/Query/Helpers/and";
+import { coalesce } from "#voltis/modules/Database/Query/Helpers/coalesce";
+import { archive, teams, users } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "#voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { or } from "#voltis/modules/Database/Query/Helpers/or";
+import { sum } from "#voltis/modules/Database/Query/Helpers/sum";
+import type { SpliceSink } from "#voltis/modules/Database/Sql/Types/SpliceSink";
 
 /**
  * The expression core. Two rules here are load-bearing for the whole

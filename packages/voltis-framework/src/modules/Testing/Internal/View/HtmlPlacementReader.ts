@@ -1,5 +1,5 @@
-import type { HtmlReading } from "@voltis/modules/Testing/Internal/View/Types/HtmlReading";
-import type { MarkerPlacement } from "@voltis/modules/Testing/Internal/View/Types/MarkerPlacement";
+import type { HtmlReading } from "#voltis/modules/Testing/Internal/View/Types/HtmlReading";
+import type { MarkerPlacement } from "#voltis/modules/Testing/Internal/View/Types/MarkerPlacement";
 
 /**
  * Reads HTML the way an HTML parser does, with Bun's built-in

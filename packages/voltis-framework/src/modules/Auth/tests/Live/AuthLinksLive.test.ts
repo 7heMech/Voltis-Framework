@@ -1,27 +1,27 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { AuthSettings } from "@voltis/modules/Auth/AuthSettings";
-import { AuthMailKind } from "@voltis/modules/Auth/Enums/AuthMailKind";
-import { FirstPasswordLinkOutcome } from "@voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
-import { SignInFailureReason } from "@voltis/modules/Auth/Enums/SignInFailureReason";
-import { SignInMethod } from "@voltis/modules/Auth/Enums/SignInMethod";
-import { InvalidMagicLinkException } from "@voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
-import { InvalidResetLinkException } from "@voltis/modules/Auth/Exceptions/InvalidResetLinkException";
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Hasher } from "@voltis/modules/Hashing/Hasher";
-import type { Application } from "@voltis/modules/System/Application";
-import { AuthLiveApp } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import type { AuthLiveAppWithMailServer } from "@voltis/modules/Testing/Internal/Auth/AuthLiveApp";
-import { AuthLiveTable } from "@voltis/modules/Testing/Internal/Auth/AuthLiveStore";
-import { ReceivedAuthMails } from "@voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
-import { SignedInLiveClient } from "@voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
-import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
-import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { LocalSmtpServer } from "@voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
-import { SubprocessApp } from "@voltis/modules/Testing/Internal/Process/SubprocessApp";
-import { QueueLiveApp } from "@voltis/modules/Testing/Internal/Queue/QueueLiveApp";
-import type { SessionLiveAnswer } from "@voltis/modules/Testing/Internal/Session/SessionLiveApp";
+import { AuthSettings } from "#voltis/modules/Auth/AuthSettings";
+import { AuthMailKind } from "#voltis/modules/Auth/Enums/AuthMailKind";
+import { FirstPasswordLinkOutcome } from "#voltis/modules/Auth/Enums/FirstPasswordLinkOutcome";
+import { SignInFailureReason } from "#voltis/modules/Auth/Enums/SignInFailureReason";
+import { SignInMethod } from "#voltis/modules/Auth/Enums/SignInMethod";
+import { InvalidMagicLinkException } from "#voltis/modules/Auth/Exceptions/InvalidMagicLinkException";
+import { InvalidResetLinkException } from "#voltis/modules/Auth/Exceptions/InvalidResetLinkException";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Hasher } from "#voltis/modules/Hashing/Hasher";
+import type { Application } from "#voltis/modules/System/Application";
+import { AuthLiveApp } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import type { AuthLiveAppWithMailServer } from "#voltis/modules/Testing/Internal/Auth/AuthLiveApp";
+import { AuthLiveTable } from "#voltis/modules/Testing/Internal/Auth/AuthLiveStore";
+import { ReceivedAuthMails } from "#voltis/modules/Testing/Internal/Auth/ReceivedAuthMails";
+import { SignedInLiveClient } from "#voltis/modules/Testing/Internal/Auth/SignedInLiveClient";
+import { LiveApp } from "#voltis/modules/Testing/Internal/Database/LiveApp";
+import { LiveDatabaseHarness } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { liveDatabaseTestsEnabled } from "#voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { LocalSmtpServer } from "#voltis/modules/Testing/Internal/Mail/LocalSmtpServer";
+import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/SubprocessApp";
+import { QueueLiveApp } from "#voltis/modules/Testing/Internal/Queue/QueueLiveApp";
+import type { SessionLiveAnswer } from "#voltis/modules/Testing/Internal/Session/SessionLiveApp";
 
 /**
  * The mailed links against real Postgres, over a real socket, with

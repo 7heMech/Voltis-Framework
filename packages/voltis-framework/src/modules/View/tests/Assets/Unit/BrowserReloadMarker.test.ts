@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
-import { AssetPaths } from "@voltis/modules/View/Assets/AssetPaths";
-import { BrowserReloadMarker } from "@voltis/modules/View/Assets/BrowserReloadMarker";
+import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
+import { BrowserReloadMarker } from "#voltis/modules/View/Assets/BrowserReloadMarker";
 
 /**
  * `dev` writes the reload marker once the server it restarted is

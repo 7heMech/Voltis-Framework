@@ -1,4 +1,4 @@
-import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { UnitOfWorkState } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 
 /** A method or an accessor as its class defines it. */
 type ClassMember = (this: unknown, ...memberArguments: unknown[]) => unknown;

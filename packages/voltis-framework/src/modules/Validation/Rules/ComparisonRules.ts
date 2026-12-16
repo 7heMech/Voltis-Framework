@@ -1,9 +1,9 @@
 import { Duration, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
 
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
-import { describeComparand, resolveRefOrValue } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
+import type { RuleResult, ValidationRule } from "#voltis/modules/Validation/Contracts/ValidationRule";
+import type { ValidationContext } from "#voltis/modules/Validation/Contracts/ValidationContext";
+import type { FieldReference } from "#voltis/modules/Validation/Refs/FieldReference";
+import { describeComparand, resolveRefOrValue } from "#voltis/modules/Validation/Helpers/resolveRefOrValue";
 
 /**
  * Universal equality / non-equality rules used by `FieldValidator.equalTo`

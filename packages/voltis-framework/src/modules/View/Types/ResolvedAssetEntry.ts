@@ -1,4 +1,4 @@
-import type { AssetManifestChunk } from "@voltis/modules/View/Types/AssetManifestChunk";
+import type { AssetManifestChunk } from "#voltis/modules/View/Types/AssetManifestChunk";
 
 /**
  * One entry of a front-end build with everything it loads as it starts,

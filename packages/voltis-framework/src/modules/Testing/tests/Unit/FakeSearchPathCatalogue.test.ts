@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import { FakeSearchPathCatalogue } from "@voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
+import type { CompiledStatement } from "#voltis/modules/Database/Types/CompiledStatement";
+import { FakeSearchPathCatalogue } from "#voltis/modules/Testing/Internal/Database/FakeSearchPathCatalogue";
 
 /**
  * The fake answers the inspector's two statements as Postgres would, so

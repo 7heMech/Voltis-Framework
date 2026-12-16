@@ -1,7 +1,7 @@
-import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
-import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
-import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
-import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { QueryBuilderDependencies } from "#voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { SelectStatementNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectedItem } from "#voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SourceLike } from "#voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /**
  * What a keyset walk (`chunk()`, `paginate()`) is built from: the

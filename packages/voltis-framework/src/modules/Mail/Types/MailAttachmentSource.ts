@@ -1,4 +1,4 @@
-import type { MailFilePlacement } from "@voltis/modules/Mail/Enums/MailFilePlacement";
+import type { MailFilePlacement } from "#voltis/modules/Mail/Enums/MailFilePlacement";
 
 /**
  * Where an attachment's content is: a file on the local disk, read when

@@ -1,13 +1,13 @@
-import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { Duration } from "@voltis/modules/DateTime/Duration";
-import type { Instant } from "@voltis/modules/DateTime/Instant";
-import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
-import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
-import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
-import type { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
-import type { ZonedTemporalExpression } from "@voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
+import type { BooleanExpression } from "#voltis/modules/Database/Query/Expressions/Expression";
+import type { Comparand } from "#voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { Duration } from "#voltis/modules/DateTime/Duration";
+import type { Instant } from "#voltis/modules/DateTime/Instant";
+import type { LocalDate } from "#voltis/modules/DateTime/LocalDate";
+import type { LocalDateTime } from "#voltis/modules/DateTime/LocalDateTime";
+import type { LocalTime } from "#voltis/modules/DateTime/LocalTime";
+import type { NumericExpression } from "#voltis/modules/Database/Query/Expressions/NumericExpression";
+import type { TemporalExpression } from "#voltis/modules/Database/Query/Expressions/TemporalExpression";
+import type { ZonedTemporalExpression } from "#voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
 
 /** The date parts a calendar-bearing temporal exposes. */
 export interface DatePartOperators<Refs extends string>

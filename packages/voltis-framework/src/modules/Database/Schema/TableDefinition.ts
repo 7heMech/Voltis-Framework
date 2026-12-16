@@ -1,19 +1,19 @@
-import { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
-import { ConstraintNameFactory } from "@voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
-import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
-import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { ResolvedColumn } from "@voltis/modules/Database/Schema/Types/ResolvedColumn";
-import type { ResolvedCheckConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedCheckConstraint";
-import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
-import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
-import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
-import type { ResolvedTimestampColumns } from "@voltis/modules/Database/Schema/Types/ResolvedTimestampColumns";
-import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
-import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
-import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
-import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
+import { ColumnNaming } from "#voltis/modules/Database/Types/ColumnNaming";
+import { ConstraintNameFactory } from "#voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
+import { IndexMethod } from "#voltis/modules/Database/Types/IndexMethod";
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
+import { SchemaDefinitionError } from "#voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnDefinitions } from "#voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { ResolvedColumn } from "#voltis/modules/Database/Schema/Types/ResolvedColumn";
+import type { ResolvedCheckConstraint } from "#voltis/modules/Database/Schema/Types/ResolvedCheckConstraint";
+import type { ResolvedForeignKey } from "#voltis/modules/Database/Schema/Types/ResolvedForeignKey";
+import type { ResolvedIndex } from "#voltis/modules/Database/Schema/Types/ResolvedIndex";
+import type { ResolvedUniqueConstraint } from "#voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
+import type { ResolvedTimestampColumns } from "#voltis/modules/Database/Schema/Types/ResolvedTimestampColumns";
+import type { SoftDeleteColumns } from "#voltis/modules/Database/Schema/Types/SoftDeleteColumns";
+import type { TableConstraints } from "#voltis/modules/Database/Schema/Types/TableConstraints";
+import type { TableDeclarationOptions } from "#voltis/modules/Database/Schema/Types/TableDeclarationOptions";
+import type { TimestampColumns } from "#voltis/modules/Database/Schema/Types/TimestampColumns";
 
 /**
  * A table declaration after every check has run: the name, the

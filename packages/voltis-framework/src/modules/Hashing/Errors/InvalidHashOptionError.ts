@@ -1,4 +1,4 @@
-import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { HashingError } from "#voltis/modules/Hashing/Errors/HashingError";
 
 /**
  * Thrown by `Hash.make()` and `Hash.verify()` when an option of the

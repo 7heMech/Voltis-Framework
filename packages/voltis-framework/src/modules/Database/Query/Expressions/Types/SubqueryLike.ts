@@ -1,4 +1,4 @@
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectStatementNode, SetOperationNode } from "#voltis/modules/Database/Query/Ast/StatementNode";
 
 /** A select in a subquery position (`exists`, `notExists`): its free references and its statement. */
 export type SubqueryLike<Free extends string> = {

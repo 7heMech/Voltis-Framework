@@ -1,5 +1,5 @@
 // Composed over `app` as `modules/Auditing/Application/Listeners/NotifyAuditors.ts`.
-import { Listener } from "@voltis/modules/Application/Listener";
+import { Listener } from "#voltis/modules/Application/Listener";
 import type { AuditorDirectoryInterface } from "../Contracts/AuditorDirectoryInterface";
 import type { BootProbeEvent } from "../../../Zeta/Application/Events/BootProbeEvent";
 

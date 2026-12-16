@@ -1,18 +1,18 @@
-import type { CommandContext } from "@voltis/modules/Console/CommandContext";
-import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
-import type { ConsoleExceptionHandlerConstructor } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
-import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
-import type { CommandValidationClass } from "@voltis/modules/Console/Validation/CommandValidation";
-import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
-import type { CommitOptions } from "@voltis/modules/Database/Orm/Types/CommitOptions";
-import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
-import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent";
-import { EventDispatchGateway } from "@voltis/modules/Events/EventDispatchGateway";
-import type { JobClass } from "@voltis/modules/Job/Types/JobClass";
-import { QueueGateway } from "@voltis/modules/Queue/QueueGateway";
-import type { QueueArguments } from "@voltis/modules/Queue/Types/QueueArguments";
+import type { CommandContext } from "#voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "#voltis/modules/Console/Errors/CommandFailedError";
+import type { ConsoleExceptionHandlerConstructor } from "#voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
+import { ExitCode } from "#voltis/modules/Console/Types/ExitCode";
+import type { TrappableSignal } from "#voltis/modules/Console/Types/TrappableSignal";
+import type { CommandValidationClass } from "#voltis/modules/Console/Validation/CommandValidation";
+import { UnitOfWorkGateway } from "#voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { CommitOptions } from "#voltis/modules/Database/Orm/Types/CommitOptions";
+import type { TransactionalOptions } from "#voltis/modules/Database/Orm/Types/TransactionalOptions";
+import type { DispatchableEvent } from "#voltis/modules/Events/DispatchableEvent";
+import { EventDispatchGateway } from "#voltis/modules/Events/EventDispatchGateway";
+import type { JobClass } from "#voltis/modules/Job/Types/JobClass";
+import { QueueGateway } from "#voltis/modules/Queue/QueueGateway";
+import type { QueueArguments } from "#voltis/modules/Queue/Types/QueueArguments";
 
 /**
  * The abstract base every console command extends — userland reaches

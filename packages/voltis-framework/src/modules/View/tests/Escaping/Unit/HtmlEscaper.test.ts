@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { HtmlEscaper } from "@voltis/modules/View/Escaping/HtmlEscaper";
+import { HtmlEscaper } from "#voltis/modules/View/Escaping/HtmlEscaper";
 
 /**
  * Every value a view writes between tags or into a quoted attribute goes

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
-import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
-import { SignedTokenSerializer } from "@voltis/modules/Encryption/Internal/SignedTokenSerializer";
+import { InvalidSignedTokenError } from "#voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+import { KeyFingerprint } from "#voltis/modules/Encryption/Internal/KeyFingerprint";
+import { SignedTokenSerializer } from "#voltis/modules/Encryption/Internal/SignedTokenSerializer";
 
 /**
  * Asserts that `action` throws an `InvalidSignedTokenError` whose

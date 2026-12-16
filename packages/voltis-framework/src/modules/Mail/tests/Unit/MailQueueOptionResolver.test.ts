@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { Duration } from "@voltis/modules/DateTime/Duration";
-import { Backoff } from "@voltis/modules/Job/Backoff";
-import type { MailQueueConfig } from "@voltis/modules/Mail/Config/MailConfig";
-import { InvalidMailQueueOptionError } from "@voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
-import { MailQueueOptionResolver } from "@voltis/modules/Mail/Internal/MailQueueOptionResolver";
-import { MailMessage } from "@voltis/modules/Mail/MailMessage";
-import { MailSettings } from "@voltis/modules/Mail/MailSettings";
-import type { MailClass } from "@voltis/modules/Mail/Types/MailClass";
-import type { ResolvedMailQueueOptions } from "@voltis/modules/Mail/Types/ResolvedMailQueueOptions";
-import { QueueValueDomain } from "@voltis/modules/Queue/Internal/QueueValueDomain";
+import { Duration } from "#voltis/modules/DateTime/Duration";
+import { Backoff } from "#voltis/modules/Job/Backoff";
+import type { MailQueueConfig } from "#voltis/modules/Mail/Config/MailConfig";
+import { InvalidMailQueueOptionError } from "#voltis/modules/Mail/Errors/InvalidMailQueueOptionError";
+import { MailQueueOptionResolver } from "#voltis/modules/Mail/Internal/MailQueueOptionResolver";
+import { MailMessage } from "#voltis/modules/Mail/MailMessage";
+import { MailSettings } from "#voltis/modules/Mail/MailSettings";
+import type { MailClass } from "#voltis/modules/Mail/Types/MailClass";
+import type { ResolvedMailQueueOptions } from "#voltis/modules/Mail/Types/ResolvedMailQueueOptions";
+import { QueueValueDomain } from "#voltis/modules/Queue/Internal/QueueValueDomain";
 
 /**
  * How a queued mail's options are settled: the `queue()` call first, then
