@@ -72,6 +72,22 @@ jobs:
               pull_number: pullRequestNumber,
             });
 
+            // The review runs only on a branch of this repository. A branch from a
+            // fork is another person's code, which could carry instructions aimed at
+            // the reviewer, and the reviewer runs with this repository's Claude token.
+            // Refused here, before anything is checked out or any output is set, so
+            // the steps that run after a failure find no pull request to act on.
+            const headRepository = pullRequest.head.repo?.full_name ?? null;
+
+            if (headRepository !== `${context.repo.owner}/${context.repo.repo}`)
+            {
+              core.setFailed(
+                `Pull request #${pullRequestNumber} comes from ${headRepository ?? 'a repository that no longer exists'}, ` +
+                'not this repository. The Claude review runs only on pull requests from this repository\'s own branches.'
+              );
+              return;
+            }
+
             core.setOutput('number', String(pullRequestNumber));
             core.setOutput('head_sha', pullRequest.head.sha);
 
@@ -614,7 +630,7 @@ jobs:
             core.info(`Claude re-review summary comment verified (comment ${summaryComments[0].id}).`);
 
       - name: Append run metrics to summary comment
-        if: always()
+        if: always() && steps.pr-context.outputs.number != ''
         continue-on-error: true
         env:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
@@ -692,7 +708,7 @@ jobs:
           exit 0
 
       - name: Mark re-review result
-        if: always()
+        if: always() && steps.pr-context.outputs.number != ''
         uses: actions/github-script@v7
         env:
           JOB_STATUS: ${{ job.status }}

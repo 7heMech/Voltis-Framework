@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Email **security@voltis.io**.
+Email **security@voltis.io**, or report it through GitHub: the **Report a vulnerability** button on the repository's [Security tab](https://github.com/PointOneLabs/Voltis-Framework/security) opens a report that only you and the maintainers can see.
 
 Please do not open a public issue, pull request or discussion for a suspected vulnerability: a public report tells everyone about the problem before a fix exists.
 
