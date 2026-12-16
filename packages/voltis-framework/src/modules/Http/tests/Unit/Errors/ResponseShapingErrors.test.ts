@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 import { EmptyJsonResponseError } from "#voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { InvalidXmlNameError } from "#voltis/modules/Http/Errors/InvalidXmlNameError";
 import { ResponseAlreadyFinalisedError } from "#voltis/modules/Http/Errors/ResponseAlreadyFinalisedError";
 import { ResponseCycleError } from "#voltis/modules/Http/Errors/ResponseCycleError";
 import { DefaultExceptionHandler } from "#voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
@@ -17,15 +18,15 @@ import { testContext } from "#voltis/modules/Testing/Internal/Http/TestRequestFa
 
 /**
  * The errors raised while a response is shaped — by a resource, by
- * `response.json()`, by `response.view()`, or by a listener registered for
- * the response's finalisation too late — as one catalogue: each carries the
- * minification-safe name pair, a stable code, its message and fields,
- * and a cause; each is a programmer error that extends `Error`, never
- * `HttpException`, so the default handler answers it with the generic
- * 500 and shows the client none of its detail; and each is exported,
- * as the same class, from `voltis/http`. A row per class; the
- * completeness check fails when a class lands in one of the errors
- * directories without one.
+ * `response.json()`, by `response.xml()`, by `response.view()`, or by a
+ * listener registered for the response's finalisation too late — as one
+ * catalogue: each carries the minification-safe name pair, a stable code,
+ * its message and fields, and a cause; each is a programmer error that
+ * extends `Error`, never `HttpException`, so the default handler answers
+ * it with the generic 500 and shows the client none of its detail; and
+ * each is exported, as the same class, from `voltis/http`. A row per
+ * class; the completeness check fails when a class lands in one of the
+ * errors directories without one.
  */
 
 type ErrorCatalogueEntry = {
@@ -64,6 +65,13 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "http-response-empty-json",
         isResourceError: false,
         construct: (cause) => new EmptyJsonResponseError("undefined", cause === undefined ? undefined : { cause }),
+    },
+    {
+        className: "InvalidXmlNameError",
+        errorClass: InvalidXmlNameError,
+        expectedCode: "http-response-invalid-xml-name",
+        isResourceError: false,
+        construct: (cause) => new InvalidXmlNameError("x><script>", false, cause === undefined ? undefined : { cause }),
     },
     {
         className: "ResponseAlreadyFinalisedError",

@@ -5,6 +5,7 @@ import { HttpResponse } from "#voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 import { CacheControl } from "#voltis/modules/Http/Headers/CacheControl";
 import { InvalidEntityTagError } from "#voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
+import { InvalidXmlNameError } from "#voltis/modules/Http/Errors/InvalidXmlNameError";
 
 describe("HttpResponse", () => {
     describe("empty", () => {
@@ -221,6 +222,21 @@ describe("HttpResponse", () => {
             const response = new HttpResponse();
 
             expect(response.xml({ ok: true })).toBe(response);
+        });
+
+        test("refuses a key that is not an XML name and leaves the response's status, body and Content-Type as they were", () => {
+            // A key is written into the markup as an element name, so a key
+            // built from a visitor's input could add markup of its own. The
+            // object is serialised before anything changes, so a refused
+            // response still holds what the handler set earlier.
+            const response = new HttpResponse();
+
+            response.text("earlier", HttpStatus.ACCEPTED);
+
+            expect(() => response.xml({ ["x><script>alert(1)</script><b "]: "v" }, HttpStatus.CREATED)).toThrow(InvalidXmlNameError);
+            expect(response.status).toBe(HttpStatus.ACCEPTED);
+            expect(response.body).toBe("earlier");
+            expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
         });
     });
 

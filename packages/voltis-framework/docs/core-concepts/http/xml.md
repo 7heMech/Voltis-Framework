@@ -52,6 +52,18 @@ Two conventions shape the output:
 
 Special characters (`<`, `&`, `>`, quotes) in both text and attribute values are **escaped automatically**, so a value can never break out of the document or inject markup. Output is compact (no indentation) — it is a wire payload, not a document for humans.
 
+**Keys must be valid XML names.** A key is written as an element or attribute name, which cannot be escaped. A name starts with a letter or `_`, and holds only letters, digits, `-`, `.`, `_` and one `:` (`ns:user`, `xml:lang`). A key that is anything else, such as one that starts with a digit or holds a space, `<` or a quote, throws [`InvalidXmlNameError`](./response.md#invalidxmlnameerror) before the response changes, and the request is answered with a 500. Written as it stands, such a key could add markup of its own.
+
+So when the names come from input, such as tags a visitor chose, carry them as values rather than keys:
+
+```typescript
+// Illustrative — `tags` is a Map of names a visitor typed to their values
+return context.response.xml({
+    tags: { tag: [...tags].map(([name, value]) => ({ "@_name": name, "#text": value })) },
+});
+// <tags><tag name="first name">Ada</tag></tags>
+```
+
 ### Passing through pre-built XML: `response.xmlRaw()`
 
 When you already hold an XML string — rendered from a template, produced by another system, or cached — send it with `xmlRaw()`. Voltis writes it verbatim, without re-serialising:

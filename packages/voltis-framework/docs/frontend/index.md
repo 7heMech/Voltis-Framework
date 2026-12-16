@@ -89,7 +89,7 @@ A new app pins its front-end packages and TypeScript to exact versions in its `p
 
 | Package | Version |
 |---|---|
-| `vue` | 3.5.45 |
+| `vue` | 3.5.47 |
 | `vue-router` | 5.5.1 |
 | `vite` | 8.3.8 |
 | `@vitejs/plugin-vue` | 6.0.11 |

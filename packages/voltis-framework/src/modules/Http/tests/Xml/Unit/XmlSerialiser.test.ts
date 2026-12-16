@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { InvalidXmlNameError } from "#voltis/modules/Http/Errors/InvalidXmlNameError";
 import { XmlSerialiser } from "#voltis/modules/Http/Xml/XmlSerialiser";
 
 /**
@@ -11,7 +12,10 @@ import { XmlSerialiser } from "#voltis/modules/Http/Xml/XmlSerialiser";
  * an HTTP response body, every value the serialiser writes must be escaped so
  * that attacker-controlled content can never break out of an element or
  * attribute and inject markup. Those guarantees are pinned below with
- * `Regression:` cases.
+ * `Regression:` cases. Keys cannot be escaped, since each is written as an
+ * element or attribute name, so a key that is not a valid XML name is
+ * refused with `InvalidXmlNameError`, and valid names, namespaced ones and
+ * the `?xml` declaration among them, still pass.
  */
 describe("XmlSerialiser", () =>
 {
@@ -326,11 +330,15 @@ describe("XmlSerialiser", () =>
      */
     describe("serialise() - number-domain coercion edge cases", () =>
     {
-        test("normalises negative zero to the canonical 0 text", () =>
+        test("writes negative zero with its sign, as -0, in element text and in an attribute value", () =>
         {
-            // -0 and 0 are distinct IEEE 754 bit patterns but share one decimal
-            // string form; the element body must read 0, never -0.
-            expect(XmlSerialiser.serialise({ p: -0 })).toBe("<p>0</p>");
+            // -0 and 0 are distinct IEEE 754 values. The builder keeps the sign
+            // rather than writing the "0" String(-0) gives, and "-0" is a valid
+            // XML Schema number, so a client reads back the value that was sent.
+            // response.json() writes 0 here, since JSON.stringify drops the sign.
+            expect(XmlSerialiser.serialise({ p: -0 })).toBe("<p>-0</p>");
+            expect(XmlSerialiser.serialise({ p: { "@_value": -0 } })).toBe("<p value=\"-0\"/>");
+            expect(XmlSerialiser.serialise({ p: 0 })).toBe("<p>0</p>");
         });
 
         test("emits IEEE 754 floating-point precision loss verbatim rather than rounding it", () =>
@@ -389,6 +397,114 @@ describe("XmlSerialiser", () =>
             // it serialises as an ordinary element alongside its sibling.
             expect(XmlSerialiser.serialise({ constructor: "x", a: "1" } as object))
                 .toBe("<constructor>x</constructor><a>1</a>");
+        });
+    });
+
+    /**
+     * Keys are written into the markup as element and attribute names, which
+     * cannot be escaped. A key that is not a valid XML name is refused, on
+     * every path the builder writes a name through, so a key built from a
+     * visitor's input cannot add markup of its own.
+     */
+    describe("serialise() - Regression: a key that is not an XML name is refused", () =>
+    {
+        /** The error a serialisation threw, failing the case when it threw none or another. */
+        function invalidNameErrorOf(data: object): InvalidXmlNameError
+        {
+            try
+            {
+                XmlSerialiser.serialise(data);
+            }
+            catch (serialisationError)
+            {
+                if (serialisationError instanceof InvalidXmlNameError)
+                {
+                    return serialisationError;
+                }
+
+                throw serialisationError;
+            }
+
+            throw new Error(`Expected InvalidXmlNameError, and ${JSON.stringify(data)} was serialised.`);
+        }
+
+        test("Regression: an element key holding markup is refused, naming the key, rather than writing a script element", () =>
+        {
+            const hostileKey = "x><script>alert(1)</script><b ";
+            const refusal = invalidNameErrorOf({ note: { [hostileKey]: "v" } });
+
+            expect(refusal.invalidName).toBe(hostileKey);
+            expect(refusal.isAttributeName).toBe(false);
+            expect(refusal.code).toBe("http-response-invalid-xml-name");
+            expect(refusal.message).toContain(JSON.stringify(hostileKey));
+        });
+
+        test("Regression: an attribute key holding an event handler is refused, named without its @_ prefix", () =>
+        {
+            const refusal = invalidNameErrorOf({ note: { ["@_x onload=alert(1)"]: "v" } });
+
+            expect(refusal.invalidName).toBe("x onload=alert(1)");
+            expect(refusal.isAttributeName).toBe(true);
+        });
+
+        test.each([
+            ["a string value", { "bad key": "v" }],
+            ["a null value", { "bad key": null }],
+            ["an array of values", { "bad key": ["a", "b"] }],
+            ["an empty array", { "bad key": [] }],
+            ["an object value", { "bad key": { child: "v" } }],
+            ["a deeply nested key", { a: { b: { c: { "bad key": "v" } } } }],
+            ["a key inside an array item", { items: [{ ok: "v" }, { "bad key": "v" }] }],
+        ])("refuses an invalid element name that holds %s", (_description, data) =>
+        {
+            expect(invalidNameErrorOf(data).invalidName).toBe("bad key");
+        });
+
+        test.each([
+            ["one that starts with a digit", "1abc"],
+            ["an empty key", ""],
+            ["one with two colons", "a:b:c"],
+            ["one with a space", "first name"],
+            ["one holding a quote", "a\"b"],
+        ])("refuses an element name that is %s", (_description, invalidName) =>
+        {
+            expect(invalidNameErrorOf({ [invalidName]: "v" }).invalidName).toBe(invalidName);
+        });
+
+        test("refuses a processing instruction whose name is not valid, naming it without its ?", () =>
+        {
+            expect(invalidNameErrorOf({ ["?x y"]: { "@_version": "1.0" } }).invalidName).toBe("x y");
+        });
+
+        test("keeps the first hundred characters of a long name, by code point, so an emoji is never split", () =>
+        {
+            const refusal = invalidNameErrorOf({ [`<${"🙂".repeat(150)}`]: "v" });
+            const keptCharacters = Array.from(refusal.invalidName);
+
+            expect(keptCharacters.length).toBe(101);
+            expect(keptCharacters.at(-1)).toBe("…");
+            expect(keptCharacters.slice(1, 100).every((character) => character === "🙂")).toBe(true);
+        });
+
+        test("keeps a name of exactly a hundred characters whole", () =>
+        {
+            const invalidName = `<${"a".repeat(99)}`;
+
+            expect(invalidNameErrorOf({ [invalidName]: "v" }).invalidName).toBe(invalidName);
+        });
+
+        test("writes valid names: namespaced elements and attributes, the xml: prefix, dots, hyphens, underscores and letters outside ASCII", () =>
+        {
+            const data = { "ns:user": { "@_id": 1, "@_xml:lang": "en", "#text": "Al", "first-name.x_y": "z", "_private": "p", "café": "c" } };
+
+            expect(XmlSerialiser.serialise(data)).toBe(
+                "<ns:user id=\"1\" xml:lang=\"en\">Al<first-name.x_y>z</first-name.x_y><_private>p</_private><café>c</café></ns:user>"
+            );
+        });
+
+        test("writes the ?xml declaration, whose leading ? is not part of its name", () =>
+        {
+            expect(XmlSerialiser.serialise({ "?xml": { "@_version": "1.0" }, root: "x" })).toBe("<?xml version=\"1.0\"?><root>x</root>");
         });
     });
 

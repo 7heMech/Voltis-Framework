@@ -82,7 +82,7 @@ return context.response.xml({ user: { "@_id": 1, name: "Al" } });
 // <user id="1"><name>Al</name></user>
 ```
 
-Attributes use the `@_` prefix; special characters (`< & > "`) in text and attribute values are escaped automatically, so a value can never break out of the document.
+Attributes use the `@_` prefix; special characters (`< & > "`) in text and attribute values are escaped automatically, so a value can never break out of the document. A key is written as an element or attribute name, which cannot be escaped, so a key that is not a valid XML name throws [`InvalidXmlNameError`](#invalidxmlnameerror).
 
 When you already hold pre-built XML **as a string** — rendered from a template, produced by another system, or cached — send it verbatim with `response.xmlRaw()`:
 
@@ -180,6 +180,27 @@ JSON value, or use response.noContent() for a response with no body.
 `<description>` is `undefined`, `a function`, `a symbol`, or `a value whose toJSON() returned undefined, a function or a symbol`.
 
 **Resolution:** pass the value the response should carry, `null` for an empty JSON value, or send no body with `noContent()`.
+
+### `InvalidXmlNameError`
+
+Exported from `voltis/http`.
+
+| | |
+|---|---|
+| `code` | `"http-response-invalid-xml-name"` |
+| Fields | `invalidName: string` — the key, without the `@_` of an attribute or the `?` of a processing instruction, cut to its first 100 characters; `isAttributeName: boolean` |
+| Fires when | `xml()` is given an object with a key that is not a valid XML element or attribute name. The response's status, body and headers are left as they were |
+
+```
+response.xml() was given the key "<name>", which is not a valid XML name, so it
+cannot be written as an element name: written as it stands, it could add markup
+of its own to the document. An XML name starts with a letter or _, and holds
+only letters, digits, -, ., _ and one : between a prefix and a local name.
+Rename the key, or carry what it holds as an element's text or an attribute's
+value.
+```
+
+**Resolution:** rename the key, or, when the names come from input, carry each as a value, as in [Keys must be valid XML names](./xml.md).
 
 ---
 
@@ -301,7 +322,7 @@ The builder never hides the underlying primitives:
 
 - [Request](./request.md) — the read side of the request/response pair, accessed through `context.request`.
 - [Resources](./resources.md) — shaping rows, entities and DTOs into the plain objects `json()` sends, with no cycle and only the fields they name.
-- [Exception handling](../exception-handling.md) — the default handler that answers `ResponseCycleError` and `EmptyJsonResponseError` with the generic 500, and mapping them to a handler of your own.
+- [Exception handling](../exception-handling.md) — the default handler that answers `ResponseCycleError`, `EmptyJsonResponseError` and `InvalidXmlNameError` with the generic 500, and mapping them to a handler of your own.
 - [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the client-disconnect signal, and mid-stream failure semantics.
 - [Server-sent events](./server-sent-events.md) — `response.eventStream()`: pushing live events to `EventSource` clients, with heartbeats and proxy-safe defaults.
 - [Cookies](./cookies.md) — the secure-by-default cookie subsystem `response.cookie(...)` / `expireCookie(...)` belong to.

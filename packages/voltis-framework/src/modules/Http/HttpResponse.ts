@@ -449,7 +449,10 @@ export class HttpResponse
      *
      * Every value is escaped by {@link XmlSerialiser}, so `<`, `&`, `>`, and
      * quotes in element text or attribute values can never break out of the
-     * document or inject markup. This is the safe, default way to emit XML and
+     * document or inject markup. A key is written as an element or attribute
+     * name, which cannot be escaped, so a key that is not a valid XML name
+     * throws `InvalidXmlNameError` and the response is left as it was. This
+     * is the safe, default way to emit XML and
      * the one to reach for unless you specifically hold pre-built XML as a
      * string — in which case use {@link xmlRaw} (and read its safety contract).
      *
@@ -458,8 +461,10 @@ export class HttpResponse
      */
     public xml(data: object, status: HttpStatus = HttpStatus.OK): this
     {
+        const serialisedBody = XmlSerialiser.serialise(data);
+
         this.responseStatus = status;
-        this.replaceBody(XmlSerialiser.serialise(data));
+        this.replaceBody(serialisedBody);
         this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }
