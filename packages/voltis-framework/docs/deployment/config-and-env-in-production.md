@@ -60,7 +60,7 @@ When you run `voltis build`, the absolute path to your application root is **emb
 This means:
 
 - The **path must still exist on the server** — at the same absolute location used when the build ran.
-- If you build on machine A and deploy to machine B at a different path (e.g. `/home/app` instead of `/Users/luke/Projects/myapp`), config loading will fail.
+- If you build on machine A and deploy to machine B at a different path (e.g. `/home/app` instead of `/Users/you/Projects/myapp`), config loading will fail.
 
 **The recommended deployment pattern** is to build and run from a consistent path, such as `/app` on a Docker container or a fixed deployment directory on a bare-metal server.
 
