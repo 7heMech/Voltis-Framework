@@ -325,6 +325,8 @@ The documentation lives in this repository, beside the framework's code, in [`pa
 
 ### Architecture
 
+- [Overview](./packages/voltis-framework/docs/architecture/overview.md) — how a Voltis app is laid out, from Bun to your modules, and the order it boots in.
+- [Framework conventions](./packages/voltis-framework/docs/architecture/conventions.md) — the files, exports, names and imports a Voltis app follows.
 - [Domain-driven design and MVC](./packages/voltis-framework/docs/architecture/ddd-and-mvc.md) — the two ideas an app's structure is built on, and where each kind of code goes.
 - [Module structure](./packages/voltis-framework/docs/architecture/module-structure.md) — a module's layers, and which layer may import which.
 - [Request lifecycle](./packages/voltis-framework/docs/architecture/request-lifecycle.md) — the path one request takes through the framework.

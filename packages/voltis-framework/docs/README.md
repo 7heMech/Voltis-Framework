@@ -18,10 +18,10 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Architecture
 
-- [Overview](./architecture/overview.md) *(coming soon)*
+- [Overview](./architecture/overview.md) — how a Voltis app is laid out: the three ways in (HTTP, the console and queued jobs) and their kernels, the framework's modules and their `voltis/*` import paths, your app's modules on top, the order an app boots in, and development and production
 - [Domain-driven design and MVC](./architecture/ddd-and-mvc.md) — the two ideas a Voltis app is built on, explained from the start: what MVC's model, view and controller are in Voltis, what domain-driven design is and what it costs, its building blocks and where each lives, a module as roughly a bounded context, one request through every layer, when a module needs no domain layer, and where each kind of code goes
 - [Module Structure](./architecture/module-structure.md) — a module's layers (`Domain/`, `Application/`, `Infrastructure/`, `Interface/`), which layer may import which, tier 1 and tier 2 through the layers, aggregates belonging to a module, where contracts live and where they are bound, app-wide contracts, and the generators that write each file
-- [Framework Conventions](./architecture/conventions.md) *(coming soon)*
+- [Framework Conventions](./architecture/conventions.md) — the conventions a Voltis app follows, and which the framework relies on: files and exports, production builds, configuration, imports, layers, names, errors and spelling
 - [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
 - [Framework Modules](./architecture/framework-modules.md) — the contributor-facing contract for framework-owned modules: the `register()` / `boot()` hooks, the `registerFramework*` verbs with explicit `typeName`, and how they differ from userland modules
