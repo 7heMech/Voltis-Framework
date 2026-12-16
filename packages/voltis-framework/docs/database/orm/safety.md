@@ -7,7 +7,7 @@ The ORM writes through the query builder and the Database module's SQL foundatio
 ## Values are bound, never spliced
 
 - **Every value travels as a bound parameter.** Every read, write and upsert a repository or a commit sends is a query builder statement, so a key, a cell or a match value reaches the server as a parameter, never as SQL text ([Database overview](../index.md), [Running queries — Parameters](../running-queries.md#parameters)).
-- **A value is judged before it is sent.** A string holding a lone surrogate, which has no UTF-8 form, is refused before any SQL, so it never aborts a transaction; text holding a NUL is the server's to refuse ([Values and types — Unicode and encoding](../values-and-types.md#unicode-and-encoding)).
+- **A value is judged before it is sent.** A string holding a lone surrogate, which has no UTF-8 form, or a NUL character, which PostgreSQL stores in no text, is refused before any SQL, so it never aborts a transaction ([Values and types — Unicode and encoding](../values-and-types.md#unicode-and-encoding)).
 - **A key a text, uuid or integer key column cannot hold finds nothing.** A finder that meets a scalar key the server could not read as that column's type — an integer out of range, a malformed uuid, text holding a NUL or a lone surrogate — treats it as not found, with nothing sent, rather than sending a statement the server refuses. So does one that meets a key cell on such a column that is not a string, a number, a bigint or a boolean — an array, as `request.query.get()` hands back for `?id[]=1&id[]=2`, a `Date`, bytes — whatever its string form ([Table repositories — How keys are matched](./table-repositories.md#how-keys-are-matched)).
 
 ---

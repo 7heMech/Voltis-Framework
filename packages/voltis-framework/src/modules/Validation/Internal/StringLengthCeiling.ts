@@ -1,4 +1,4 @@
-import type { FieldSizeViolation } from "#voltis/modules/Validation/FieldValidator";
+import type { FieldValueViolation } from "#voltis/modules/Validation/FieldValidator";
 import { getGlobalMaxStringLength } from "#voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 import { countStringLength } from "#voltis/modules/Validation/Internal/stringLength";
 import { LengthUnit } from "#voltis/modules/Validation/LengthUnit";
@@ -43,7 +43,7 @@ export class StringLengthCeiling
     public static readonly displayName: string = "StringLengthCeiling";
 
     /** What makes `value` too large for a field with `limits`, or `null` when it is within them. */
-    public static findViolation(value: string, limits: StringCeilingLimits): FieldSizeViolation | null
+    public static findViolation(value: string, limits: StringCeilingLimits): FieldValueViolation | null
     {
         if (limits.maxBytes !== null)
         {
@@ -58,7 +58,7 @@ export class StringLengthCeiling
         return StringLengthCeiling.findCharacterViolation(value, effectiveCeiling);
     }
 
-    private static findCharacterViolation(value: string, maximumCharacters: number): FieldSizeViolation | null
+    private static findCharacterViolation(value: string, maximumCharacters: number): FieldValueViolation | null
     {
         if (StringLengthCeiling.hasMoreCharactersThan(value, maximumCharacters) === false)
         {
@@ -71,7 +71,7 @@ export class StringLengthCeiling
         };
     }
 
-    private static findByteViolation(value: string, maximumBytes: number): FieldSizeViolation | null
+    private static findByteViolation(value: string, maximumBytes: number): FieldValueViolation | null
     {
         if (StringLengthCeiling.takesMoreBytesThan(value, maximumBytes) === false)
         {

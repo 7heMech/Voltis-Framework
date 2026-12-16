@@ -165,8 +165,8 @@ export class KeysetProjection
             return false;
         }
 
-        // A lone surrogate is no key's value: no stored text holds one.
-        if (typeof cell === "string" && cell.isWellFormed() === false)
+        // A lone surrogate or a NUL is no key's value: no stored text holds one.
+        if (typeof cell === "string" && (cell.isWellFormed() === false || cell.includes("\u0000")))
         {
             return false;
         }

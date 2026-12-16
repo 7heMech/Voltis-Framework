@@ -255,7 +255,9 @@ describe("database rule chain refusals", () => {
 
         test("a refused call adds nothing to the field — no value check is left behind to fail later values", async () => {
             database = FakeRuleDatabase.bind();
-            const field = v.string();
+            // Built to let a NUL through, which the field refuses by default
+            // before any rule, so only a value check pushed here could fail it.
+            const field = v.string({ allowNulCharacter: true });
 
             captureChainRefusal(() => field.unique(accounts.balance as never));
 

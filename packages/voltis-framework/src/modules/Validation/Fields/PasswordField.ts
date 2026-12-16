@@ -1,4 +1,4 @@
-import { FieldValidator, type FieldSizeViolation } from "#voltis/modules/Validation/FieldValidator";
+import { FieldValidator, type FieldValueViolation } from "#voltis/modules/Validation/FieldValidator";
 import { StringLengthCeiling } from "#voltis/modules/Validation/Internal/StringLengthCeiling";
 import type { LengthRuleOptions } from "#voltis/modules/Validation/LengthUnit";
 import {
@@ -101,7 +101,7 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
         return null;
     }
 
-    protected override findSizeViolation(value: string): FieldSizeViolation | null
+    protected override findSizeViolation(value: string): FieldValueViolation | null
     {
         return StringLengthCeiling.findViolation(value, { maxBytes: null, declaredMaximumLength: null });
     }

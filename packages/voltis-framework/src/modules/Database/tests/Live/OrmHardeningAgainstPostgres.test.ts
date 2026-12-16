@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { QueryBuildError } from "#voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "#voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "#voltis/modules/Database/Errors/UniqueViolationError";
 import { belongsTo } from "#voltis/modules/Database/Orm/Helpers/belongsTo";
@@ -28,7 +29,8 @@ import type { CapturingTransport } from "#voltis/modules/Testing/Internal/Loggin
  * value, an array's element, a filter's parameter, a relation's
  * narrowing and an upsert's match and values, is stored and read back
  * as written, and every table it names still stands; a NUL, which no
- * text column holds, is refused by the server with nothing stored; and
+ * text column holds, is refused before any statement is sent, with
+ * nothing stored; and
  * the module's two documented redaction exceptions hold as the server
  * makes them — a failed statement's error embeds the server's primary
  * message, which for the 22xxx family quotes the bound value and is the
@@ -270,7 +272,7 @@ describe("a string holding SQL's own syntax, against voltis_test", () => {
 });
 
 describe("a NUL, which no text column holds, against voltis_test", () => {
-    liveTest("in a new row's cell is refused by the server, with 22021, and nothing is stored", async () => {
+    liveTest("in a new row's cell is refused before any statement is sent, and nothing is stored", async () => {
         const unitOfWork = bindUnitOfWork("voltis-live-hardening-nul");
         const repository = new NoteRepository();
 
@@ -278,10 +280,10 @@ describe("a NUL, which no text column holds, against voltis_test", () => {
         {
             repository.stage(repository.make({ slug: "nul", title: "a\x00b", document: {}, labels: [] }));
 
-            return await FailureCapture.rejection(async () => await unitOfWork.engine.commit(), QueryExecutionError);
+            return await FailureCapture.rejection(async () => await unitOfWork.engine.commit(), QueryBuildError);
         });
 
-        expect(refusal.sqlState).toBe("22021");
+        expect(refusal.message).toContain("a string holding a NUL character");
         expect((await harness.adminExecute("select count(*)::int as stored from voltis_live_hardening_notes")).rows).toEqual([{ stored: 0 }]);
     });
 });

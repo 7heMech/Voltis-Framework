@@ -56,14 +56,15 @@ export class StatementEmission
     /**
      * A bound value: pushed BEFORE its placeholder is written, so the
      * placeholder's number is the value's 1-based position. Every bind
-     * the grammar emits passes here, so text no UTF-8 can carry is
-     * refused here whichever expression built the bind — full-text
+     * the grammar emits passes here, so text the database cannot store
+     * as written — a lone surrogate, which no UTF-8 can carry, or a NUL
+     * character — is refused here whichever expression built the bind — full-text
      * search text, a JSON key or path, a keyset boundary — while the
      * statement is compiled, before any connection sees it.
      */
     public bind(value: DatabaseValue): void
     {
-        if (DatabaseValueDomain.holdsUnencodableText(value))
+        if (DatabaseValueDomain.holdsUnstorableText(value))
         {
             throw new SqlCompilationError(
                 `Bound parameter $${this.sink.parameters.length + 1} is ${DatabaseValueDomain.describe(value)}, not a database value — ` +

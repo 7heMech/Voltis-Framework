@@ -366,7 +366,9 @@ describe("the database validation rules", () => {
 
         test(".message() after the rule overrides the database rule's message, never the value check pushed before it", async () => {
             bindDatabase();
-            const schema = v.schema({ email: v.string().unique(accounts.email).message("Pick another :attribute.") });
+            // Built to let a NUL through, which the field refuses by default
+            // before any rule, so the rule's own value check is what refuses it.
+            const schema = v.schema({ email: v.string({ allowNulCharacter: true }).unique(accounts.email).message("Pick another :attribute.") });
 
             expect(await errorsOf(schema, { email: TAKEN_EMAIL })).toEqual({ email: ["Pick another email."] });
             expect(await errorsOf(schema, { email: "a\u0000b" })).toEqual({ email: ["The email is invalid."] });
@@ -394,10 +396,12 @@ describe("the database validation rules", () => {
 
     describe("the value check runs first, and a value the column cannot hold is never queried", () => {
         test.each([
-            ["text", () => v.string().unique(accounts.email), "a\u0000b"],
+            // A NUL reaches the value check only through a field that lets it
+            // through, since a string field refuses one by default before any rule.
+            ["text", () => v.string({ allowNulCharacter: true }).unique(accounts.email), "a\u0000b"],
             ["text, a lone surrogate", () => v.string().unique(accounts.email), "\uD800"],
             ["varchar", () => v.string().unique(accounts.handle), "cut \uD83D"],
-            ["citext", () => v.string().unique(accounts.login), "\u0000"],
+            ["citext", () => v.string({ allowNulCharacter: true }).unique(accounts.login), "\u0000"],
             ["uuid", () => v.string().exists(accounts.externalId), "not-a-uuid"],
             ["uuid, an unmatched brace", () => v.string().exists(accounts.externalId), "{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"],
             ["a plain bigint", () => v.string().exists(accounts.legacyNumber), "9223372036854775808"],
@@ -460,7 +464,7 @@ describe("the database validation rules", () => {
                 expect(valueWithNul.charCodeAt(1)).toBe(0);
 
                 const errors = await errorsOf(
-                    v.schema({ value: v.string().exists(accounts.email).unique(accounts.externalId) }),
+                    v.schema({ value: v.string({ allowNulCharacter: true }).exists(accounts.email).unique(accounts.externalId) }),
                     { value: valueWithNul }
                 );
 

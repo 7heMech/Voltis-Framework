@@ -775,7 +775,9 @@ describe("database validation rules against Postgres", () => {
                         wideNumber: Number.MAX_SAFE_INTEGER + 1,
                     },
                     {
-                        email: v.string().unique(members.email),
+                        // Built to let a NUL through, which a string field refuses by
+                        // default before any rule, so the rule's own value check meets it.
+                        email: v.string({ allowNulCharacter: true }).unique(members.email),
                         handle: v.string().exists(members.handle),
                         token: v.string().exists(samples.token),
                         seat: v.number().unique(samples.seat),
@@ -817,8 +819,10 @@ describe("database validation rules against Postgres", () => {
 
     describe("the value check against the server's own input rules", () => {
         liveTest.each([
-            ["a NUL character in a text value", "22021", async (connection: DatabaseConnection): Promise<unknown> =>
-                await connection.from(members).where(members.email.eq(EMAIL_WITH_NUL)).exists()],
+            // Sent past the framework, whose builder refuses a NUL before any
+            // statement, so the server's own refusal is what is read.
+            ["a NUL character in a text value", "22021", async (): Promise<unknown> =>
+                await harness.adminExecute("select 1 from voltis_live_validation_members where email = $1", [EMAIL_WITH_NUL])],
             ["a uuid one hex digit short", "22P02", async (connection: DatabaseConnection): Promise<unknown> =>
                 await connection.from(samples).where(samples.token.eq(TOKEN_ONE_DIGIT_SHORT)).exists()],
             ["an integer one past the int4 range", "22003", async (connection: DatabaseConnection): Promise<unknown> =>

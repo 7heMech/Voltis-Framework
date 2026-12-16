@@ -1,4 +1,4 @@
-import { FieldValidator, type FieldSizeViolation } from "#voltis/modules/Validation/FieldValidator";
+import { FieldValidator, type FieldValueViolation } from "#voltis/modules/Validation/FieldValidator";
 import { ColumnValueRule, ExistsRule, UniqueRule } from "#voltis/modules/Validation/Rules/DatabaseRules";
 import { DatabaseRowProbe } from "#voltis/modules/Validation/Internal/DatabaseRowProbe";
 import { StringLengthCeiling } from "#voltis/modules/Validation/Internal/StringLengthCeiling";
@@ -49,6 +49,14 @@ export type StringFieldOptions = {
      * this field. A whole number, at least 1.
      */
     readonly maxBytes?: number;
+
+    /**
+     * Whether the value may hold a NUL character (U+0000), which the
+     * field refuses by default, before any rule, since PostgreSQL stores
+     * none in text or in a JSON document. Set it for a field whose value
+     * never reaches the database as text.
+     */
+    readonly allowNulCharacter?: boolean;
 };
 
 /**
@@ -60,13 +68,19 @@ export type StringFieldOptions = {
  * Before any rule runs, the value is held to a size ceiling: the
  * `maxBytes` option when it is set, or else the framework's
  * `validation.maxStringLength`, raised by a higher `.max(n)` or
- * `.size(n)` (see `StringLengthCeiling`).
+ * `.size(n)` (see `StringLengthCeiling`). Then a value holding a NUL
+ * character is refused, unless the field was built with
+ * `allowNulCharacter`: PostgreSQL stores no NUL in text, so such a
+ * value would otherwise pass every rule and fail at the database.
  */
 export class StringField<IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<string, IsOptional, IsNullable>
 {
     // The `maxBytes` option, or `null` when the field was built without one.
     private readonly maxBytes: number | null;
+
+    // The `allowNulCharacter` option: whether a NUL character passes.
+    private readonly allowsNulCharacter: boolean;
 
     // The `n` of the last `.max(n)` or `.size(n)`, or `null` when neither was called.
     private declaredMaximumLength: number | null = null;
@@ -75,6 +89,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     {
         super();
         this.maxBytes = StringField.readMaxBytes(options);
+        this.allowsNulCharacter = options.allowNulCharacter === true;
     }
 
     public required(): StringField<false, IsNullable>
@@ -356,7 +371,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
         return null;
     }
 
-    protected override findSizeViolation(value: string): FieldSizeViolation | null
+    protected override findSizeViolation(value: string): FieldValueViolation | null
     {
         return StringLengthCeiling.findViolation(value, {
             maxBytes: this.maxBytes,
@@ -364,20 +379,32 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
         });
     }
 
-    protected override cloneEmpty(): StringField<IsOptional, IsNullable>
+    protected override findContentViolation(value: string): FieldValueViolation | null
     {
-        if (this.maxBytes === null)
+        if (this.allowsNulCharacter || value.includes("\u0000") === false)
         {
-            return new StringField<IsOptional, IsNullable>();
+            return null;
         }
 
-        return new StringField<IsOptional, IsNullable>({ maxBytes: this.maxBytes });
+        return {
+            messageKey: "nulCharacter",
+            fallbackMessage: "The :attribute field must not contain a NUL character.",
+        };
+    }
+
+    protected override cloneEmpty(): StringField<IsOptional, IsNullable>
+    {
+        return new StringField<IsOptional, IsNullable>({
+            ...(this.maxBytes === null ? {} : { maxBytes: this.maxBytes }),
+            allowNulCharacter: this.allowsNulCharacter,
+        });
     }
 
     /**
      * Carries the declared `.max(n)` or `.size(n)` onto a `.when(...)`
      * clone, so the clone is held to the same ceiling as this field.
-     * The `maxBytes` option is carried by `cloneEmpty()`.
+     * The `maxBytes` and `allowNulCharacter` options are carried by
+     * `cloneEmpty()`.
      */
     protected override copyBaseStateInto(target: FieldValidator<string, IsOptional, IsNullable>): void
     {
