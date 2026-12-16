@@ -1,14 +1,21 @@
+import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ControlCharacterSanitiser } from "#voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { GitCommand } from "./GitCommand";
+import { PackageBuildRecord } from "./PackageBuildRecord";
+import type { BuiltPackageState } from "./Types/BuiltPackageState";
 import type { UnreleasedChanges } from "./Types/UnreleasedChanges";
 import { UnreleasedChangeFinder } from "./UnreleasedChangeFinder";
 
 /**
  * What `bun run release:status` runs: for each package a release
  * publishes, the commits since its newest release tag that change a file
- * it ships (`UnreleasedChangeFinder` says which files those are). It reads
- * `master` unless given a branch, tag or commit to read instead
- * (`bun run release:status my-branch`), and never reads the working tree.
+ * it ships (`UnreleasedChangeFinder` says which files those are), and
+ * whether the built file waiting in its `dist/` folder was built from the
+ * commit being released (`PackageBuildRecord`), so a file built from an
+ * older commit is not published by mistake. It reads `master` unless given
+ * a branch, tag or commit to read instead (`bun run release:status
+ * my-branch`), and never reads the working tree's changes.
  *
  * It runs from the repository and is never part of a bundle, so it finds
  * the repository's root from its own location.
@@ -32,6 +39,64 @@ function readRef(commandLineArguments: readonly string[]): string
     }
 
     return commandLineArguments[0] ?? DEFAULT_REF;
+}
+
+/** How many characters of a commit's hash a line names it by, as git's short form does. */
+const SHORT_COMMIT_LENGTH = 8;
+
+/**
+ * Prints the state of the built file waiting in the package's `dist/`
+ * folder. A file's name and a record's fields are read from disk, so each
+ * is printed without control characters.
+ */
+function printBuiltFile(packageFolder: string, builtFile: BuiltPackageState, ref: string, releasedCommit: string): void
+{
+    const distFolder = `${packageFolder}/dist`;
+    const rebuildAdvice = "build it again with bun run check:release before publishing.";
+
+    switch (builtFile.state)
+    {
+        case "none":
+            console.log(`  No built file in ${distFolder}.`);
+            break;
+
+        case "unrecorded":
+            console.log(
+                `  ${distFolder} holds ${builtFile.archiveFileNames.map((name) => ControlCharacterSanitiser.sanitise(name)).join(", ")}, ` +
+                `with no usable record of what it was built from: ${rebuildAdvice}`
+            );
+            break;
+
+        case "built-from-another-commit":
+            console.log(
+                `  ${distFolder}/${ControlCharacterSanitiser.sanitise(builtFile.record.archiveFileName)} was built on ` +
+                `${ControlCharacterSanitiser.sanitise(builtFile.record.builtAt)} from ${builtFile.record.commit.slice(0, SHORT_COMMIT_LENGTH)}, ` +
+                `not ${ref} (${releasedCommit.slice(0, SHORT_COMMIT_LENGTH)}): ${rebuildAdvice}`
+            );
+            break;
+
+        case "built-with-uncommitted-changes":
+            console.log(
+                `  ${distFolder}/${ControlCharacterSanitiser.sanitise(builtFile.record.archiveFileName)} was built from ${ref}, ` +
+                `while the package had uncommitted changes: commit or set them aside, then ${rebuildAdvice}`
+            );
+            break;
+
+        case "current":
+            console.log(
+                `  ${distFolder}/${ControlCharacterSanitiser.sanitise(builtFile.record.archiveFileName)} was built from ${ref} ` +
+                `(${releasedCommit.slice(0, SHORT_COMMIT_LENGTH)}) on ${ControlCharacterSanitiser.sanitise(builtFile.record.builtAt)}, ` +
+                "with no uncommitted changes."
+            );
+            break;
+
+        default:
+        {
+            const unhandledState: never = builtFile;
+
+            throw new Error(`release:status has no report for: ${JSON.stringify(unhandledState)}`);
+        }
+    }
 }
 
 /** Prints one package's status. Tags and commit subjects come from git, so each is printed without control characters. */
@@ -85,14 +150,17 @@ function printStatus(changes: UnreleasedChanges, ref: string): void
             console.log(`    and ${commitCount - MOST_COMMITS_SHOWN} more`);
         }
     }
-
-    console.log("");
 }
 
 const ref = readRef(process.argv.slice(2));
-const finder = new UnreleasedChangeFinder(fileURLToPath(new URL("../../..", import.meta.url)));
+const repositoryRootPath = fileURLToPath(new URL("../../..", import.meta.url));
+const finder = new UnreleasedChangeFinder(repositoryRootPath);
+const releasedCommit = (await GitCommand.run(["rev-parse", "--verify", `${ref}^{commit}`], repositoryRootPath)).trim();
+const printableRef = ControlCharacterSanitiser.sanitise(ref);
 
 for (const packageFolder of PACKAGE_FOLDERS)
 {
-    printStatus(await finder.findFor(packageFolder, ref), ControlCharacterSanitiser.sanitise(ref));
+    printStatus(await finder.findFor(packageFolder, ref), printableRef);
+    printBuiltFile(packageFolder, PackageBuildRecord.judge(joinPath(repositoryRootPath, packageFolder, "dist"), releasedCommit), printableRef, releasedCommit);
+    console.log("");
 }

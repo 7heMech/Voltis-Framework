@@ -1,4 +1,4 @@
-import { GitHistoryError } from "./Errors/GitHistoryError";
+import { GitCommand } from "./GitCommand";
 import { InvalidPackageManifestError } from "./Errors/InvalidPackageManifestError";
 import type { ListedCommit, UnreleasedChanges } from "./Types/UnreleasedChanges";
 
@@ -78,7 +78,7 @@ export class UnreleasedChangeFinder
     /** The package's `package.json` as it stands at `ref`, read to the fields this needs. */
     private async readManifestAt(ref: string, packageFolder: string): Promise<ShippingManifest>
     {
-        const manifestText = await this.runGit(["show", `${ref}:${packageFolder}/package.json`]);
+        const manifestText = await GitCommand.run(["show", `${ref}:${packageFolder}/package.json`], this.repositoryRootPath);
         const manifest = JSON.parse(manifestText) as Readonly<Record<string, unknown>>;
         const files = manifest["files"];
 
@@ -111,7 +111,7 @@ export class UnreleasedChangeFinder
      */
     private async listReleaseTagsNewestFirst(packageName: string, ref: string): Promise<readonly string[]>
     {
-        const printedTags = await this.runGit(["tag", "--list", `${packageName}@*`, "--merged", ref, "--sort=-version:refname"]);
+        const printedTags = await GitCommand.run(["tag", "--list", `${packageName}@*`, "--merged", ref, "--sort=-version:refname"], this.repositoryRootPath);
 
         return printedTags.split("\n").filter((tag) => tag.length > 0);
     }
@@ -145,7 +145,7 @@ export class UnreleasedChangeFinder
 
     private async listCommits(revisionRange: string, pathspecs: readonly string[]): Promise<readonly ListedCommit[]>
     {
-        const printedCommits = await this.runGit(["log", UnreleasedChangeFinder.COMMIT_FORMAT, revisionRange, "--", ...pathspecs]);
+        const printedCommits = await GitCommand.run(["log", UnreleasedChangeFinder.COMMIT_FORMAT, revisionRange, "--", ...pathspecs], this.repositoryRootPath);
 
         return printedCommits
             .split("\n")
@@ -156,42 +156,5 @@ export class UnreleasedChangeFinder
 
                 return { shortHash: shortHash, subject: subject };
             });
-    }
-
-    /**
-     * Runs `git` in the repository's root and hands back what it printed.
-     * A command that fails, or a git that cannot be started, throws
-     * `GitHistoryError` with what git printed.
-     */
-    private async runGit(gitArguments: readonly string[]): Promise<string>
-    {
-        let gitProcess: Bun.Subprocess<"ignore", "pipe", "pipe">;
-
-        try
-        {
-            gitProcess = Bun.spawn(["git", ...gitArguments], {
-                cwd: this.repositoryRootPath,
-                stdin: "ignore",
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-        }
-        catch (startFailure)
-        {
-            throw new GitHistoryError(gitArguments, String(startFailure), { cause: startFailure });
-        }
-
-        const [exitCode, printedOutput, printedErrors] = await Promise.all([
-            gitProcess.exited,
-            new Response(gitProcess.stdout).text(),
-            new Response(gitProcess.stderr).text(),
-        ]);
-
-        if (exitCode !== 0)
-        {
-            throw new GitHistoryError(gitArguments, `${printedOutput}\n${printedErrors}`.trim());
-        }
-
-        return printedOutput;
     }
 }

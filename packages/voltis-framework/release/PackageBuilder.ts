@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename as baseNameOf, join as joinPath } from "node:path";
 import { DeclarationBuild } from "./DeclarationBuild";
 import { PackageArchive } from "./PackageArchive";
+import { PackageBuildRecord } from "./PackageBuildRecord";
 import { ReleaseManifest } from "./ReleaseManifest";
 import type { CompilerRunResult } from "./Types/CompilerRunResult";
 import type { PackageBuildOptions } from "./Types/PackageBuildOptions";
@@ -32,6 +33,10 @@ import { UntrackedFileFinder } from "./UntrackedFileFinder";
  *    left out fails here, and replaces the manifest with the published
  *    one. A package that ships none keeps its manifest as committed.
  * 5. It packs the temporary folder into the destination folder.
+ * 6. It writes a record beside the file of the commit it was built from,
+ *    and whether the package's files had uncommitted changes
+ *    (`PackageBuildRecord`), which `bun run release:status` reads to say
+ *    whether the file is one a release can publish.
  *
  * A release publishes the file this hands back, so the file that was
  * checked is the file that is published.
@@ -122,10 +127,11 @@ export class PackageBuilder
                 await this.writePublishedManifestIn(stagedPackagePath);
             }
 
-            return {
-                outcome: "built",
-                archiveFilePath: await PackageArchive.pack(stagedPackagePath, this.options.destinationDirectoryPath),
-            };
+            const archiveFilePath = await PackageArchive.pack(stagedPackagePath, this.options.destinationDirectoryPath);
+
+            await PackageBuildRecord.writeFor(archiveFilePath, this.options.packageRootPath, this.options.licenceFilePath);
+
+            return { outcome: "built", archiveFilePath: archiveFilePath };
         }
         finally
         {

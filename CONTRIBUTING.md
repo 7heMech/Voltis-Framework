@@ -105,11 +105,11 @@ Voltis follows Semantic Versioning, and is on `0.x`: a patch release never break
 
 The template's `package.json` names no version of `voltis`. It holds the placeholder `{{voltisVersion}}`, and the command writes `~<major>.<minor>.0` from its own version in its place, so a new app installs the newest patch release of the framework's minor.
 
-`bun run build:package` builds the two files a release publishes, `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`. Neither package is published from its folder.
+`bun run build:package` builds the two files a release publishes, `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, and writes beside each a record of the commit it was built from and whether the package had uncommitted changes. Neither package is published from its folder. `bun run clean:package` removes both `dist/` folders.
 
 `bun run check:release` builds the same two files, then uses them as a developer does: it installs `create-voltis` from its file, makes an app with it, installing `voltis` from its file, and in that app runs both type-checks, follows a framework class to its source as an editor does, runs `bun run build` and serves the built app in production, requesting its pages. It needs the network, for the app's other dependencies. A failed step names what it found, and the app is kept in the system's temporary folder.
 
-`bun run release:status` shows what each package holds that no release has published: the commits on `master` since its newest `<package>@<version>` tag that change a file it ships. Give it a branch, tag or commit to read that instead (`bun run release:status my-branch`).
+`bun run release:status` shows what each package holds that no release has published: the commits on `master` since its newest `<package>@<version>` tag that change a file it ships. It also says whether the file in each `dist/` folder was built from that commit with no uncommitted changes, and names one to build again before it is published: one built from another commit, with uncommitted changes, or with no record. Give it a branch, tag or commit to read that instead (`bun run release:status my-branch`).
 
 ---
 

@@ -4,11 +4,13 @@ import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { basename as baseNameOf, dirname as dirnamePath, join as joinPath, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ScratchGitRepository } from "#voltis/modules/Testing/Internal/Git/ScratchGitRepository";
 import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 import { CompilerRun } from "../CompilerRun";
 import { EditorDefinitionCheck } from "../EditorDefinitionCheck";
 import { PackageArchive } from "../PackageArchive";
 import { PackageBuilder } from "../PackageBuilder";
+import { PackageBuildRecord } from "../PackageBuildRecord";
 
 /**
  * The file a release publishes, built from the framework as it stands
@@ -270,6 +272,17 @@ describe("PackageBuilder", () =>
 
             expect(baseNameOf(built.archiveFilePath)).toBe(`${manifest.name}-${manifest.version}.tgz`);
             expect(baseNameOf(dirnamePath(built.archiveFilePath))).toBe("built");
+        }, PACKAGE_CASE_TIMEOUT_MS);
+
+        slowTest("is recorded beside it, with the commit checked out, so release:status can tell a file built from an older commit", async () =>
+        {
+            const built = await buildOnce();
+            const checkedOutCommit = ScratchGitRepository.runGit(FRAMEWORK_ROOT, ["rev-parse", "HEAD"]).trim();
+            const judged = PackageBuildRecord.judge(dirnamePath(built.archiveFilePath), checkedOutCommit);
+
+            // Whether the tree had uncommitted changes depends on the checkout
+            // this runs in, so either state that names this commit is right.
+            expect(["current", "built-with-uncommitted-changes"]).toContain(judged.state);
         }, PACKAGE_CASE_TIMEOUT_MS);
 
         slowTest("holds the source, the declarations, the command, the docs, the tsconfig, the readme and the licence", async () =>

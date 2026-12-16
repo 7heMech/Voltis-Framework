@@ -8,6 +8,7 @@ import { SubprocessApp } from "#voltis/modules/Testing/Internal/Process/Subproce
 import { slowTestsEnabled } from "#voltis/modules/Testing/Internal/SlowTestGate";
 import { PackageArchive } from "../PackageArchive";
 import { PackageBuilder } from "../PackageBuilder";
+import { PackageBuildRecord } from "../PackageBuildRecord";
 
 /**
  * The file a release publishes for `create-voltis`, built as
@@ -146,7 +147,7 @@ describe("the create-voltis file", () =>
         expect(existsSync(joinPath(built.unpackedPath, "dist"))).toBe(false);
     });
 
-    test("is the only file in its folder: the build removes a file an earlier build left there", async () =>
+    test("is the only built file in its folder, beside its record: the build removes a file an earlier build left there", async () =>
     {
         const destinationPath = joinPath(await TemporaryFolders.create("voltis-release-create-voltis-"), "built");
 
@@ -156,7 +157,7 @@ describe("the create-voltis file", () =>
         const buildResult = await builderWritingInto(destinationPath).build();
 
         expect(buildResult.outcome).toBe("built");
-        expect(readdirSync(destinationPath)).toEqual([`create-voltis-${COMMITTED_VERSION}.tgz`]);
+        expect(readdirSync(destinationPath).sort()).toEqual([PackageBuildRecord.FILE_NAME, `create-voltis-${COMMITTED_VERSION}.tgz`]);
     });
 
     slowTest("installed into an empty folder, runs as create-voltis and makes an app that declares the framework's minor", async () =>

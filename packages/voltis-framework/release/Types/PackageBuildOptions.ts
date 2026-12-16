@@ -18,9 +18,10 @@ export type PackageBuildOptions = {
     readonly licenceFilePath: string;
 
     /**
-     * The folder the finished file is written into. The build removes it
-     * first, with everything in it, so a file of an older version never
-     * sits beside the new one, and a refused build leaves no file there.
+     * The folder the finished file is written into, with the record of
+     * what it was built from. The build removes it first, with everything
+     * in it, so a file of an older version never sits beside the new one,
+     * and a refused build leaves no file there.
      */
     readonly destinationDirectoryPath: string;
 };

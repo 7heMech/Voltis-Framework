@@ -65,7 +65,8 @@ The other kinds of dependency:
 
 - **The repository holds source only.** The package ships its `.ts` source, which Bun runs, and declaration files (`.d.ts`), which an application's type-check reads. The declarations are generated when the package is built, and never committed.
 - **The package ships the docs and the AI guidance too,** so an AI agent in an application can read them at `node_modules/voltis/docs` and `node_modules/voltis/agents` (*AI guidance for app builders* in the documentation rules).
-- **`bun run build:package` builds the two files that are published** (`release/PackageBuilder`): `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, each folder emptied first. For `voltis`, it packs what the `files` list names, builds the declarations from those files alone and writes the published `package.json`. `create-voltis` ships no declarations, so its `package.json` is published as committed.
+- **`bun run build:package` builds the two files that are published** (`release/PackageBuilder`): `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, each folder emptied first. For `voltis`, it packs what the `files` list names, builds the declarations from those files alone and writes the published `package.json`. `create-voltis` ships no declarations, so its `package.json` is published as committed. Beside each file it writes `build-record.json` (`release/PackageBuildRecord`): the commit the file was built from, and whether the package's files or the licence had uncommitted changes.
+- **`bun run clean:package` removes the two `dist/` folders,** so no file built from an older commit is left to publish.
 - **`create-voltis` keeps the framework's major and minor.** It writes a new app's `voltis` entry as `~<major>.<minor>.0` of its own version, in place of the template's `{{voltisVersion}}`. `create-voltis/tests/PackageManifest.test.ts` holds the two versions together, and `release/tests/CreateVoltisPackage.test.ts` holds the packed starter to the files git tracks.
 - **Every file a pack takes must be tracked by git.** A pack takes any file in a folder the `files` list names, so the build refuses one git does not track, naming it (`release/UntrackedFileFinder`). The package is therefore built from a checkout of the repository, with git installed.
 - **The committed `package.json` names one source file for each entry point, and no `types` entry.** `release/ReleaseManifest` adds the `types` entries to the published one. Committed, they would send the repository's own type-checks to a declarations folder left behind.
@@ -97,10 +98,11 @@ A checker that follows TypeScript 7, such as `bun check`, is adopted only after 
 
 ## Cutting a release
 
-Cutting a release is the maintainer's to do. `bun run release:status` shows what is waiting: for each package, the commits on `master` since its newest release tag that change a file it ships (`release/UnreleasedChangeFinder`), a commit that changes only tests or tooling left out. Given a branch, tag or commit, it reads that instead. In order:
+Cutting a release is the maintainer's to do. `bun run release:status` shows what is waiting: for each package, the commits on `master` since its newest release tag that change a file it ships (`release/UnreleasedChangeFinder`), a commit that changes only tests or tooling left out, and whether the file waiting in each `dist/` folder was built from the commit being released, with no uncommitted changes. Given a branch, tag or commit, it reads that instead. In order:
 
 1. **Raise the version** in each package's `package.json` (both, for a new minor), run `bun install` so `bun.lock` follows, and merge it to `master`. A new minor also adds the previous minor's last tag to `previousVersions` in `context7.json`, so an agent asking for that version is served its docs: Context7 indexes `master` as the latest version.
 2. **Run `bun run check:release` on `master`,** on macOS and in the Linux container.
-3. **Publish the files it left in the two `dist/` folders,** `voltis` first, each with `bun publish <file>`.
-4. **Tag the commit `<package>@<version>` and push the tags.** A version is kept as a tag, never a branch.
-5. **Write the GitHub release** on the tag, with its notes.
+3. **Run `bun run release:status`,** which must report each file in the two `dist/` folders as built from `master`, with no uncommitted changes. A file it reports otherwise is built again before anything is published.
+4. **Publish the files in the two `dist/` folders,** `voltis` first, each with `bun publish <file>`, then remove them with `bun run clean:package`.
+5. **Tag the commit `<package>@<version>` and push the tags.** A version is kept as a tag, never a branch.
+6. **Write the GitHub release** on the tag, with its notes.
