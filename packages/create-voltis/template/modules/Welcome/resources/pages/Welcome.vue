@@ -11,6 +11,9 @@ import { client } from '@shared/resources/client';
  * your app's own home page.
  */
 
+// Where the documentation is, opened in a tab of its own so the app stays open.
+const documentationUrl = 'https://voltis.io/docs';
+
 // What the server says about the application, read once the page is shown.
 const welcome = ref<WelcomeJson | null>(null);
 const couldNotLoad = ref(false);
@@ -78,15 +81,26 @@ onMounted(async () =>
                     Asking the server about the application…
                 </p>
 
-                <!-- The users module's pages: signing up, in and out. -->
-                <p v-if="auth.user" class="hero-links">
-                    Signed in as {{ auth.user.email }} ·
-                    <RouterLink :to="usersPages.profile">Your profile</RouterLink>
-                </p>
-                <p v-else class="hero-links">
-                    <RouterLink :to="usersPages.signIn">Sign in</RouterLink> ·
-                    <RouterLink :to="usersPages.signUp">Create an account</RouterLink>
-                </p>
+                <div class="hero-actions">
+                    <a class="docs-button" :href="documentationUrl" target="_blank" rel="noopener noreferrer">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 18.5v-13A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5Z" />
+                            <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
+                        </svg>
+                        Read the docs
+                        <span class="visually-hidden">(opens in a new tab)</span>
+                    </a>
+
+                    <!-- The users module's pages: signing up, in and out. -->
+                    <p v-if="auth.user" class="hero-links">
+                        Signed in as {{ auth.user.email }} ·
+                        <RouterLink :to="usersPages.profile">Your profile</RouterLink>
+                    </p>
+                    <p v-else class="hero-links">
+                        <RouterLink :to="usersPages.signIn">Sign in</RouterLink> ·
+                        <RouterLink :to="usersPages.signUp">Create an account</RouterLink>
+                    </p>
+                </div>
             </section>
 
             <section class="cards">
@@ -132,9 +146,29 @@ onMounted(async () =>
                 </article>
             </section>
 
-            <footer class="welcome-footer">
-                When you are ready, delete <code>modules/Welcome</code> and its line in <code>shared/resources/router.ts</code>.
-            </footer>
+            <section class="next-steps" aria-labelledby="next-steps-heading">
+                <h2 id="next-steps-heading">What to do next</h2>
+                <ol>
+                    <li>
+                        <strong>Connect a database.</strong>
+                        Fill in the <code>DB_</code> settings in <code>.env</code>, then open
+                        <RouterLink :to="usersPages.signIn">Sign in</RouterLink>, which lists anything left to set up.
+                    </li>
+                    <li>
+                        <strong>Build your app in modules of its own,</strong>
+                        beside this one. Each keeps its pages, routes and data together, as <code>modules/Welcome</code> does.
+                    </li>
+                    <li>
+                        <strong>Give your home page the address <code>/</code>.</strong>
+                        Delete <code>modules/Welcome</code> and its line in <code>shared/resources/router.ts</code>, which
+                        frees the address, then route your own page to it.
+                    </li>
+                </ol>
+                <p class="next-steps-docs">
+                    The <a :href="documentationUrl" target="_blank" rel="noopener noreferrer">documentation</a> covers each
+                    step, and everything after it.
+                </p>
+            </section>
         </div>
     </main>
 </template>
@@ -159,6 +193,7 @@ onMounted(async () =>
     --welcome-text: #0F172A;
     --welcome-muted: #5B6178;
     --welcome-tagline: #6E6A93;
+    --welcome-on-primary: #FFFFFF;
     --welcome-font: 'InterVariable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
     position: relative;
@@ -260,8 +295,51 @@ onMounted(async () =>
     color: var(--welcome-text);
 }
 
+.hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.5rem;
+    margin-top: 1.75rem;
+}
+
+.docs-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.75rem 1.3rem;
+    border-radius: 0.875rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--welcome-on-primary);
+    text-decoration: none;
+    background: linear-gradient(135deg, var(--welcome-primary), var(--welcome-accent));
+    box-shadow: 0 0.6rem 1.5rem color-mix(in srgb, var(--welcome-accent) 30%, transparent);
+    transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.docs-button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0.85rem 2rem color-mix(in srgb, var(--welcome-accent) 38%, transparent);
+}
+
+.docs-button:focus-visible {
+    outline: 2px solid var(--welcome-accent);
+    outline-offset: 3px;
+}
+
+.docs-button svg {
+    width: 1.1rem;
+    height: 1.1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .hero-links {
-    margin: 1rem 0 0;
+    margin: 0;
     font-size: 1rem;
     color: var(--welcome-muted);
 }
@@ -341,10 +419,70 @@ onMounted(async () =>
     background: color-mix(in srgb, var(--welcome-accent) 10%, transparent);
 }
 
-.welcome-footer {
+.next-steps {
     margin-top: 3.5rem;
+    max-width: 44rem;
     font-size: 0.9375rem;
+    line-height: 1.7;
     color: var(--welcome-muted);
+}
+
+.next-steps h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--welcome-text);
+}
+
+.next-steps ol {
+    margin: 0.75rem 0 0;
+    padding-left: 1.25rem;
+}
+
+.next-steps li + li {
+    margin-top: 0.6rem;
+}
+
+.next-steps li::marker {
+    font-weight: 600;
+    color: var(--welcome-accent);
+}
+
+.next-steps strong {
+    font-weight: 600;
+    color: var(--welcome-text);
+}
+
+.next-steps a {
+    font-weight: 600;
+    color: var(--welcome-primary);
+}
+
+.next-steps .next-steps-docs {
+    margin: 1rem 0 0;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .docs-button {
+        transition: none;
+    }
+
+    .docs-button:hover {
+        transform: none;
+    }
 }
 
 @media (max-width: 40rem) {
