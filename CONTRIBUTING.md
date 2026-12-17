@@ -103,6 +103,8 @@ The example-app may be referenced in documentation as further reading or to poin
 
 Voltis follows Semantic Versioning, and is on `0.x`: a patch release never breaks an app, and a minor release may, with its GitHub release notes saying what broke and what an app changes. There is no CHANGELOG file.
 
+Each release is tagged `<package>@<version>` on the commit its file was built from, such as `voltis@0.1.0`, and each tag gets a GitHub release of its own, with that package's notes. The `voltis` release is the one marked latest.
+
 The template's `package.json` names no version of `voltis`. It holds the placeholder `{{voltisVersion}}`, and the command writes `~<major>.<minor>.0` from its own version in its place, so a new app installs the newest patch release of the framework's minor.
 
 `bun run build:package` builds the two files a release publishes, `voltis` into `packages/voltis-framework/dist/` and `create-voltis` into `packages/create-voltis/dist/`, and writes beside each a record of the commit it was built from and whether the package had uncommitted changes. Neither package is published from its folder. `bun run clean:package` removes both `dist/` folders.
@@ -115,7 +117,7 @@ The template's `package.json` names no version of `voltis`. It holds the placeho
 
 ## Code style
 
-All code must follow the conventions defined in `.cursor/rules/`. Key points:
+All code must follow the conventions defined in `.claude/rules/`, which `CLAUDE.md` lists. Key points:
 
 - TypeScript, class-oriented design for framework internals.
 - Named exports only, no `export default`.

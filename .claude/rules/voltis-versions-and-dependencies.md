@@ -90,7 +90,7 @@ A checker that follows TypeScript 7, such as `bun check`, is adopted only after 
 
 - **`voltis` follows Semantic Versioning, and is on `0.x`.** A patch release (`0.1.2` to `0.1.3`) fixes and never breaks an app. A minor release (`0.1` to `0.2`) may break one, and its GitHub release notes list what broke and what an app changes. From `1.0.0`, only a major release breaks an app.
 - **`create-voltis` keeps the framework's major and minor, and its patch number is its own.** It is released with every new minor of the framework, and on its own when the starter or the command changes.
-- **There is no CHANGELOG file.** What a release changed is in its GitHub release notes.
+- **There is no CHANGELOG file.** What a release changed is in that package's GitHub release.
 - **The versions a new app declares:**
   - `voltis` is written by `create-voltis`, as `~<major>.<minor>.0` (*The published package* above).
   - `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue`, `vue-tsc` and `typescript` are pinned to the exact versions Voltis is tested with, which `docs/frontend/index.md` lists under *Supported versions*. `System/tests/Unit/FrontEndVersionPins.test.ts` holds the starter and the example app to that list, so a change to one of these versions changes the list and both apps together.
@@ -105,4 +105,4 @@ Cutting a release is the maintainer's to do. `bun run release:status` shows what
 3. **Run `bun run release:status`,** which must report each file in the two `dist/` folders as built from `master`, with no uncommitted changes. A file it reports otherwise is built again before anything is published.
 4. **Publish the files in the two `dist/` folders,** `voltis` first, each with `bun publish <file>`, then remove them with `bun run clean:package`.
 5. **Tag the commit `<package>@<version>` and push the tags.** A version is kept as a tag, never a branch.
-6. **Write the GitHub release** on the tag, with its notes.
+6. **Write a GitHub release for each tag,** with that package's own notes: what it changed, and for a new minor, what broke and what an app changes. The `voltis` release is the one marked latest: tick *Set as the latest release* on it, and leave it unticked on a `create-voltis` release. Unticked on both, GitHub can mark the `create-voltis` release as the latest.
