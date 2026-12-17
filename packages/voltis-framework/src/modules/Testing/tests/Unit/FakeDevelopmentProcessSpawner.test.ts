@@ -9,26 +9,40 @@ import { FakeDevelopmentProcessSpawner } from "#voltis/modules/Testing/Internal/
  * process on its own, or lost a signal it was sent, would let a case
  * about "exactly one SIGTERM" pass when two were sent.
  */
+const ENVIRONMENT: Readonly<Record<string, string>> = { PATH: "/usr/bin" };
+
 describe("FakeDevelopmentProcessSpawner", () =>
 {
-    test("each spawn is recorded with its command line and folder, and gets the next pid", () =>
+    test("each spawn is recorded with its command line, folder and environment, and gets the next pid", () =>
     {
         const spawner = new FakeDevelopmentProcessSpawner(500);
 
-        const server = spawner.spawn(["bun", "main.ts", "serve"], "/app");
-        const vite = spawner.spawn(["bun", "vite"], "/app");
+        const server = spawner.spawn(["bun", "main.ts", "serve"], "/app", { PATH: "/usr/bin", APP_NAME: "first" });
+        const vite = spawner.spawn(["bun", "vite"], "/app", ENVIRONMENT);
 
         expect([server.pid, vite.pid]).toEqual([500, 501]);
         expect(spawner.latest.argumentVector).toEqual(["bun", "vite"]);
         expect(spawner.spawnedWith("serve").map((spawned) => spawned.pid)).toEqual([500]);
         expect(spawner.spawned[0]?.workingDirectory).toBe("/app");
+        expect(spawner.spawned[0]?.environment).toEqual({ PATH: "/usr/bin", APP_NAME: "first" });
+    });
+
+    test("the environment recorded is a copy, so a later change to the one handed in does not rewrite it", () =>
+    {
+        const spawner = new FakeDevelopmentProcessSpawner();
+        const handedIn: Record<string, string> = { APP_NAME: "first" };
+
+        spawner.spawn(["serve"], "/app", handedIn);
+        handedIn["APP_NAME"] = "second";
+
+        expect(spawner.latest.environment).toEqual({ APP_NAME: "first" });
     });
 
     test("a process's exit settles only when the test ends it, with a code or with the signal that ended it", async () =>
     {
         const spawner = new FakeDevelopmentProcessSpawner();
-        const first = spawner.spawn(["a"], "/app");
-        const second = spawner.spawn(["b"], "/app");
+        const first = spawner.spawn(["a"], "/app", ENVIRONMENT);
+        const second = spawner.spawn(["b"], "/app", ENVIRONMENT);
         let settled = false;
 
         void first.exited.then(() =>
@@ -51,7 +65,7 @@ describe("FakeDevelopmentProcessSpawner", () =>
     test("failExitWith() makes the exit fail with the fault given, which a real process's never does, and marks it ended", async () =>
     {
         const spawner = new FakeDevelopmentProcessSpawner();
-        const handle = spawner.spawn(["serve"], "/app");
+        const handle = spawner.spawn(["serve"], "/app", ENVIRONMENT);
         const fault = new Error("the exit could not be read");
 
         spawner.latest.failExitWith(fault);
@@ -63,7 +77,7 @@ describe("FakeDevelopmentProcessSpawner", () =>
     test("every signal sent is recorded in order, and onSignal lets a test end the process on one", async () =>
     {
         const spawner = new FakeDevelopmentProcessSpawner();
-        const handle = spawner.spawn(["serve"], "/app");
+        const handle = spawner.spawn(["serve"], "/app", ENVIRONMENT);
         const spawned = spawner.latest;
 
         spawned.onSignal = (signalName) =>
@@ -91,12 +105,12 @@ describe("FakeDevelopmentProcessSpawner", () =>
         };
         spawner.failNextSpawn(new Error("ENOENT: bun"));
 
-        const failure = FailureCapture.thrown(() => spawner.spawn(["vite"], "/app"));
+        const failure = FailureCapture.thrown(() => spawner.spawn(["vite"], "/app", ENVIRONMENT));
 
         expect(failure).toBeInstanceOf(Error);
         expect((failure as Error).message).toBe("ENOENT: bun");
 
-        const spawned = spawner.spawn(["vite"], "/app");
+        const spawned = spawner.spawn(["vite"], "/app", ENVIRONMENT);
 
         expect(seen).toEqual([spawned.pid]);
         expect(spawner.spawned).toHaveLength(1);

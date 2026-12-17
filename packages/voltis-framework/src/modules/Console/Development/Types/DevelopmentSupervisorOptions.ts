@@ -1,6 +1,7 @@
 import type { DevelopmentPidFile } from "#voltis/modules/Console/Development/DevelopmentPidFile";
 import type { DevelopmentProcessSpawner } from "#voltis/modules/Console/Development/DevelopmentProcessSpawner";
 import type { SourceChangeWatcher } from "#voltis/modules/Console/Development/SourceChangeWatcher";
+import type { DevelopmentProcessEnvironmentOutcome } from "#voltis/modules/Console/Development/Types/DevelopmentProcessEnvironmentOutcome";
 import type { DevelopmentSupervisorTimings } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
 import type { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
 import type { ProcessSignaller } from "#voltis/modules/Server/Instance/ProcessSignaller";
@@ -22,6 +23,12 @@ export type DevelopmentSupervisorOptions = {
 
     /** Where the supervisor's own lines are written. The two processes it starts write to the terminal themselves. */
     readonly io: ConsoleIo;
+
+    /**
+     * The environment the server and Vite are started with, built once as
+     * `dev` starts, and how it was built.
+     */
+    readonly processEnvironment: DevelopmentProcessEnvironmentOutcome;
 
     readonly spawner?: DevelopmentProcessSpawner;
     readonly watcher?: SourceChangeWatcher;

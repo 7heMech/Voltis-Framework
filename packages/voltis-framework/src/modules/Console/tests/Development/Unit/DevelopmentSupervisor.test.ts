@@ -5,6 +5,7 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 
 import { DevelopmentPidFile } from "#voltis/modules/Console/Development/DevelopmentPidFile";
 import { DevelopmentSupervisor } from "#voltis/modules/Console/Development/DevelopmentSupervisor";
+import type { DevelopmentProcessEnvironmentOutcome } from "#voltis/modules/Console/Development/Types/DevelopmentProcessEnvironmentOutcome";
 import type { DevelopmentSupervisorTimings } from "#voltis/modules/Console/Development/Types/DevelopmentSupervisorTimings";
 import { AnsiMode } from "#voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo } from "#voltis/modules/Console/Io/ConsoleIo";
@@ -39,7 +40,9 @@ import { AssetPaths } from "#voltis/modules/View/Assets/AssetPaths";
  * shutdown; the browser reloads only once the new server is listening;
  * and nothing the supervisor opened, a signal listener, the watch or a
  * timer, outlives its run. A run whose lock is lost stops, since the
- * files in `storage/framework` it works through went with it.
+ * files in `storage/framework` it works through went with it. Every
+ * process it starts, a restarted server included, is given the
+ * environment `dev` built as it started.
  */
 
 const TIMINGS: DevelopmentSupervisorTimings = {
@@ -56,6 +59,12 @@ const TIMINGS: DevelopmentSupervisorTimings = {
 };
 
 const VITE_COMMAND_LINE = ["vite-binary", "--clearScreen", "false"];
+
+/** The environment `dev` built, with the values it read from the env files left out. */
+const BUILT_ENVIRONMENT: Readonly<Record<string, string>> = { PATH: "/usr/bin", HOME: "/home/dev" };
+
+/** The line that says the env files could not be read, as far as its reason. */
+const ENV_FILES_UNREAD_LINE = "The application's env files could not be read (";
 const ORIGIN = "http://localhost:5173";
 
 /** How long a case waits for something the supervisor does without being awaited. */
@@ -104,7 +113,12 @@ class SupervisorScenario
     /** Whether the run has ended, with an exit code or by failing. */
     private hasSettled: boolean = false;
 
-    public constructor(options: { readonly withVite?: boolean; readonly timings?: Partial<DevelopmentSupervisorTimings>; readonly applicationRoot?: string } = {})
+    public constructor(options: {
+        readonly withVite?: boolean;
+        readonly timings?: Partial<DevelopmentSupervisorTimings>;
+        readonly applicationRoot?: string;
+        readonly processEnvironment?: DevelopmentProcessEnvironmentOutcome;
+    } = {})
     {
         this.applicationRoot = options.applicationRoot ?? realpathSync(mkdtempSync(joinPath(tmpdir(), "voltis-dev-supervisor-")));
         this.pidFile = new DevelopmentPidFile(this.applicationRoot);
@@ -130,6 +144,7 @@ class SupervisorScenario
             entryPath: joinPath(this.applicationRoot, "main.ts"),
             viteCommandLine: options.withVite === true ? VITE_COMMAND_LINE : null,
             io: new ConsoleIo({ verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never }, this.captured.streams),
+            processEnvironment: options.processEnvironment ?? { outcome: "env-files-read", environment: BUILT_ENVIRONMENT },
             spawner: this.spawner,
             watcher: this.watcher,
             signaller: this.signaller,
@@ -448,6 +463,69 @@ describe("DevelopmentSupervisor's rules", () =>
 
             expect(run.server(1).signalsReceived).toEqual(["SIGTERM"]);
             expect(timers.timersArmedFor(TIMINGS.serverFallbackStopWaitMs).length).toBeGreaterThan(0);
+        });
+    });
+
+    describe("the processes' environment", () =>
+    {
+        test("the server and Vite are started with the environment dev built, and so is each restarted server", async () =>
+        {
+            const run = await runningAndListening({ withVite: true });
+
+            run.watcher.reportChange(".env");
+            await eventually(() => run.servers.length === 2);
+
+            expect(run.vite.environment).toEqual(BUILT_ENVIRONMENT);
+            expect(run.server(0).environment).toEqual(BUILT_ENVIRONMENT);
+            expect(run.server(1).environment).toEqual(BUILT_ENVIRONMENT);
+        });
+
+        test("env files that were read print nothing about them", async () =>
+        {
+            const run = await runningAndListening();
+
+            expect(run.output()).not.toContain(ENV_FILES_UNREAD_LINE);
+        });
+
+        test("env files that could not be read print why, and that a change to .env applies once dev is started again", async () =>
+        {
+            const environmentAsItIs = { PATH: "/usr/bin", APP_NAME: "read as dev started" };
+            const run = await runningAndListening({
+                processEnvironment: { outcome: "env-files-unread", environment: environmentAsItIs, reason: "Bun exited with code 1" },
+            });
+
+            expect(run.output()).toContain(
+                "The application's env files could not be read (Bun exited with code 1), so the server is started with " +
+                "the values 'voltis dev' read from them as it started. A change to .env still restarts the server, but " +
+                "the server keeps those values: start 'voltis dev' again to apply one."
+            );
+            expect(run.server(0).environment).toEqual(environmentAsItIs);
+        });
+
+        test("the reason the env files could not be read is printed with its control characters removed", async () =>
+        {
+            const run = await runningAndListening({
+                processEnvironment: { outcome: "env-files-unread", environment: BUILT_ENVIRONMENT, reason: "Bun wrote the variable '\u001b[2JAPP' as something other than text" },
+            });
+
+            expect(run.output()).toContain("Bun wrote the variable '[2JAPP' as something other than text");
+            expect(run.output()).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u);
+        });
+
+        test("a run refused because another dev holds the lock says only that, even when the env files could not be read", async () =>
+        {
+            const run = new SupervisorScenario({
+                processEnvironment: { outcome: "env-files-unread", environment: BUILT_ENVIRONMENT, reason: "Bun exited with code 1" },
+            });
+
+            scenario = run;
+            run.pidFile.write(999_804);
+            run.signaller.script(999_804, { liveness: "always-alive" });
+            run.start();
+
+            expect(await run.finished()).toBe(1);
+            expect(run.output()).toContain("Another 'voltis dev' (pid 999804) already runs from this directory.");
+            expect(run.output()).not.toContain(ENV_FILES_UNREAD_LINE);
         });
     });
 

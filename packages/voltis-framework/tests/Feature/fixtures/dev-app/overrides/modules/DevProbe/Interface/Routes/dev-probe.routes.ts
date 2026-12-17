@@ -1,4 +1,5 @@
 // Composed over `detached-server-app` as `modules/DevProbe/Interface/Routes/dev-probe.routes.ts`.
+import { config } from "#voltis/modules/Config/Helpers/config";
 import type { Router } from "#voltis/modules/Http/main";
 
 /**
@@ -8,6 +9,10 @@ import type { Router } from "#voltis/modules/Http/main";
  * line is the handshake: the server writes to the terminal `dev` runs
  * in, so the line reaches the test through `dev`'s own output, and the
  * test changes a file only once it has.
+ *
+ * `GET /env-markers` answers with the two markers the server read from
+ * its environment, one a case sets in `.env` and one it sets in the
+ * shell, so a case can see which values a restarted server holds.
  */
 export function registerDevProbeRoutes(router: Router): void
 {
@@ -18,5 +23,12 @@ export function registerDevProbeRoutes(router: Router): void
         await Bun.sleep(delayMs);
 
         return context.response.json({ completed: true, sleptForMs: delayMs });
+    });
+
+    router.get("/env-markers", (context) => {
+        return context.response.json({
+            fileMarker: config.getOrFail<string>("env.DEV_PROBE_FILE_MARKER"),
+            shellMarker: config.getOrFail<string>("env.DEV_PROBE_SHELL_MARKER"),
+        });
     });
 }

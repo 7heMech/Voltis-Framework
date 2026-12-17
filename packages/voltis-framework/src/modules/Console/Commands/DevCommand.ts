@@ -1,5 +1,6 @@
 import { Command } from "#voltis/modules/Console/Command";
 import type { Input } from "#voltis/modules/Console/Input/Input";
+import { DevelopmentProcessEnvironment } from "#voltis/modules/Console/Development/DevelopmentProcessEnvironment";
 import { DevelopmentSupervisor } from "#voltis/modules/Console/Development/DevelopmentSupervisor";
 import { TargetPathResolver } from "#voltis/modules/Console/Generators/TargetPathResolver";
 import { EntryResolver } from "#voltis/modules/Console/ServerControl/EntryResolver";
@@ -16,14 +17,18 @@ import { ViteProject } from "#voltis/modules/View/Vite/ViteProject";
  * the server and its restarts alone.
  *
  * Bootless tier: it supervises and never boots the application, so it
- * needs neither the config nor the env, and still runs when the
- * application's code would not boot, which is when a developer most
+ * needs neither the config nor the validated env, and still runs when
+ * the application's code would not boot, which is when a developer most
  * needs the next change to be picked up. The server it starts boots the
  * application itself.
  *
  * It runs an application from its source. In a directory with no
  * `main.ts`, as on a host that holds only a production bundle, it
  * refuses to start.
+ *
+ * The server and Vite are started with this process's environment less
+ * the values Bun read into it from the application's env files, so each
+ * server `dev` starts reads them afresh (`DevelopmentProcessEnvironment`).
  *
  * `--vite-port` gives the Vite development server a port of its own,
  * for a machine where the one the Vite config names, 5173 by default,
@@ -69,11 +74,15 @@ export class DevCommand extends Command
             );
         }
 
+        const viteCommandLine = this.resolveViteCommandLine(basePath, vitePort);
+        const processEnvironment = await new DevelopmentProcessEnvironment({ applicationRoot: basePath }).build();
+
         return await new DevelopmentSupervisor({
             basePath: basePath,
             entryPath: entry.absolutePath,
-            viteCommandLine: this.resolveViteCommandLine(basePath, vitePort),
+            viteCommandLine: viteCommandLine,
             io: this.io,
+            processEnvironment: processEnvironment,
         }).run();
     }
 

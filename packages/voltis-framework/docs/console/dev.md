@@ -55,6 +55,21 @@ Changes are gathered until none has arrived for a tenth of a second, so one save
 
 A restart drops whatever the server kept in memory, as any restart does, such as a value cached in a singleton. What is stored outside the process, a session in the database say, is kept.
 
+### A change to `.env`
+
+A change to `.env` restarts the server, and the restarted server reads the app's env files as they are then. A variable set in the shell keeps its value through every restart, as it does for any process Bun starts:
+
+```bash
+APP_URL=http://127.0.0.1:3000 bun voltis dev
+```
+
+Every server this `dev` starts uses that `APP_URL`, whatever `.env` says, and reads every other variable from the env files as they stand when it starts.
+
+- **How it works.** Bun reads the env files into `dev` as it starts, and a process Bun starts reads them only for a variable its environment does not already hold. So `dev` starts the server and Vite without the values it read from the files, and each server reads them itself. To tell those values apart from the shell's, `dev` asks Bun once, as it starts, what the files set.
+- **A value that names another variable,** such as `DATA_PATH=${HOME}/data`, is read for that check with no other variable set, so it reads differently there, and the server keeps the value it had when `dev` started. Start `dev` again after changing one.
+- **Only `.env` restarts the server.** A change to another env file Bun reads, such as `.env.local`, applies at the next restart.
+- **When the files cannot be read** for that check, `dev` says why as it starts, and the server keeps the values `dev` read as it started: a change to `.env` still restarts the server, and applies once `dev` is started again.
+
 ---
 
 ## Errors while developing
@@ -152,6 +167,7 @@ When a build does not suit a deploy, a production server can also run the source
 ## Related
 
 - [Running your app](../getting-started/running-your-app.md) — developing with `dev`, and running the app in production.
+- [Environment variables](../config/env.md) — the env files Bun reads, which a restarted server reads afresh.
 - [Serve and production](./serve-and-production.md) — `voltis serve`, which `dev` starts, and what `Ctrl+C` does to a server.
 - [Assets and Vite](../frontend/assets-and-vite.md) — the Vite config, `assets()`, and the development server's address in the content security policy.
 - [Graceful shutdown](../system/shutdown.md) — what a restart's `SIGTERM` runs.

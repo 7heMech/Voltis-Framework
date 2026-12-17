@@ -6,9 +6,9 @@ type DevelopmentSignalName = "SIGTERM" | "SIGKILL";
 
 /**
  * One process a {@link FakeDevelopmentProcessSpawner} handed out: the
- * command line and folder it was started with, every signal it was
- * sent, and its exit, which the test settles, or never settles, when it
- * chooses.
+ * command line, folder and environment it was started with, every
+ * signal it was sent, and its exit, which the test settles, or never
+ * settles, when it chooses.
  */
 export class FakeDevelopmentProcess
 {
@@ -25,7 +25,8 @@ export class FakeDevelopmentProcess
     public constructor(
         public readonly pid: number,
         public readonly argumentVector: readonly string[],
-        public readonly workingDirectory: string
+        public readonly workingDirectory: string,
+        public readonly environment: Readonly<Record<string, string>>
     ) {}
 
     /** The handle the supervisor holds. */
@@ -132,7 +133,11 @@ export class FakeDevelopmentProcessSpawner extends DevelopmentProcessSpawner
         return this;
     }
 
-    public override spawn(argumentVector: readonly string[], workingDirectory: string): SpawnedDevelopmentProcess
+    public override spawn(
+        argumentVector: readonly string[],
+        workingDirectory: string,
+        environment: Readonly<Record<string, string>>
+    ): SpawnedDevelopmentProcess
     {
         const spawnFailure = this.spawnFailures.shift();
 
@@ -141,7 +146,7 @@ export class FakeDevelopmentProcessSpawner extends DevelopmentProcessSpawner
             throw spawnFailure;
         }
 
-        const spawnedProcess = new FakeDevelopmentProcess(this.nextPid, [...argumentVector], workingDirectory);
+        const spawnedProcess = new FakeDevelopmentProcess(this.nextPid, [...argumentVector], workingDirectory, { ...environment });
 
         this.nextPid += 1;
         this.spawned.push(spawnedProcess);

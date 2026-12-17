@@ -45,6 +45,14 @@ import { ReachableServerUrl } from "#voltis/modules/Console/ServerControl/Reacha
  *   there, and started again. A change that arrives while a restart is
  *   running causes one more restart once that one has started the
  *   server.
+ * - **Each server reads the env files afresh.** Both processes are
+ *   started with the environment `dev` built as it started: its own,
+ *   less the values Bun read into it from the application's env files
+ *   (`DevelopmentProcessEnvironment`). So a server started after a change
+ *   to `.env` reads the file as it is then, and a variable set in the
+ *   shell keeps its value. When the files could not be read, the
+ *   environment is `dev`'s whole one, and a line says that a change to
+ *   `.env` then applies only once `dev` is started again.
  * - **The server is never sent `SIGTERM` twice by a restart.** It takes
  *   a second signal as an order to stop at once, abandoning its
  *   shutdown, so a server already asked to stop is only waited for.
@@ -208,6 +216,8 @@ export class DevelopmentSupervisor
      *
      * - refuses to start while another `dev`, or a server started some
      *   other way, runs from this directory;
+     * - says so when the application's env files could not be read, so a
+     *   change to `.env` will not apply until `dev` is started again;
      * - claims the lock, and removes a hot file a Vite server that was
      *   killed left behind, which would point pages at a server that is
      *   gone;
@@ -238,6 +248,7 @@ export class DevelopmentSupervisor
             return ExitCode.Failure;
         }
 
+        this.reportUnreadEnvFiles();
         this.pidFile.write(process.pid);
 
         try
@@ -394,6 +405,27 @@ export class DevelopmentSupervisor
     }
 
     /**
+     * When the application's env files could not be read, the processes
+     * are started with `dev`'s whole environment, which holds the values
+     * it read from them as it started. A line says why, and what that
+     * means for a change to `.env`.
+     */
+    private reportUnreadEnvFiles(): void
+    {
+        const processEnvironment = this.options.processEnvironment;
+
+        if (processEnvironment.outcome === "env-files-unread")
+        {
+            this.io.warn(
+                `The application's env files could not be read (${this.io.sanitise(processEnvironment.reason)}), ` +
+                "so the server is started with the values 'voltis dev' read from them as it started. A change to " +
+                ".env still restarts the server, but the server keeps those values: start 'voltis dev' again to " +
+                "apply one."
+            );
+        }
+    }
+
+    /**
      * Spawns one process and listens for its exit. The caller reports a
      * process that could not be spawned, since only the caller knows
      * what happens next.
@@ -407,7 +439,11 @@ export class DevelopmentSupervisor
 
         try
         {
-            spawnedProcess = this.spawner.spawn(argumentVector, this.options.basePath);
+            spawnedProcess = this.spawner.spawn(
+                argumentVector,
+                this.options.basePath,
+                this.options.processEnvironment.environment
+            );
         }
         catch (spawnError)
         {

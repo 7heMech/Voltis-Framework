@@ -13,6 +13,10 @@ Voltis relies on Bun's built-in `.env` loading — there is no custom loader. Bu
 3. `.env.${NODE_ENV}` (e.g. `.env.production`)
 4. `.env`
 
+A variable already set in the process's environment, by the shell or a process manager, wins over every file: Bun reads a file's value only for a variable the environment does not hold.
+
+Under [`voltis dev`](../console/dev.md#a-change-to-env), a change to `.env` restarts the server, which reads the env files afresh, and a variable set in the shell keeps its value.
+
 Recommended usage:
 
 - **`.env.example`** — committed. Lists every variable with safe placeholder values. Acts as documentation.
@@ -185,5 +189,6 @@ This is mainly useful when you genuinely want the raw environment variable. For 
 
 - [Configuration overview](./index.md) — `env()`, `config()` and the config tree these values feed.
 - [Loading sequence](./loading-sequence.md) — when the environment is validated during boot.
+- [`voltis dev` — A change to `.env`](../console/dev.md#a-change-to-env) — which values a server `dev` restarts reads, and why a value set in the shell keeps winning.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — where `.env` must live on a server, and the deployment checklist.
 - [Mail — Configuration](../mail/configuration.md) — the `MAIL_*` variables the shipped schema declares, and why an empty one fails the boot.

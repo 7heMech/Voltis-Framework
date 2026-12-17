@@ -18,18 +18,20 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * closed. A restart must answer the request in flight, and stopping
  * must leave no process running and none of `dev`'s or the server's
  * files behind. A run whose `storage/framework` is removed under it
- * stops, with its server, and says why. Real processes take real time,
- * so every case is slow-gated.
+ * stops, with its server, and says why. A change to `.env` reaches the
+ * restarted server, while a value set in the shell keeps winning over
+ * the file. Real processes take real time, so every case is slow-gated.
  */
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 const APPLICATION_ANNOUNCED = "The application is at ";
 const PROBE_MODULE = "modules/DevProbe/DevProbeModule.ts";
 
-/** The base app, with the probe module whose slow route a restart answers. */
+/** The base app, with the probe module whose slow route a restart answers, and the markers its env schema declares. */
 function composeDevApp(): Promise<string>
 {
     return DetachedServerAppFixture.compose({
+        "env.schema.ts": { copyFrom: FeatureFixtureComposer.overridePath("dev-app", "env.schema.ts") },
         [PROBE_MODULE]: { copyFrom: FeatureFixtureComposer.overridePath("dev-app", PROBE_MODULE) },
         "modules/DevProbe/Interface/Routes/dev-probe.routes.ts": {
             copyFrom: FeatureFixtureComposer.overridePath("dev-app", "modules/DevProbe/Interface/Routes/dev-probe.routes.ts"),
@@ -74,13 +76,32 @@ function isRunning(pid: number): boolean
     }
 }
 
-async function startDev(applicationRoot: string): Promise<SubprocessApp>
+async function startDev(applicationRoot: string, shellEnvironment: Readonly<Record<string, string>> = {}): Promise<SubprocessApp>
 {
     return await SubprocessApp.start(applicationRoot, {
         arguments: ["dev"],
+        env: shellEnvironment,
         readiness: { kind: "output", fragment: APPLICATION_ANNOUNCED },
         readyTimeoutMs: 20_000,
     });
+}
+
+/** The address `dev` printed for the server it restarted, read from its output. */
+function restartedAddressOf(dev: SubprocessApp): string
+{
+    const address = /The server is listening again at (http:\/\/\S+?), /u.exec(dev.standardOutput)?.[1];
+
+    if (address === undefined)
+    {
+        throw new Error(`dev printed no address for the restarted server:\n${dev.standardOutput}`);
+    }
+
+    return address;
+}
+
+async function envMarkersAt(address: string): Promise<unknown>
+{
+    return await (await fetch(new URL("/env-markers", address))).json();
 }
 
 describe("voltis dev, as a terminal runs it", () =>
@@ -110,12 +131,30 @@ describe("voltis dev, as a terminal runs it", () =>
 
         // The fixture asks for port 0, so the restarted server listens on a
         // port of its own, which dev names.
-        const restartedAddress = /The server is listening again at (http:\/\/\S+?), /u.exec(dev.standardOutput)?.[1] ?? "";
+        const restartedAddress = restartedAddressOf(dev);
 
         expect(serverPidOf(applicationRoot)).not.toBe(firstServerPid);
         expect(isRunning(firstServerPid)).toBe(false);
         expect(dev.standardOutput.split("Restarting the server...").length - 1).toBe(1);
         expect((await fetch(new URL("/hello", restartedAddress))).status).toBe(200);
+    }, 60_000);
+
+    slowTest("a change to .env reaches the restarted server, and a value set in the shell still wins over the file", async () =>
+    {
+        const applicationRoot = await composeDevApp();
+        const envFilePath = joinPath(applicationRoot, ".env");
+
+        writeFileSync(envFilePath, "DEV_PROBE_FILE_MARKER=first\nDEV_PROBE_SHELL_MARKER=from-file\n", "utf-8");
+
+        const dev = await startDev(applicationRoot, { DEV_PROBE_SHELL_MARKER: "from-shell" });
+
+        expect(await envMarkersAt(announcedAddressOf(dev))).toEqual({ fileMarker: "first", shellMarker: "from-shell" });
+
+        writeFileSync(envFilePath, "DEV_PROBE_FILE_MARKER=second\nDEV_PROBE_SHELL_MARKER=from-file-changed\n", "utf-8");
+        await dev.waitForStandardOutput("The server is listening again at", 20_000);
+
+        expect(await envMarkersAt(restartedAddressOf(dev))).toEqual({ fileMarker: "second", shellMarker: "from-shell" });
+        expect(dev.standardError).not.toContain("env files could not be read");
     }, 60_000);
 
     slowTest.each([
