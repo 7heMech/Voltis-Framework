@@ -187,12 +187,12 @@ export class SecurityHeaderStamper
             return context.cspNonce;
         };
 
-        this.applyPolicy(
-            response.headers,
-            context.request.secure(),
-            readRequestNonce,
-            frontEndDevelopmentServerOrigin
-        );
+        // HSTS is the one header that depends on whether the request was
+        // secure, and working that out parses the request's URL and its
+        // peer's address, so it is done only when HSTS can be sent.
+        const isSecure = this.policy.hsts !== null && context.request.secure();
+
+        this.applyPolicy(response.headers, isSecure, readRequestNonce, frontEndDevelopmentServerOrigin);
     }
 
     /**

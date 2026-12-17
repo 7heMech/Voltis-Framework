@@ -8,6 +8,7 @@ export class MiddlewareGlobalRegistry
 {
     private readonly beforeMiddlewareReferences: MiddlewareReference[] = [];
     private readonly afterMiddlewareReferences: MiddlewareReference[] = [];
+    private registeredMiddlewareCount: number = 0;
 
     public registerBeforeMiddleware(...middlewareReferences: MiddlewareReference[]): this
     {
@@ -15,6 +16,7 @@ export class MiddlewareGlobalRegistry
         {
             this.ensureMiddlewareIsNotAlreadyRegistered(middlewareReference);
             this.beforeMiddlewareReferences.push(middlewareReference);
+            this.registeredMiddlewareCount++;
         }
 
         return this;
@@ -26,9 +28,20 @@ export class MiddlewareGlobalRegistry
         {
             this.ensureMiddlewareIsNotAlreadyRegistered(middlewareReference);
             this.afterMiddlewareReferences.push(middlewareReference);
+            this.registeredMiddlewareCount++;
         }
 
         return this;
+    }
+
+    /**
+     * How many middleware have been registered, before and after together.
+     * It only ever grows, so a stack built from this registry is still
+     * current while the count is the one it was built at.
+     */
+    public get registrationCount(): number
+    {
+        return this.registeredMiddlewareCount;
     }
 
     public get beforeMiddleware(): readonly MiddlewareReference[]

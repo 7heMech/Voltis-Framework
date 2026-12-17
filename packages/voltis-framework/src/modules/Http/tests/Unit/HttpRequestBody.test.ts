@@ -562,6 +562,35 @@ describe("HttpRequestBody", () =>
             expect(text.charCodeAt(0)).not.toBe(0xFEFF);
         });
 
+        test("every body is decoded on its own: a body cut off mid-character leaves nothing behind for the next body", async () =>
+        {
+            // One decoder serves every body. 0xC3 opens a two-byte "é" and
+            // 0xA9 completes it, so if the first body's unfinished 0xC3 were
+            // kept, the second body's lone 0xA9 would decode as "é" instead of
+            // being refused as the malformed body it is.
+            const cutOffBody = new HttpRequestBody(createRawRequest(new Uint8Array([0x61, 0xC3]), "text/plain"));
+            const loneContinuationBody = new HttpRequestBody(createRawRequest(new Uint8Array([0xA9]), "text/plain"));
+            const wellFormedBody = new HttpRequestBody(createRawRequest(new TextEncoder().encode("café"), "text/plain"));
+
+            const cutOffCaught = await captureRejection(cutOffBody.text());
+            const loneContinuationCaught = await captureRejection(loneContinuationBody.text());
+
+            expect(cutOffCaught).toBeInstanceOf(MalformedBodyException);
+            expect(loneContinuationCaught).toBeInstanceOf(MalformedBodyException);
+            expect((loneContinuationCaught as MalformedBodyException).message).toBe("The request body is not valid UTF-8.");
+            expect(await wellFormedBody.text()).toBe("café");
+        });
+
+        test("each body's leading BOM is consumed, not only the first body's", async () =>
+        {
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const firstBody = new HttpRequestBody(createRawRequest(new Uint8Array([...bom, 0x61]), "text/plain"));
+            const secondBody = new HttpRequestBody(createRawRequest(new Uint8Array([...bom, 0x62]), "text/plain"));
+
+            expect(await firstBody.text()).toBe("a");
+            expect(await secondBody.text()).toBe("b");
+        });
+
         test("Regression: a strict-decode rejection memoises with the text promise — a second read rethrows the same typed error", async () =>
         {
             // The decode rejection is cached on the text promise like the parse
