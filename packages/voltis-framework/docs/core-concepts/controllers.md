@@ -312,9 +312,9 @@ public override async boot(container: ServiceContainer): Promise<void>
 ```
 
 ```typescript
-// Interface/Routes/calendar.routes.ts
+// modules/Calendar/Interface/Routes/calendar.routes.ts
 import type { Router } from "voltis/http";
-import { CalendarController } from "../Controllers/CalendarController";
+import { CalendarController } from "@modules/Calendar/Interface/Controllers/CalendarController";
 
 export function registerCalendarRoutes(router: Router): void
 {
