@@ -33,7 +33,7 @@
     },
     "packages/voltis-framework": {
       "name": "voltis",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "bin": {
         "voltis": "./bin/voltis.ts",
       },
