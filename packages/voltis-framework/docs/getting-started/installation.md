@@ -91,7 +91,7 @@ A new app carries `AGENTS.md` and `CLAUDE.md`, which point an AI coding agent to
 Voltis follows [Semantic Versioning](https://semver.org). While its version is `0.x`, a minor release (`0.1` to `0.2`) may change an API in a way that breaks an app, and a patch release (`0.1.2` to `0.1.3`) never does.
 
 - **A patch release** is taken with `bun update voltis`, within the range the app's `package.json` names.
-- **A new minor release** is a change you make on purpose: set the range to the new minor in `package.json` (`"voltis": "~0.2.0"`), run `bun install`, and read the release's notes on the GitHub releases page for what changed. Check the app's Bun against the range the new version supports ([The Bun version](./running-your-app.md#the-bun-version)).
+- **A new minor release** is a change you make on purpose: set the range to the new minor in `package.json` (`"voltis": "~0.2.0"`), run `bun install`, and read the release's notes on the [GitHub releases page](https://github.com/PointOneLabs/Voltis-Framework/releases) for what changed. Check the app's Bun against the range the new version supports ([The Bun version](./running-your-app.md#the-bun-version)).
 - **`create-voltis` follows the framework's minor releases,** so `bun create voltis` always makes an app on the newest minor.
 - **A new app's Vue, Vite and TypeScript packages are pinned** to the versions Voltis is tested with, listed in [The front end — Supported versions](../frontend/index.md#supported-versions). Check that list before changing one.
 
