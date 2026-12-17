@@ -10,8 +10,8 @@ import { CapturedConsoleStreams } from "#voltis/modules/Testing/Internal/Console
 /**
  * ConsoleIo write-side coverage: the synchronous write verbs, their
  * stream targeting (noise on stdout, warnings/failures on stderr),
- * verbosity and quiet gating, ANSI resolution at construction, and the
- * state getters. The async lazy-library surface (prompts, spinners,
+ * verbosity and quiet gating, ANSI resolution at construction, the
+ * state getters, and the terminal width a box is kept within. The async lazy-library surface (prompts, spinners,
  * progress, tasks, banner) is intentionally out of scope here.
  */
 const ANSI_ESCAPE = String.fromCharCode(0x1b);
@@ -607,6 +607,57 @@ describe("ConsoleIo", () => {
 
             // …and the palette's own styling escapes still wrap the line.
             expect(captured.stderr().includes("\u001B")).toBe(true);
+        });
+    });
+
+    describe("box — kept within the terminal's width", () => {
+        const longValue = "Could not establish a database connection to postgres://voltis@localhost:5432/voltis_dev";
+
+        function boxLineWidthsOf(captured: CapturedConsoleStreams): number[]
+        {
+            return captured.stdout().trimEnd().split("\n").map((boxLine) => Bun.stringWidth(boxLine));
+        }
+
+        test("a terminal's width keeps every line of the box within it", () => {
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true, stdoutColumns: 40 });
+
+            createIo({}, captured).box("Voltis", [{ label: "Database", value: longValue }]);
+
+            expect(Math.max(...boxLineWidthsOf(captured))).toBeLessThanOrEqual(40);
+            expect(new Set(boxLineWidthsOf(captured)).size).toBe(1);
+        });
+
+        test("output that is not a terminal gets the box at its content's width, even when the stream reports a width", () => {
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: false, stdoutColumns: 40 });
+
+            createIo({}, captured).box("Voltis", [{ label: "Database", value: longValue }]);
+
+            expect(captured.stdout()).toContain(longValue);
+            expect(Math.max(...boxLineWidthsOf(captured))).toBeGreaterThan(40);
+        });
+
+        test("a terminal that reports no width gets the box at its content's width", () => {
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
+
+            createIo({}, captured).box("Voltis", [{ label: "Database", value: longValue }]);
+
+            expect(captured.stdout()).toContain(longValue);
+        });
+
+        test("the width is read at each box, so a terminal resized between two boxes is followed", () => {
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true, stdoutColumns: 40 });
+            const io = createIo({}, captured);
+
+            io.box(null, [longValue]);
+            const firstBoxWidth = boxLineWidthsOf(captured)[0] ?? 0;
+
+            Object.defineProperty(captured.streams.stdout, "columns", { value: 60, configurable: true, writable: true });
+            io.box(null, [longValue]);
+            const secondBoxWidth = boxLineWidthsOf(captured).at(-1) ?? 0;
+
+            expect(firstBoxWidth).toBeLessThanOrEqual(40);
+            expect(secondBoxWidth).toBeGreaterThan(40);
+            expect(secondBoxWidth).toBeLessThanOrEqual(60);
         });
     });
 

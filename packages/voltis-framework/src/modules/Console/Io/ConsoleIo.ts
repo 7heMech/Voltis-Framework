@@ -57,6 +57,10 @@ export class ConsoleIo
     public static readonly displayName: string = "ConsoleIo";
 
     private readonly outputStream: OutputStream;
+
+    /** Standard output itself, read for the terminal's width each time a box is drawn, since a terminal can be resized. */
+    private readonly standardOutput: NodeJS.WriteStream;
+
     private readonly palette: StylePalette;
     private readonly prompter: ConsolePrompter;
     private readonly boxRenderer: BoxRenderer;
@@ -81,6 +85,7 @@ export class ConsoleIo
             && resolvedStreams.stdout.isTTY === true;
 
         this.outputStream = new OutputStream(this.verbosityLevel, resolvedStreams.stdout, resolvedStreams.stderr);
+        this.standardOutput = resolvedStreams.stdout;
         this.palette = new StylePalette(this.ansiEnabledValue);
         this.prompter = new ConsolePrompter(this.interactiveEnabled, (warningText) => this.warn(warningText));
         this.boxRenderer = new BoxRenderer(this.palette);
@@ -320,9 +325,15 @@ export class ConsoleIo
         this.outputStream.toStdout(this.tableRenderer.render(headers, rows, options));
     }
 
+    /**
+     * A box around `lines`, kept within the terminal's width: a line too
+     * long for it is wrapped onto the rows below. Written to anything but
+     * a terminal, such as a file, where nothing wraps a long line, the box
+     * is drawn at its content's width.
+     */
     public box(title: string | null, lines: readonly BoxLine[]): void
     {
-        this.outputStream.toStdout(this.boxRenderer.render(title, lines));
+        this.outputStream.toStdout(this.boxRenderer.render(title, lines, this.terminalWidth()));
     }
 
     /** The figlet framework banner (lazy import; silently skipped when unavailable or quiet). */
@@ -410,5 +421,21 @@ export class ConsoleIo
         }
 
         return stdout.isTTY === true;
+    }
+
+    /**
+     * The terminal's width in columns, or `null` when standard output is
+     * not a terminal, or is one that reports no width.
+     */
+    private terminalWidth(): number | null
+    {
+        const columns: unknown = this.standardOutput.columns;
+
+        if (this.standardOutput.isTTY !== true || typeof columns !== "number")
+        {
+            return null;
+        }
+
+        return Number.isSafeInteger(columns) && columns > 0 ? columns : null;
     }
 }

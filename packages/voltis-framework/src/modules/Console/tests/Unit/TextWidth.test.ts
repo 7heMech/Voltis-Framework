@@ -3,16 +3,21 @@ import { describe, expect, test } from "bun:test";
 import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
 
 /**
- * Terminal-column measurement, padding, and truncation. The whole
- * point of `TextWidth` is that `.length` counts UTF-16 code units,
- * not columns — so these cases probe exactly the inputs where the two
- * measures disagree: ANSI escapes, emoji, wide CJK glyphs, and
- * combining marks.
+ * Terminal-column measurement, padding, truncation and wrapping. The
+ * whole point of `TextWidth` is that `.length` counts UTF-16 code
+ * units, not columns — so these cases probe exactly the inputs where
+ * the two measures disagree: ANSI escapes, emoji, wide CJK glyphs, and
+ * combining marks. Wrapping keeps a box inside the terminal, so every
+ * wrapped line must fit its width and no character may be split.
  */
 
 // U+0301 COMBINING ACUTE ACCENT, built via fromCharCode so the test
 // source stays plain ASCII rather than embedding an invisible mark.
 const combiningAcute = String.fromCharCode(0x0301);
+
+// A family emoji: three people joined by U+200D ZERO WIDTH JOINER, one
+// character two columns wide, built from code points for the same reason.
+const familyEmoji = String.fromCodePoint(0x1F469, 0x200D, 0x1F469, 0x200D, 0x1F467);
 
 function containsLoneSurrogate(text: string): boolean
 {
@@ -188,6 +193,83 @@ describe("TextWidth", () => {
             // A 0-column budget still yields the bare marker: the marker is
             // never dropped, so the result width (1) is the achievable floor.
             expect(TextWidth.truncate("abcdef", 0)).toBe("…");
+        });
+    });
+
+    describe("wrap — lines no wider than a limit", () => {
+        test("text that fits is its own one line, unchanged", () => {
+            expect(TextWidth.wrap("fits exactly", 12)).toEqual(["fits exactly"]);
+        });
+
+        test("the empty string is one empty line, so a box's spacer row survives", () => {
+            expect(TextWidth.wrap("", 5)).toEqual([""]);
+        });
+
+        test("breaks at spaces, dropping the spaces at each break, and keeps every line within the limit", () => {
+            const wrapped = TextWidth.wrap("one two three four five six seven", 13);
+
+            expect(wrapped).toEqual(["one two three", "four five six", "seven"]);
+
+            for (const wrappedLine of wrapped)
+            {
+                expect(TextWidth.of(wrappedLine)).toBeLessThanOrEqual(13);
+            }
+        });
+
+        test("a run of spaces inside a line is kept, and one at a break is dropped", () => {
+            expect(TextWidth.wrap("ab  cd   efgh", 6)).toEqual(["ab  cd", "efgh"]);
+            expect(TextWidth.wrap("ab  cdefgh", 6)).toEqual(["ab", "cdefgh"]);
+        });
+
+        test("text of only spaces, wider than the limit, is one empty line", () => {
+            expect(TextWidth.wrap("        ", 3)).toEqual([""]);
+        });
+
+        test("a word wider than the limit is broken between characters, and the pieces join back to the word", () => {
+            const address = "postgres://voltis@localhost:5432/voltis_dev";
+            const wrapped = TextWidth.wrap(`to ${address} now`, 16);
+
+            expect(wrapped).toEqual(["to", "postgres://volti", "s@localhost:5432", "/voltis_dev now"]);
+            expect(wrapped.slice(1, 3).join("") + "/voltis_dev").toBe(address);
+        });
+
+        test("a wide CJK glyph counts as two columns, and is never split", () => {
+            expect(TextWidth.wrap("漢字漢字漢", 5)).toEqual(["漢字", "漢字", "漢"]);
+        });
+
+        test("a character wider than the limit has a line to itself rather than being split or lost", () => {
+            expect(TextWidth.wrap("漢字", 1)).toEqual(["漢", "字"]);
+        });
+
+        test("an emoji sequence wider than the limit has a line to itself, its joined parts never parted", () => {
+            expect(TextWidth.wrap(familyEmoji.repeat(2), 1)).toEqual([familyEmoji, familyEmoji]);
+        });
+
+        test("an emoji sequence joined by zero-width joiners stays whole, and no piece holds a lone surrogate", () => {
+            const wrapped = TextWidth.wrap(familyEmoji.repeat(3), 3);
+
+            expect(wrapped).toEqual([familyEmoji, familyEmoji, familyEmoji]);
+
+            for (const wrappedLine of wrapped)
+            {
+                expect(containsLoneSurrogate(wrappedLine)).toBe(false);
+            }
+        });
+
+        test("a letter stays with its combining accent: no piece starts with the accent alone", () => {
+            const accented = `e${combiningAcute}`;
+            const wrapped = TextWidth.wrap(accented.repeat(7), 3);
+
+            expect(wrapped).toEqual([accented.repeat(3), accented.repeat(3), accented]);
+
+            for (const wrappedLine of wrapped)
+            {
+                expect(wrappedLine.startsWith(combiningAcute)).toBe(false);
+            }
+        });
+
+        test("emoji two columns wide are measured as two when breaking a word", () => {
+            expect(TextWidth.wrap("🙂🙂🙂🙂🙂", 4)).toEqual(["🙂🙂", "🙂🙂", "🙂"]);
         });
     });
 });

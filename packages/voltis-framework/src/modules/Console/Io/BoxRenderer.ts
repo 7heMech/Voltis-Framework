@@ -1,6 +1,7 @@
 import { BoxDrawingCharacters } from "#voltis/modules/Console/Io/BoxDrawingCharacters";
 import type { StylePalette } from "#voltis/modules/Console/Io/StylePalette";
 import { TextWidth } from "#voltis/modules/Console/Io/TextWidth";
+import type { BoxRow } from "#voltis/modules/Console/Io/Types/BoxRow";
 
 /**
  * A box content line: a verbatim string, or a `{ label, value }` pair
@@ -28,12 +29,31 @@ export type BoxLine =
  * All measurement goes through `TextWidth`, so user-supplied values
  * containing wide glyphs or emoji keep the frame aligned. Styling is
  * applied after measurement — escapes never distort the width maths.
+ *
+ * Given a maximum width, the box is kept within it: a line too long for
+ * it is wrapped onto the rows below, and a value's rows start under the
+ * value column. A line is never wrapped narrower than
+ * {@link MINIMUM_WRAP_WIDTH}, so in a terminal too narrow for that the
+ * box is wider than the terminal. A line that carries its own styling is
+ * drawn whole, since a break could fall inside its escape codes.
  */
 export class BoxRenderer
 {
     public static readonly displayName: string = "BoxRenderer";
 
     private static readonly INNER_PADDING = 3;
+
+    /** The columns between the widest label and the value column. */
+    private static readonly LABEL_GAP = 3;
+
+    /** The columns a box takes beyond its content: a border and the padding on each side. */
+    private static readonly FRAME_WIDTH = 2 + BoxRenderer.INNER_PADDING * 2;
+
+    /** The narrowest a line or a value is wrapped to, however narrow the box must be. */
+    private static readonly MINIMUM_WRAP_WIDTH = 20;
+
+    /** The character every escape code starts with, which marks a line that carries its own styling. */
+    private static readonly ESCAPE_CHARACTER = "\x1B";
 
     private readonly palette: StylePalette;
 
@@ -42,23 +62,25 @@ export class BoxRenderer
         this.palette = palette;
     }
 
-    public render(title: string | null, lines: readonly BoxLine[]): string
+    /**
+     * The box, kept within `maximumWidth` columns, or drawn at its
+     * content's width when it is `null`.
+     */
+    public render(title: string | null, lines: readonly BoxLine[], maximumWidth: number | null): string
     {
         const labelColumnWidth = this.widestLabelWidth(lines);
-        const plainRows = lines.map((line) => this.composePlainRow(line, labelColumnWidth));
-        const innerWidth = this.resolveInnerWidth(title, plainRows);
+        const contentWidthLimit = maximumWidth === null ? null : maximumWidth - BoxRenderer.FRAME_WIDTH;
+        const rows = lines.flatMap((line) => this.composeRows(line, labelColumnWidth, contentWidthLimit));
+        const innerWidth = this.resolveInnerWidth(title, rows);
 
         const renderedRows: string[] = [];
 
         renderedRows.push(this.composeTopBorder(title, innerWidth));
         renderedRows.push(this.composeContentRow("", innerWidth));
 
-        for (let rowIndex = 0; rowIndex < plainRows.length; rowIndex += 1)
+        for (const row of rows)
         {
-            const plainRow = plainRows[rowIndex] as string;
-            const styledRow = this.composeStyledRow(lines[rowIndex] as BoxLine, labelColumnWidth);
-
-            renderedRows.push(this.composeContentRow(styledRow, innerWidth, TextWidth.of(plainRow)));
+            renderedRows.push(this.composeContentRow(row.styled, innerWidth, TextWidth.of(row.plain)));
         }
 
         renderedRows.push(this.composeContentRow("", innerWidth));
@@ -84,33 +106,57 @@ export class BoxRenderer
         return widest;
     }
 
-    private composePlainRow(line: BoxLine, labelColumnWidth: number): string
+    /**
+     * The rows one line is drawn as: one, or more when it is wrapped to
+     * `contentWidthLimit`. A value's first row carries its label, and the
+     * rows after it start under the value column.
+     */
+    private composeRows(line: BoxLine, labelColumnWidth: number, contentWidthLimit: number | null): BoxRow[]
     {
         if (typeof line === "string")
         {
-            return line;
+            return this.wrapToLimit(line, contentWidthLimit).map((piece) =>
+            {
+                return { plain: piece, styled: piece };
+            });
         }
 
-        return `${TextWidth.padEnd(line.label, labelColumnWidth + 3)}${line.value}`;
-    }
+        const labelCell = TextWidth.padEnd(line.label, labelColumnWidth + BoxRenderer.LABEL_GAP);
+        const continuationCell = " ".repeat(TextWidth.of(labelCell));
+        const valueWidthLimit = contentWidthLimit === null ? null : contentWidthLimit - TextWidth.of(labelCell);
 
-    private composeStyledRow(line: BoxLine, labelColumnWidth: number): string
-    {
-        if (typeof line === "string")
+        return this.wrapToLimit(line.value, valueWidthLimit).map((piece, pieceIndex) =>
         {
-            return line;
-        }
+            const isFirstRow = pieceIndex === 0;
+            const leadingCell = isFirstRow ? labelCell : continuationCell;
+            const styledLeadingCell = isFirstRow ? this.palette.muted(labelCell) : continuationCell;
 
-        return `${this.palette.muted(TextWidth.padEnd(line.label, labelColumnWidth + 3))}${this.palette.bold(line.value)}`;
+            return { plain: `${leadingCell}${piece}`, styled: `${styledLeadingCell}${this.palette.bold(piece)}` };
+        });
     }
 
-    private resolveInnerWidth(title: string | null, plainRows: readonly string[]): number
+    /**
+     * `text` wrapped to `widthLimit`, but never narrower than
+     * {@link MINIMUM_WRAP_WIDTH}. Text is left whole when there is no
+     * limit, or when it carries its own styling.
+     */
+    private wrapToLimit(text: string, widthLimit: number | null): string[]
+    {
+        if (widthLimit === null || text.includes(BoxRenderer.ESCAPE_CHARACTER))
+        {
+            return [text];
+        }
+
+        return TextWidth.wrap(text, Math.max(widthLimit, BoxRenderer.MINIMUM_WRAP_WIDTH));
+    }
+
+    private resolveInnerWidth(title: string | null, rows: readonly BoxRow[]): number
     {
         let widestContent = 0;
 
-        for (const plainRow of plainRows)
+        for (const row of rows)
         {
-            widestContent = Math.max(widestContent, TextWidth.of(plainRow));
+            widestContent = Math.max(widestContent, TextWidth.of(row.plain));
         }
 
         const contentWidth = widestContent + BoxRenderer.INNER_PADDING * 2;

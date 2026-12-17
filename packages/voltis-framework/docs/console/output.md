@@ -102,6 +102,8 @@ this.io.box('Deploy summary', [
 ]);
 ```
 
+A box is kept within the terminal's width. A line too long for it, such as an error message, wraps onto the rows below, breaking at spaces, and a value's rows start under the value column. A word too long for a row, such as an address, is broken between two characters. Text is never wrapped narrower than twenty columns, so in a terminal too narrow for that the box is wider than the terminal. Written anywhere but a terminal, such as a file, a box is drawn at its content's width, since nothing there wraps a long line. A line that carries its own styling, from `this.io.styles`, is drawn whole, since a break could fall inside its escape codes.
+
 ## Spinners, progress bars, and task lists
 
 Three animated components, all with the same degradation contract — see [Degradation](#degradation) below.
