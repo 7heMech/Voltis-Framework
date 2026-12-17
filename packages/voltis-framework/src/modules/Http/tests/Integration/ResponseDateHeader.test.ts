@@ -16,11 +16,13 @@ import { createTestServiceContainer } from "#voltis/modules/Testing/Internal/Con
  * and so the value is captured at response finalisation time rather
  * than at request entry time.
  *
- * The stamp goes through `Clock.now().toHttpDate()` so tests can
- * freeze the clock to assert on the exact header value. Userland
- * intent always wins — a handler that sets `Date` explicitly keeps
- * its value (the spec MUST is satisfied as long as *a* Date header
- * is on the wire).
+ * The stamp reads `Clock.now()` so tests can freeze the clock to
+ * assert on the exact header value. The kernel formats the value once
+ * a second and reuses it within that second, so one case answers
+ * several requests on one kernel with the clock moved between them,
+ * forwards and back. Userland intent always wins — a handler that sets
+ * `Date` explicitly keeps its value (the spec MUST is satisfied as
+ * long as *a* Date header is on the wire).
  */
 
 const FROZEN_INSTANT_ISO = "2024-06-15T12:00:00Z";
@@ -179,5 +181,34 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
         const response = await httpKernel.handle(createRequestContext("/slow"));
 
         expect(response.headers.get("Date")).toBe(handlerCompletionImf);
+    });
+
+    test("one kernel's Date follows the clock from response to response, within a second, into the next and back", async () =>
+    {
+        // The kernel keeps the value it formatted for the current second.
+        // A value kept past its second would send every later response
+        // the time of an earlier one, so each request here moves the
+        // clock first and reads the header the same kernel stamps.
+        const router = new Router();
+        const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+        const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+        router.get("/resource", (context) => {
+            return context.response.text("ok");
+        });
+        router.compile(createTestServiceContainer());
+
+        const stampedDateAt = async (instantIso: string): Promise<string | null> =>
+        {
+            Clock.bind(new FrozenClock(Instant.fromIso(instantIso)));
+            const response = await httpKernel.handle(createRequestContext("/resource"));
+
+            return response.headers.get("Date");
+        };
+
+        expect(await stampedDateAt("2024-06-15T12:00:00.100Z")).toBe("Sat, 15 Jun 2024 12:00:00 GMT");
+        expect(await stampedDateAt("2024-06-15T12:00:00.900Z")).toBe("Sat, 15 Jun 2024 12:00:00 GMT");
+        expect(await stampedDateAt("2024-06-15T12:00:01.000Z")).toBe("Sat, 15 Jun 2024 12:00:01 GMT");
+        expect(await stampedDateAt("2024-06-15T11:59:59.999Z")).toBe("Sat, 15 Jun 2024 11:59:59 GMT");
     });
 });

@@ -991,6 +991,16 @@ export class HttpResponse
     }
 
     /**
+     * Whether any cookie is queued on this response. Framework wiring, as
+     * {@link queuedCookies} is: the kernel reads it to skip the cookie
+     * flush on a response that writes none.
+     */
+    public hasQueuedCookies(): boolean
+    {
+        return this.cookieJar.size > 0;
+    }
+
+    /**
      * Reset all response state back to defaults.
      * Called before sending an error response to prevent partial handler state
      * (headers, body, status) from leaking into the error response. The one

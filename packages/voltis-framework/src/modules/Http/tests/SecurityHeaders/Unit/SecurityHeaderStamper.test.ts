@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { SecurityHeadersConfigurationNormaliser } from "#voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 import { RouteSecurityHeadersMode } from "#voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
@@ -197,6 +197,27 @@ describe("SecurityHeaderStamper", () => {
             stamper.stampResponse(context, context.response);
 
             expect(context.request.secure()).toBe(false);
+            expectDefaultHeadersStamped(context.response.headers);
+            expect(context.response.headers.has(HSTS_HEADER_NAME)).toBe(false);
+        });
+
+        test("a policy without HSTS never asks whether the request was secure — the answer parses the URL and the peer's address for nothing", () => {
+            const context = createRequestContext("/no-hsts");
+            const secureSpy = spyOn(context.request, "secure");
+
+            createDefaultStamper().stampResponse(context, context.response);
+
+            expect(secureSpy).not.toHaveBeenCalled();
+            expectDefaultHeadersStamped(context.response.headers);
+        });
+
+        test("a policy with HSTS asks whether the request was secure, and an insecure request still gets no Strict-Transport-Security", () => {
+            const context = testContext(new Request("http://voltis.test/plain"));
+            const secureSpy = spyOn(context.request, "secure");
+
+            createHstsEnabledStamper().stampResponse(context, context.response);
+
+            expect(secureSpy).toHaveBeenCalledTimes(1);
             expectDefaultHeadersStamped(context.response.headers);
             expect(context.response.headers.has(HSTS_HEADER_NAME)).toBe(false);
         });

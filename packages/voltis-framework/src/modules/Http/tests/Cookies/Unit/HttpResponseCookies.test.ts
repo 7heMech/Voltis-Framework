@@ -7,7 +7,7 @@ import { InvalidCookieNameError } from "#voltis/modules/Http/Cookies/Errors/Inva
 import { HttpStatus } from "#voltis/modules/Http/Enums/HttpStatus";
 
 // Unit coverage for HttpResponse's cookie surface — the pure queue behaviour
-// only (cookie / expireCookie / queuedCookies / reset). No encryption, signing,
+// only (cookie / expireCookie / queuedCookies / hasQueuedCookies / reset). No encryption, signing,
 // or Set-Cookie serialisation is exercised here: those belong to the
 // CookieManager / serializer suites. The contract under test is purely "what
 // ends up in the response's queue, in what order, with which attributes".
@@ -571,6 +571,35 @@ describe("HttpResponse cookie queue", () =>
             const response = new HttpResponse();
 
             expect(response.cookie("session", "abc123").reset()).toBe(response);
+        });
+    });
+
+    describe("hasQueuedCookies() — whether the kernel has any cookie to flush", () =>
+    {
+        // The kernel skips the cookie flush when this is false, so a false
+        // answer on a response with a queued cookie would drop that cookie.
+        test("is false on a new response, which has nothing to write", () =>
+        {
+            expect(new HttpResponse().hasQueuedCookies()).toBe(false);
+        });
+
+        test("is true once a cookie is queued, and once an expiring cookie is queued", () =>
+        {
+            const withCookie = new HttpResponse().cookie("theme", "dark");
+            const withExpiry = new HttpResponse().expireCookie("theme");
+
+            expect(withCookie.hasQueuedCookies()).toBe(true);
+            expect(withExpiry.hasQueuedCookies()).toBe(true);
+        });
+
+        test("is false again after reset() discards the queue", () =>
+        {
+            const response = new HttpResponse().cookie("theme", "dark");
+
+            response.reset();
+
+            expect(response.hasQueuedCookies()).toBe(false);
+            expect(response.queuedCookies()).toHaveLength(0);
         });
     });
 

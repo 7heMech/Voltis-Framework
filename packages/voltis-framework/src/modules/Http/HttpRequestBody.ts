@@ -68,9 +68,23 @@ type BodyConsumptionMode = "none" | "buffered" | "streamed";
  */
 export class HttpRequestBody
 {
+    /**
+     * Strict UTF-8. `fatal` makes `decode()` throw on any byte sequence
+     * that is not well-formed UTF-8 instead of silently substituting
+     * U+FFFD replacement characters — a malformed body is the client's
+     * error and must surface as a 400, never flow on as corrupted text
+     * into handlers, validation, or storage. The default `ignoreBOM: false`
+     * is kept deliberately: a leading UTF-8 BOM is itself valid UTF-8 and is
+     * consumed (not left in the decoded string and not treated as malformed).
+     *
+     * One decoder serves every body: a `decode()` call without
+     * `{ stream: true }` decodes its bytes whole and keeps nothing for the
+     * next call, a failed one included.
+     */
+    private static readonly strictUtf8Decoder: TextDecoder = new TextDecoder("utf-8", { fatal: true });
+
     private readonly originalRequest: Request;
     private readonly jsonBodyShapeGuard: JsonBodyShapeGuard;
-    private readonly textDecoder: TextDecoder;
     private consumptionMode: BodyConsumptionMode;
     private maxBytes: number | null;
     // The composed input-transform runner armed by the kernel before the handler
@@ -93,14 +107,6 @@ export class HttpRequestBody
     {
         this.originalRequest = originalRequest;
         this.jsonBodyShapeGuard = jsonBodyShapeGuard;
-        // Strict UTF-8. `fatal` makes `decode()` throw on any byte sequence
-        // that is not well-formed UTF-8 instead of silently substituting
-        // U+FFFD replacement characters — a malformed body is the client's
-        // error and must surface as a 400, never flow on as corrupted text
-        // into handlers, validation, or storage. The default `ignoreBOM: false`
-        // is kept deliberately: a leading UTF-8 BOM is itself valid UTF-8 and is
-        // consumed (not left in the decoded string and not treated as malformed).
-        this.textDecoder = new TextDecoder("utf-8", { fatal: true });
         this.consumptionMode = "none";
         this.maxBytes = null;
         this.inputTransformRunner = null;
@@ -417,7 +423,7 @@ export class HttpRequestBody
 
         try
         {
-            return this.textDecoder.decode(bodyBytes);
+            return HttpRequestBody.strictUtf8Decoder.decode(bodyBytes);
         }
         catch (error)
         {

@@ -34,6 +34,6 @@ export class ContentSecurityPolicyNonce
     {
         const randomBytes = crypto.getRandomValues(new Uint8Array(ContentSecurityPolicyNonce.BYTE_LENGTH));
 
-        return Buffer.from(randomBytes).toString("base64");
+        return randomBytes.toBase64();
     }
 }

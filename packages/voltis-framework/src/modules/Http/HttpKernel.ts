@@ -50,6 +50,7 @@ import { asResolvedMiddlewareIdentity } from "#voltis/modules/Http/Routing/Helpe
 import { RequestBodyLimitGuard } from "#voltis/modules/Http/RequestBodyLimitGuard";
 import { CookieManager } from "#voltis/modules/Http/Cookies/CookieManager";
 import { CacheHeaderGuard } from "#voltis/modules/Http/Headers/CacheHeaderGuard";
+import { DateHeaderValueCache } from "#voltis/modules/Http/Headers/DateHeaderValueCache";
 import type { RequestSessionBinding } from "#voltis/modules/Http/Session/Contracts/RequestSessionBinding";
 import type { RequestEnding } from "#voltis/modules/Http/Session/Types/RequestEnding";
 import { SecurityHeaderStamper } from "#voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -154,6 +155,7 @@ export class HttpKernel
     private readonly requestIdPolicy: RequestIdPolicy;
     private readonly sessionBinding: RequestSessionBinding | null;
     private readonly cacheHeaderGuard: CacheHeaderGuard;
+    private readonly dateHeaderValueCache: DateHeaderValueCache;
     private readonly publicFileIndex: PublicFileIndex;
     private readonly publicFileResponder: PublicFileResponder;
     // Asked, for each response, where a running Vite development server
@@ -192,6 +194,7 @@ export class HttpKernel
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
         this.sessionBinding = options.sessionBinding ?? null;
         this.cacheHeaderGuard = new CacheHeaderGuard();
+        this.dateHeaderValueCache = new DateHeaderValueCache();
         this.publicFileIndex = options.publicFileIndex ?? PublicFileIndex.empty();
         this.publicFileResponder = new PublicFileResponder();
         this.viewRenderer = options.viewRenderer ?? null;
@@ -999,15 +1002,24 @@ export class HttpKernel
 
         // First, so the session's cookie is in the jar the flush below writes.
         // Every error path resets the response before it gets here, so the
-        // cookie is queued after the reset, never wiped by it.
-        await this.finaliseSession(context, finalResponse, requestEnding, scopeOutcomeRecorder);
+        // cookie is queued after the reset, never wiped by it. Skipped, with
+        // its await, on a kernel with no session.
+        if (this.sessionBinding !== null)
+        {
+            await this.finaliseSession(context, finalResponse, requestEnding, scopeOutcomeRecorder);
+        }
 
         // Flush queued cookies BEFORE the Date stamp and the HEAD branch, so a
         // Set-Cookie header rides even a HEAD or error response. This is the
         // single terminating point both the success and error paths funnel
         // through — Set-Cookie is emitted exactly once and is invisible to
-        // userland, rather than a registrable (skippable) middleware.
-        await this.flushCookies(context, finalResponse, requestEnding, scopeOutcomeRecorder);
+        // userland, rather than a registrable (skippable) middleware. Skipped,
+        // with its await, when no cookie is queued, since the flush writes
+        // only the queued cookies.
+        if (context.response.hasQueuedCookies())
+        {
+            await this.flushCookies(context, finalResponse, requestEnding, scopeOutcomeRecorder);
+        }
 
         this.stampDateHeader(finalResponse);
         this.stampRequestIdHeader(context, finalResponse);
@@ -1224,7 +1236,7 @@ export class HttpKernel
             return;
         }
 
-        response.headers.set("Date", Clock.now().toHttpDate());
+        response.headers.set("Date", this.dateHeaderValueCache.valueAt(Clock.now()));
     }
 
     /**
