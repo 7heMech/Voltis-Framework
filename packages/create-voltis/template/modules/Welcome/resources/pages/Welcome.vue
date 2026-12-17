@@ -11,8 +11,9 @@ import { client } from '@shared/resources/client';
  * your app's own home page.
  */
 
-// Where the documentation is, opened in a tab of its own so the app stays open.
+// The framework's documentation and its source, each opened in a tab of its own so the app stays open.
 const documentationUrl = 'https://voltis.io/docs';
+const repositoryUrl = 'https://github.com/PointOneLabs/Voltis-Framework';
 
 // What the server says about the application, read once the page is shown.
 const welcome = ref<WelcomeJson | null>(null);
@@ -82,12 +83,20 @@ onMounted(async () =>
                 </p>
 
                 <div class="hero-actions">
-                    <a class="docs-button" :href="documentationUrl" target="_blank" rel="noopener noreferrer">
+                    <a class="hero-button docs-button" :href="documentationUrl" target="_blank" rel="noopener noreferrer">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M4 18.5v-13A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5Z" />
                             <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" />
                         </svg>
                         Read the docs
+                        <span class="visually-hidden">(opens in a new tab)</span>
+                    </a>
+
+                    <a class="hero-button github-button" :href="repositoryUrl" target="_blank" rel="noopener noreferrer">
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" />
+                        </svg>
+                        View on GitHub
                         <span class="visually-hidden">(opens in a new tab)</span>
                     </a>
 
@@ -303,39 +312,69 @@ onMounted(async () =>
     margin-top: 1.75rem;
 }
 
-.docs-button {
+.hero-button {
     display: inline-flex;
     align-items: center;
     gap: 0.55rem;
     padding: 0.75rem 1.3rem;
+    border: 1px solid transparent;
     border-radius: 0.875rem;
     font-size: 0.9375rem;
     font-weight: 600;
-    color: var(--welcome-on-primary);
     text-decoration: none;
-    background: linear-gradient(135deg, var(--welcome-primary), var(--welcome-accent));
-    box-shadow: 0 0.6rem 1.5rem color-mix(in srgb, var(--welcome-accent) 30%, transparent);
     transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
-.docs-button:hover {
+.hero-button:hover {
     transform: translateY(-1px);
-    box-shadow: 0 0.85rem 2rem color-mix(in srgb, var(--welcome-accent) 38%, transparent);
 }
 
-.docs-button:focus-visible {
+.hero-button:focus-visible {
     outline: 2px solid var(--welcome-accent);
     outline-offset: 3px;
 }
 
-.docs-button svg {
+.hero-button svg {
+    flex-shrink: 0;
     width: 1.1rem;
     height: 1.1rem;
+}
+
+.docs-button {
+    color: var(--welcome-on-primary);
+    background: linear-gradient(135deg, var(--welcome-primary), var(--welcome-accent));
+    box-shadow: 0 0.6rem 1.5rem color-mix(in srgb, var(--welcome-accent) 30%, transparent);
+}
+
+.docs-button:hover {
+    box-shadow: 0 0.85rem 2rem color-mix(in srgb, var(--welcome-accent) 38%, transparent);
+}
+
+.docs-button svg {
     fill: none;
     stroke: currentColor;
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+.github-button {
+    color: var(--welcome-text);
+    border-color: color-mix(in srgb, var(--welcome-text) 12%, transparent);
+    background: var(--welcome-card);
+    box-shadow:
+        0 1px 2px color-mix(in srgb, var(--welcome-text) 6%, transparent),
+        0 0.6rem 1.5rem color-mix(in srgb, var(--welcome-primary) 8%, transparent);
+}
+
+.github-button:hover {
+    box-shadow:
+        0 1px 2px color-mix(in srgb, var(--welcome-text) 6%, transparent),
+        0 0.85rem 2rem color-mix(in srgb, var(--welcome-primary) 14%, transparent);
+}
+
+.github-button svg {
+    fill: currentColor;
 }
 
 .hero-links {
@@ -476,11 +515,11 @@ onMounted(async () =>
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .docs-button {
+    .hero-button {
         transition: none;
     }
 
-    .docs-button:hover {
+    .hero-button:hover {
         transform: none;
     }
 }
