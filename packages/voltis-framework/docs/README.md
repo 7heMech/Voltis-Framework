@@ -1,8 +1,15 @@
 # Voltis Documentation
 
-Voltis is a modular TypeScript framework built on Bun for building backend applications with a clean and expressive developer experience.
+Voltis is a full-stack TypeScript framework built on Bun. An app is a set of modules, each with MVC at its edge and domain-driven design inside, and a Vue 3 single-page application in front of it, in one repository and one language.
 
-This documentation covers how to use the framework, understand its architecture, and build applications with it.
+- **Modules, with no wiring.** Each feature is a module the app finds as it starts, and the container builds every class from its constructor's types, with no decorators and no reflection metadata.
+- **PostgreSQL, typed end to end.** Tables declared once in TypeScript, a typed query builder, repositories with a unit of work, and transactions.
+- **More than requests.** Events, background jobs with workers, retries and a schedule, mail, sessions, and sign-in with passwords, magic links and email verification.
+- **One app, front to back.** Vue pages live in the module they belong to, and what a route answers with and what a form sends are type files both sides import. Server-rendered views are there for a page that needs no script.
+- **Safe from the start.** Encrypted cookies, CSRF protection, security headers and a content security policy, a validated environment, and logs that hide secrets. A missing config file or a malformed setting stops the app at boot rather than failing quietly later.
+- **Ready for AI coding agents.** A new app points an agent to rule files and these docs in `node_modules/voltis`, updated with each release.
+
+This documentation covers how to use the framework, understand its architecture, and build applications with it. New to Voltis? Start with [Installation](./getting-started/installation.md) and the [Quick start](./getting-started/quick-start.md).
 
 ---
 
