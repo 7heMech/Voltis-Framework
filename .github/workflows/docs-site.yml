@@ -1,0 +1,43 @@
+name: Rebuild Docs Site
+
+# The docs at voltis.io/docs are built from this repo's `docs/` folder by a separate, private repo.
+on:
+  push:
+    branches:
+      - master
+    # GitHub checks `paths` only for branches, so every `voltis@` tag runs this.
+    tags:
+      - 'voltis@*'
+    paths:
+      - 'packages/voltis-framework/docs/**'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  rebuild:
+    name: Request Docs Site Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A fork has no deploy hook, so there it would only fail.
+    if: github.repository == 'PointOneLabs/Voltis-Framework'
+
+    steps:
+      - name: Call the docs site's deploy hook
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DOCS_SITE_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ]; then
+            echo "::error::The DOCS_SITE_DEPLOY_HOOK secret is not set. It holds the URL of the docs site's deploy hook."
+            exit 1
+          fi
+
+          # The status is checked here because some versions of curl exit with success after a
+          # failed request when `--retry` is used with `--fail`.
+          status=$(curl --request POST --silent --show-error --output /dev/null \
+            --write-out '%{http_code}' --retry 3 --max-time 30 "$DEPLOY_HOOK_URL")
+          if [[ "$status" != 2* ]]; then
+            echo "::error::The deploy hook answered with status $status, so no build was started. Check that the deploy hook still exists and that DOCS_SITE_DEPLOY_HOOK holds its URL."
+            exit 1
+          fi
+          echo "The docs site build was requested."
