@@ -13,5 +13,4 @@ Full migrations are not in the MVP: they are planned for after it, and will repl
 
 The framework's own tables are not created here: their install commands create them, such as `bun voltis queue:install-tables` and `bun voltis session:install-table`.
 
-<!-- TODO: link the documentation site's page on migrations once the site is live. -->
-The page *Migrations*, in the database section of the Voltis documentation, covers this in full.
+The [Migrations](https://voltis.io/docs/database/migrations) page of the Voltis documentation covers this in full.

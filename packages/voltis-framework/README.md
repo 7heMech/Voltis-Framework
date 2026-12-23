@@ -41,12 +41,12 @@ export function registerWelcomeRoutes(router: Router): void
 
 ## Documentation
 
+- **On the web:** [voltis.io/docs](https://voltis.io/docs/), for the latest release, starting with [Installation](https://voltis.io/docs/getting-started/installation) and the [Quick start](https://voltis.io/docs/getting-started/quick-start).
 - **In the package:** `node_modules/voltis/docs/`, with `README.md` as the index, for the version installed.
-- **On GitHub:** [the documentation](https://github.com/PointOneLabs/Voltis-Framework/tree/master/packages/voltis-framework/docs), starting with [Installation](https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/voltis-framework/docs/getting-started/installation.md) and the [Quick start](https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/voltis-framework/docs/getting-started/quick-start.md).
 
 ## For AI agents
 
-The package ships guidance for AI coding agents in `node_modules/voltis/agents/`, and a new app's `AGENTS.md` and `CLAUDE.md` point an agent to it. It is updated with each release, so an agent reads the guidance for the version installed ([Building with AI agents](https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/voltis-framework/docs/getting-started/ai-agents.md)).
+The package ships guidance for AI coding agents in `node_modules/voltis/agents/`, and a new app's `AGENTS.md` and `CLAUDE.md` point an agent to it. It is updated with each release, so an agent reads the guidance for the version installed ([Building with AI agents](https://voltis.io/docs/getting-started/ai-agents)).
 
 ## Security
 

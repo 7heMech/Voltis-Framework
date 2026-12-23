@@ -18,8 +18,6 @@ import { client } from '@shared/resources/client';
  * places that read them, and the import.meta.env.DEV branch of its
  * reload(); and, in this module's Interface/, the /data/users/setup
  * route, UserController.setup, AuthSetupResource and AuthSetupJson.
- *
- * TODO: link to the set-up guide once the documentation site exists.
  */
 
 const isChecking = ref(false);
@@ -42,6 +40,8 @@ async function checkAgain(): Promise<void>
         <p class="muted">
             This page needs a database with a few tables in it. Here is what is left to do, in order.
             Run each command in the application's folder.
+            The <a href="https://voltis.io/docs/auth/quick-start" target="_blank" rel="noopener noreferrer">authentication quick start</a>
+            goes through each step.
         </p>
 
         <ol class="setup-steps">

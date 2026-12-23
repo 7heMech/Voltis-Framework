@@ -2,7 +2,7 @@
 
 A new Voltis application: a TypeScript server on Bun, with a Vue front end built by Vite, and a starter kit for signing people in.
 
-<!-- TODO: link the documentation site, and each of its pages named below, once the site is live. -->
+The documentation is at [voltis.io/docs](https://voltis.io/docs/), and the copy for the version your app uses is in `node_modules/voltis/docs/`.
 
 ## How it is laid out
 
@@ -30,7 +30,7 @@ vite.config.ts        ← the front end's build
 - **`shared/`** is what every module shares: the base classes, the middleware groups, the Vue application's shell, its router and its client.
 - **`config/`** holds every setting, one file per area, each written out with its default. Keep every file, even for a feature you do not use yet: the app reads them all when it starts, and does not start if one is missing.
 
-The documentation's **Project structure** and **Module structure** pages go through each folder in full.
+The documentation's [Project structure](https://voltis.io/docs/getting-started/project-structure) and [Module structure](https://voltis.io/docs/architecture/module-structure) pages go through each folder in full.
 
 ## Running it
 
@@ -69,13 +69,13 @@ bun voltis db:migrate
 
 ## Where to read next
 
-In the Voltis documentation:
+In the [Voltis documentation](https://voltis.io/docs/):
 
-- **Getting started — Quick start** and **Project structure**, for the app as a whole.
-- **Authentication — Quick start**, for signing people in, and **The starter kit**, for what `modules/Users/` holds and how to make it your own.
-- **The front end — Building with Vue**, for how the pages are built.
-- **Deployment — Config and env in production**, the checklist for running the app in production.
-- **Security — Staying secure**, quick tips for keeping the app secure.
+- **Getting started — [Quick start](https://voltis.io/docs/getting-started/quick-start)** and **[Project structure](https://voltis.io/docs/getting-started/project-structure)**, for the app as a whole.
+- **Authentication — [Quick start](https://voltis.io/docs/auth/quick-start)**, for signing people in, and **[The starter kit](https://voltis.io/docs/auth/starter-kit)**, for what `modules/Users/` holds and how to make it your own.
+- **The front end — [Building with Vue](https://voltis.io/docs/frontend/building-with-vue)**, for how the pages are built.
+- **Deployment — [Config and env in production](https://voltis.io/docs/deployment/config-and-env-in-production)**, the checklist for running the app in production.
+- **Security — [Staying secure](https://voltis.io/docs/security/staying-secure)**, quick tips for keeping the app secure.
 
 ## Before you launch
 
@@ -90,4 +90,4 @@ Every place below is marked in the code with `TODO (before launch)`. Search the 
 - [ ] **Reword the starter kit's pages and emails** for your app (`modules/Users/resources/pages/` and `modules/Users/Application/Mail/`).
 - [ ] **Delete the set-up guide** once sign-in is set up. A production build holds none of it, and its route is registered outside production only, so nothing of it reaches a visitor, but the code that shows it is no longer needed. `modules/Users/resources/pages/AuthSetupGuide.vue` lists every piece.
 
-The deployment checklist in the documentation lists every other setting a production server needs.
+The [deployment checklist](https://voltis.io/docs/deployment/config-and-env-in-production#deployment-checklist) in the documentation lists every other setting a production server needs.

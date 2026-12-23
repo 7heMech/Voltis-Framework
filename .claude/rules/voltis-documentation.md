@@ -271,7 +271,7 @@ Voltis documentation includes two important navigation files:
 
 These files must stay in sync with the documentation structure.
 
-Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. `packages/voltis-framework/README.md` and `packages/create-voltis/README.md` are the **npm package pages**, which npm shows for each package: short, with what the package is, the `0.x` line, what is needed, how to start, and links. Do **not** mirror the documentation structure into them. Their links are full URLs into the repository, since a link relative to the package does not resolve on npm. When a change makes a line of one untrue (a requirement, the command, the address a new app listens on), update it in the same change, and type-check any example that imports, as a docs example is checked.
+Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. `packages/voltis-framework/README.md` and `packages/create-voltis/README.md` are the **npm package pages**, which npm shows for each package: short, with what the package is, the `0.x` line, what is needed, how to start, and links. Do **not** mirror the documentation structure into them. Their links are full URLs, to the documentation site for a docs page and into the repository for anything else, since a link relative to the package does not resolve on npm. When a change makes a line of one untrue (a requirement, the command, the address a new app listens on), update it in the same change, and type-check any example that imports, as a docs example is checked.
 
 ### Framework README updates
 
@@ -282,7 +282,8 @@ Keep it in step with the docs in the same change:
 - **A docs section added, renamed, moved or removed:** add, rename, re-link or remove its line in the README's index.
 - **A section's overview page moved, or a heading the index links to renamed:** fix the link.
 - **What a section covers changes enough that its line no longer describes it:** update the line. A new page inside an existing section needs no README change unless it changes what the section covers.
-- Every link stays a relative path into `packages/voltis-framework/docs/`. The `<!-- TODO: link the documentation site … -->` comment stays until the documentation site is live (VOLT-1049 replaces the links then).
+- **Every link opens the page on the documentation site.** A page's address is `https://voltis.io/docs/` and its path in the docs folder, without `.md`, `index.md` or `README.md`: `auth/starter-kit.md` is `https://voltis.io/docs/auth/starter-kit`, `auth/index.md` is `https://voltis.io/docs/auth/`, and a heading of `docs/README.md` is `https://voltis.io/docs/#deployment`. These addresses hold the latest release's docs, so a link to a page added since then opens the site's 404 page until the next release.
+- **The same addresses are in other files,** which no relative link check covers: the npm package pages, and in the starter template and the example app, the `README.md` files and `AuthSetupGuide.vue`. When a docs page is moved or renamed, search the repository for its address and update each.
 
 The README's **Quick start and feature highlights** section opens with a short list of what the back end and the front end give an app, then shows real API in short snippets. When a change makes a line of that list untrue, or renames or reshapes an API a snippet uses, update it in the same change, and type-check a changed snippet as a docs example is checked (*API correctness, and verifying TypeScript blocks* above).
 

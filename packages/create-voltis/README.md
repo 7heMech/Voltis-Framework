@@ -40,7 +40,7 @@ bun run dev
 
 ## Documentation
 
-[Installation](https://github.com/PointOneLabs/Voltis-Framework/blob/master/packages/voltis-framework/docs/getting-started/installation.md) covers the command, the editor, AI agents and upgrading, and the new app holds the documentation for its version in `node_modules/voltis/docs/`.
+[Installation](https://voltis.io/docs/getting-started/installation) covers the command, the editor, AI agents and upgrading, and the new app holds the documentation for its version in `node_modules/voltis/docs/`.
 
 ## Licence
 

@@ -36,7 +36,7 @@ cd my-app
 bun run dev
 ```
 
-`bun create voltis` copies the starter, writes `.env`, installs the dependencies and sets the app's key. `bun run dev` starts the app's server, and Vite's development server beside it for the front end, at `http://127.0.0.1:3000/`. [Installation](./packages/voltis-framework/docs/getting-started/installation.md) covers the command and its options, and the [quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) takes it from there.
+`bun create voltis` copies the starter, writes `.env`, installs the dependencies and sets the app's key. `bun run dev` starts the app's server, and Vite's development server beside it for the front end, at `http://127.0.0.1:3000/`. [Installation](https://voltis.io/docs/getting-started/installation) covers the command and its options, and the [quick start](https://voltis.io/docs/getting-started/quick-start) takes it from there.
 
 ### Feature highlights
 
@@ -65,7 +65,7 @@ A new app has both sides from its first run: a Voltis server, and a Vue 3 single
 
 **For AI coding agents**
 
-- **Guidance that ships with the framework.** A new app's `AGENTS.md` and `CLAUDE.md` point an agent to rule files and the docs in `node_modules/voltis`, updated with each release, so an agent that has never seen Voltis builds the app the way Voltis means it to be built ([Building with AI agents](./packages/voltis-framework/docs/getting-started/ai-agents.md)).
+- **Guidance that ships with the framework.** A new app's `AGENTS.md` and `CLAUDE.md` point an agent to rule files and the docs in `node_modules/voltis`, updated with each release, so an agent that has never seen Voltis builds the app the way Voltis means it to be built ([Building with AI agents](https://voltis.io/docs/getting-started/ai-agents)).
 
 The snippets below follow one feature, placing an order, through an app. Imports are left out, and each snippet's first line names its file.
 
@@ -311,65 +311,65 @@ export class ExpireUnpaidOrdersCommand extends ConsoleCommand
 
 ## Documentation
 
-The documentation lives in this repository, beside the framework's code, in [`packages/voltis-framework/docs/`](./packages/voltis-framework/docs/). It is written as the framework is built, and its [full index](./packages/voltis-framework/docs/README.md) lists every page. It will also be published as a documentation site, coming soon; until then, every link below opens the page in this repository.
+The documentation is at **[voltis.io/docs](https://voltis.io/docs/)**, with search and a menu of versions. The links below open the docs for the latest release. The docs for `master`, with what is not released yet, are at [voltis.io/docs/master](https://voltis.io/docs/master/).
 
-<!-- TODO: link the documentation site here, and point each link below at its page on the site, once the site is live. -->
+It is written as the framework is built, in this repository, in [`packages/voltis-framework/docs/`](./packages/voltis-framework/docs/).
 
 ### Getting started
 
-- [Installation](./packages/voltis-framework/docs/getting-started/installation.md) — making an app with `bun create voltis`, the editor, and versions.
-- [Quick start](./packages/voltis-framework/docs/getting-started/quick-start.md) — from a new app's first run to a Vue page of your own.
-- [Running your app](./packages/voltis-framework/docs/getting-started/running-your-app.md) — developing with `bun run dev`, building for production, and type-checking.
-- [Project structure](./packages/voltis-framework/docs/getting-started/project-structure.md) — where everything in an app lives, and what a new app starts with.
-- [Building with AI agents](./packages/voltis-framework/docs/getting-started/ai-agents.md) — the guidance an AI coding agent reads in a new app.
+- [Installation](https://voltis.io/docs/getting-started/installation) — making an app with `bun create voltis`, the editor, and versions.
+- [Quick start](https://voltis.io/docs/getting-started/quick-start) — from a new app's first run to a Vue page of your own.
+- [Running your app](https://voltis.io/docs/getting-started/running-your-app) — developing with `bun run dev`, building for production, and type-checking.
+- [Project structure](https://voltis.io/docs/getting-started/project-structure) — where everything in an app lives, and what a new app starts with.
+- [Building with AI agents](https://voltis.io/docs/getting-started/ai-agents) — the guidance an AI coding agent reads in a new app.
 
 ### Architecture
 
-- [Overview](./packages/voltis-framework/docs/architecture/overview.md) — how a Voltis app is laid out, from Bun to your modules, and the order it boots in.
-- [Framework conventions](./packages/voltis-framework/docs/architecture/conventions.md) — the files, exports, names and imports a Voltis app follows.
-- [Domain-driven design and MVC](./packages/voltis-framework/docs/architecture/ddd-and-mvc.md) — the two ideas an app's structure is built on, and where each kind of code goes.
-- [Module structure](./packages/voltis-framework/docs/architecture/module-structure.md) — a module's layers, and which layer may import which.
-- [Request lifecycle](./packages/voltis-framework/docs/architecture/request-lifecycle.md) — the path one request takes through the framework.
-- [Dependency injection](./packages/voltis-framework/docs/architecture/dependency-injection.md) — how the container builds your classes from their types, with no decorators.
+- [Overview](https://voltis.io/docs/architecture/overview) — how a Voltis app is laid out, from Bun to your modules, and the order it boots in.
+- [Framework conventions](https://voltis.io/docs/architecture/conventions) — the files, exports, names and imports a Voltis app follows.
+- [Domain-driven design and MVC](https://voltis.io/docs/architecture/ddd-and-mvc) — the two ideas an app's structure is built on, and where each kind of code goes.
+- [Module structure](https://voltis.io/docs/architecture/module-structure) — a module's layers, and which layer may import which.
+- [Request lifecycle](https://voltis.io/docs/architecture/request-lifecycle) — the path one request takes through the framework.
+- [Dependency injection](https://voltis.io/docs/architecture/dependency-injection) — how the container builds your classes from their types, with no decorators.
 
 ### Building an app
 
-- [Core concepts](./packages/voltis-framework/docs/README.md#core-concepts) — routing, middleware, controllers, requests and responses, the domain model, the application layer and the service container.
-- [The front end](./packages/voltis-framework/docs/frontend/index.md) — a Vue 3 single-page application in TypeScript, built with Vite.
-- [Views](./packages/voltis-framework/docs/views/index.md) — HTML rendered on the server: templates, layouts, components and forms.
-- [Validation](./packages/voltis-framework/docs/validation/index.md) — schemas, form requests and rules.
-- [Configuration](./packages/voltis-framework/docs/config/index.md) — config files and the validated environment.
-- [Console](./packages/voltis-framework/docs/console/index.md) — commands, generators and `voltis dev`.
-- [Date and time](./packages/voltis-framework/docs/datetime/index.md) — dates, times, durations and time zones.
-- [Pagination](./packages/voltis-framework/docs/pagination/index.md) — splitting a JSON response's rows into pages.
-- [Utilities](./packages/voltis-framework/docs/README.md#utilities) — small value types for app code, such as `Result` and `ByteSize`.
-- [Testing your app](./packages/voltis-framework/docs/testing/index.md) — what an app can test today with Bun's test runner; Voltis's own testing tools for apps are planned for after the MVP.
+- [Core concepts](https://voltis.io/docs/#core-concepts) — routing, middleware, controllers, requests and responses, the domain model, the application layer and the service container.
+- [The front end](https://voltis.io/docs/frontend/) — a Vue 3 single-page application in TypeScript, built with Vite.
+- [Views](https://voltis.io/docs/views/) — HTML rendered on the server: templates, layouts, components and forms.
+- [Validation](https://voltis.io/docs/validation/) — schemas, form requests and rules.
+- [Configuration](https://voltis.io/docs/config/) — config files and the validated environment.
+- [Console](https://voltis.io/docs/console/) — commands, generators and `voltis dev`.
+- [Date and time](https://voltis.io/docs/datetime/) — dates, times, durations and time zones.
+- [Pagination](https://voltis.io/docs/pagination/) — splitting a JSON response's rows into pages.
+- [Utilities](https://voltis.io/docs/#utilities) — small value types for app code, such as `Result` and `ByteSize`.
+- [Testing your app](https://voltis.io/docs/testing/) — what an app can test today with Bun's test runner; Voltis's own testing tools for apps are planned for after the MVP.
 
 ### Data and background work
 
-- [Database](./packages/voltis-framework/docs/database/index.md) — PostgreSQL: running SQL, table declarations, the query builder and the ORM, and basic migrations for your own tables.
-- [Events](./packages/voltis-framework/docs/events/index.md) — application, domain and framework events, and the listeners that react to them.
-- [Jobs and queues](./packages/voltis-framework/docs/queue/index.md) — background jobs, workers, retries and scheduling.
-- [Mail](./packages/voltis-framework/docs/mail/index.md) — mail classes and views, queued mail and SMTP.
+- [Database](https://voltis.io/docs/database/) — PostgreSQL: running SQL, table declarations, the query builder and the ORM, and basic migrations for your own tables.
+- [Events](https://voltis.io/docs/events/) — application, domain and framework events, and the listeners that react to them.
+- [Jobs and queues](https://voltis.io/docs/queue/) — background jobs, workers, retries and scheduling.
+- [Mail](https://voltis.io/docs/mail/) — mail classes and views, queued mail and SMTP.
 
 ### Users and security
 
-- [Sessions](./packages/voltis-framework/docs/session/index.md) — the session, flash data and CSRF protection.
-- [Authentication](./packages/voltis-framework/docs/auth/index.md) — users, signing in, passwords, magic links and email verification.
-- [Staying secure](./packages/voltis-framework/docs/security/staying-secure.md) — keeping an app secure, with links to each section's security pages.
-- [Hashing](./packages/voltis-framework/docs/hashing/index.md) — password hashing and general-purpose hashes.
-- [Encryption](./packages/voltis-framework/docs/encryption/index.md) — encryption, signing and key rotation.
+- [Sessions](https://voltis.io/docs/session/) — the session, flash data and CSRF protection.
+- [Authentication](https://voltis.io/docs/auth/) — users, signing in, passwords, magic links and email verification.
+- [Staying secure](https://voltis.io/docs/security/staying-secure) — keeping an app secure, with links to each section's security pages.
+- [Hashing](https://voltis.io/docs/hashing/) — password hashing and general-purpose hashes.
+- [Encryption](https://voltis.io/docs/encryption/) — encryption, signing and key rotation.
 
 ### Running in production
 
-- [Deployment](./packages/voltis-framework/docs/README.md#deployment) — production builds, HTTPS and TLS, and config and environment variables in production.
-- [Logging](./packages/voltis-framework/docs/logging/index.md) — channels, transports, request logging and hiding secrets.
-- [System](./packages/voltis-framework/docs/README.md#system) — how an app boots, its kernels, graceful shutdown, and failures no handler caught.
-- [Servers](./packages/voltis-framework/docs/servers/http.md) — the HTTP server.
+- [Deployment](https://voltis.io/docs/#deployment) — production builds, HTTPS and TLS, and config and environment variables in production.
+- [Logging](https://voltis.io/docs/logging/) — channels, transports, request logging and hiding secrets.
+- [System](https://voltis.io/docs/#system) — how an app boots, its kernels, graceful shutdown, and failures no handler caught.
+- [Servers](https://voltis.io/docs/servers/http) — the HTTP server.
 
 ## Internal framework testing
 
-This section is for working on Voltis itself. To test an app built on Voltis, see [Testing your app](./packages/voltis-framework/docs/testing/index.md): Voltis's testing tools for apps are planned for after the MVP.
+This section is for working on Voltis itself. To test an app built on Voltis, see [Testing your app](https://voltis.io/docs/testing/): Voltis's testing tools for apps are planned for after the MVP.
 
 Voltis tests itself with Bun's built-in test runner. Bun does not check types, so a passing run says nothing about them: run `bun run typecheck` as well.
 
