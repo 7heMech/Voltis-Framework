@@ -72,7 +72,7 @@ describe("ViewRenderHarness", () =>
 
     test("a render that throws rejects with what it threw", async () =>
     {
-        expect(harness.render(html`<p ${ "x" }></p>`)).rejects.toThrow();
+        await expect(harness.render(html`<p ${ "x" }></p>`)).rejects.toThrow();
     });
 
     test("restore() puts the global logger back as it was before install()", () =>

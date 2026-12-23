@@ -234,7 +234,7 @@ Whichever way the app runs in production:
 
 ## The Bun version
 
-This version of Voltis supports Bun `>=1.4.5 <1.5.0`: Bun 1.4.5 and every later 1.4 release. Voltis's own tests run on Bun 1.4.5.
+This version of Voltis supports Bun `>=1.5.0 <1.6.0`: Bun 1.5.0 and every later 1.5 release. Voltis's own tests run on Bun 1.5.0.
 
 A new app's `package.json` names it in two places:
 
@@ -246,7 +246,7 @@ Which Bun your machines and servers install is yours to manage: a new app ships 
 As it boots, the app checks the Bun it is running on against the range the installed `voltis` package declares. Nothing in the app sets that range:
 
 - **A Bun older than the range is refused.** The boot fails with `UnsupportedBunVersionError`, which names the running version and the range. Voltis relies on fixes that the range's first version has.
-- **A Bun newer than the range, such as Bun 1.5, boots with a warning** on the `Application` channel. Voltis was not tested on it, so try your app there before you rely on it.
+- **A Bun newer than the range, such as Bun 1.6, boots with a warning** on the `Application` channel. Voltis was not tested on it, so try your app there before you rely on it.
 
 The commands that run without booting the app, such as `build` and the generators, do not check.
 

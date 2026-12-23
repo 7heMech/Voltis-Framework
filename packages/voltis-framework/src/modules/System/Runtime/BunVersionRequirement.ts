@@ -10,7 +10,7 @@ import { UnsupportedBunVersionError } from "#voltis/modules/System/Runtime/Unsup
  *
  * The range is the one the framework's `package.json` declares in
  * `engines.bun`, written `>=<first supported> <<first untested>`, such as
- * `>=1.4.5 <1.5.0`. Its first version is the Bun the framework's own
+ * `>=1.5.0 <1.6.0`. Its first version is the Bun the framework's own
  * suites run on, and its end is the next Bun release line, which may
  * change behaviour the framework relies on.
  */
@@ -35,7 +35,7 @@ export class BunVersionRequirement
         {
             throw new Error(
                 `The supported Bun range '${supportedRange}' is not written as '>=<version> <<version>', ` +
-                "such as '>=1.4.5 <1.5.0'."
+                "such as '>=1.5.0 <1.6.0'."
             );
         }
 

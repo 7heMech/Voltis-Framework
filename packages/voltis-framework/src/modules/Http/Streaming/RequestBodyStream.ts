@@ -36,8 +36,8 @@ type BodyChunkReader = {
  *   kernel-armed effective limit (`.maxBodySize(...)` override or the
  *   global `http.maxBodySize`); the first chunk that pushes the tally
  *   over throws `PayloadTooLargeException` (413) and is never delivered.
- *   Bun's transport ceiling bounds streamed reads too (verified on
- *   1.4.5): it never hands over a byte past `maxRequestBodySize` and
+ *   Bun's transport ceiling bounds streamed reads too: it
+ *   never hands over a byte past `maxRequestBodySize` and
  *   rejects the read instead, which `normaliseSourceFailure` maps to the
  *   same exception. The server sets that ceiling a fixed margin above
  *   the largest limit, wider than Bun's read-ahead, so this check sees
@@ -200,7 +200,7 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
 
     /**
      * Start the native read and let the composite disconnect signal win
-     * the race. Bun 1.4.5 rejects a pending read when the connection dies,
+     * the race. Bun rejects a pending read when the connection dies,
      * just after firing the native signal, but the native signal's
      * reliability has varied across runtimes (oven-sh/bun#4517) — racing
      * the framework's own signal guarantees a dead connection can never
@@ -248,14 +248,14 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
      * transport-ceiling rejection becomes the same
      * `PayloadTooLargeException` the framework cap throws, via the
      * {@link TransportCeilingRejection} mapping the buffered path shares:
-     * Bun 1.4.5 withholds any chunk that would cross `maxRequestBodySize`,
+     * Bun withholds any chunk that would cross `maxRequestBodySize`,
      * rejects the read instead, and answers the client with its own terse
      * 413. Everything else is client-disconnect evidence — the inbound
      * mirror of the response engine treating stream cancellation as
      * disconnect: the broker is aborted (idempotent, first reason wins)
      * and the canonical `signal.reason` is rethrown, which the kernel's
      * quiet-abort suppression already recognises. Even a malformed chunked
-     * frame surfaces here as a closed connection: on 1.4.5 Bun answers the
+     * frame surfaces here as a closed connection: Bun answers the
      * client with a 400 Bad Request itself and tears the connection down.
      */
     private async normaliseSourceFailure(error: unknown): Promise<unknown>

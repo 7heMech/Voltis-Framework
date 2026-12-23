@@ -238,11 +238,11 @@ describe("CookieHeaderParser", () =>
             expect(cookies?.size).toBe(0);
         });
 
-        test("a malformed percent-escape in a value decodes to the replacement character rather than throwing", () =>
+        test("a malformed percent-escape in a value is kept as written rather than throwing", () =>
         {
             // "%ZZ" is not a valid percent-escape. The parser must not throw on
-            // it — the pair survives with the undecodable bytes collapsed to the
-            // Unicode replacement character, keeping a broken value out of a 500.
+            // it — the pair survives with the escape left as the client wrote it,
+            // keeping a broken value out of a 500.
             let cookies: ReadonlyMap<string, string> | undefined;
 
             expect(() =>
@@ -250,7 +250,7 @@ describe("CookieHeaderParser", () =>
                 cookies = CookieHeaderParser.parse("a=%ZZ; ok=yes");
             }).not.toThrow();
 
-            expect(cookies?.get("a")).toBe("�");
+            expect(cookies?.get("a")).toBe("%ZZ");
             expect(cookies?.get("ok")).toBe("yes");
         });
 

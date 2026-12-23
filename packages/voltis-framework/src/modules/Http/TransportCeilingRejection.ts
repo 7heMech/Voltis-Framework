@@ -4,8 +4,7 @@ import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/Payloa
  * Recognises Bun's transport-ceiling rejection — the error a request-body
  * read rejects with once the body crosses `Bun.serve`'s
  * `maxRequestBodySize` — and turns it into the framework's 413. Bun has
- * already answered the client with its own terse 413 by then (verified
- * on 1.4.5), so the exception serves the request's own unwind: the
+ * already answered the client with its own terse 413 by then, so the exception serves the request's own unwind: the
  * kernel treats it as the client error it is, where the raw runtime
  * error would take the unhandled-500 path and log at error level.
  *
@@ -15,7 +14,7 @@ import { PayloadTooLargeException } from "#voltis/modules/Http/Exceptions/Payloa
 export class TransportCeilingRejection
 {
     // A fragment of Bun's own runtime message ("Request body exceeded
-    // maxRequestBodySize", verified on 1.4.5) — a string Bun controls, so
+    // maxRequestBodySize") — a string Bun controls, so
     // the match is minification-safe on the framework side.
     private static readonly RUNTIME_MESSAGE_FRAGMENT: string = "maxRequestBodySize";
 

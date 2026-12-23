@@ -11,7 +11,7 @@ The versions the framework is built on: the Bun it supports, how a dependency's 
 - **`.bun-version` is the one source.** It holds the one exact Bun the framework is developed, tested and released on. CI reads it directly.
 - **Every other copy follows it:** the dev container's build (`docker/Dockerfile`, `docker-compose.yml`, `.env.example.docker`), each `@types/bun` pin and each `engines.bun` range.
 - **`System/tests/Unit/BunVersionPins.test.ts` is the guard.** It fails when the suite runs on another Bun, or when a copy disagrees. Change `.bun-version` first and let the guard name the rest.
-- **The supported range runs from the pinned version up to the next minor release line** (for example `>=1.4.5 <1.5.0`), declared in `engines.bun` in the framework, `create-voltis`, the template and the example app.
+- **The supported range runs from the pinned version up to the next minor release line** (for example `>=1.5.0 <1.6.0`), declared in `engines.bun` in the framework, `create-voltis`, the template and the example app.
 - **The file is this repository's, never an application's.** Which Bun an application installs is its developer's to manage, so the template ships only the `engines.bun` range and a pinned `@types/bun`.
 - **An application checks its Bun as it boots** (`System/Runtime/BunVersionRequirement`), against the range the installed framework declares. A Bun below the range is refused with `UnsupportedBunVersionError`. A Bun at or past the range's end boots with a warning, so a newer Bun can be tried early. Commands that run without booting the application are not checked.
 

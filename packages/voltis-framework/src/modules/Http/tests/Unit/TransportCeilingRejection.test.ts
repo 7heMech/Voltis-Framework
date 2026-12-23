@@ -10,7 +10,7 @@ import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeiling
  * failure (the 500 path) into a 413.
  */
 
-// Bun 1.4.5's exact error for a read cut off at `maxRequestBodySize`.
+// Bun's exact error for a read cut off at `maxRequestBodySize`.
 const BUN_CEILING_MESSAGE = "Request body exceeded maxRequestBodySize";
 
 describe("TransportCeilingRejection", () =>

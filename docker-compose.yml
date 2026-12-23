@@ -52,7 +52,7 @@ services:
             dockerfile: Dockerfile
             args:
                 NODE_MAJOR: ${NODE_MAJOR:-24}
-                BUN_VERSION: ${BUN_VERSION:-1.4.5}
+                BUN_VERSION: ${BUN_VERSION:-1.5.0}
                 PG_MAJOR: ${PG_MAJOR:-18}
                 POSTGRES_USER: ${POSTGRES_USER:-voltis}
                 POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voltis}

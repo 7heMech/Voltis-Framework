@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join as joinPath } from "node:path";
+import { HttpKernelDefinition } from "#voltis/modules/Http/HttpKernelDefinition";
+import { RequestLoggingMiddleware } from "#voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
 import { ByteSize } from "#voltis/modules/Utilities/ByteSize/ByteSize";
 import { KeepAliveConnection } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import type { RawHttpResponse } from "#voltis/modules/Testing/Internal/Http/KeepAliveConnection";
@@ -54,8 +56,14 @@ function chunkedBody(totalBytes: number): ReadableStream<Uint8Array>
     });
 }
 
-// The lifecycle app with its log written to a file, so a test can read back
-// what the framework recorded while serving a request.
+/** Logs each request, as the starter's `bootstrap/HttpKernel.ts` does. */
+class RequestLogHttpKernel extends HttpKernelDefinition
+{
+    protected override readonly globalBeforeMiddleware = [RequestLoggingMiddleware];
+}
+
+// The lifecycle app with its requests logged and its log written to a file,
+// so a test can read back what the framework recorded while serving one.
 async function serveLifecycleAppWithFileLog(): Promise<{ readonly featureApp: FeatureApp; readonly logFilePath: string }>
 {
     const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
@@ -66,7 +74,7 @@ async function serveLifecycleAppWithFileLog(): Promise<{ readonly featureApp: Fe
     });
 
     return {
-        featureApp: await FeatureApp.serve(applicationRoot),
+        featureApp: await FeatureApp.serve(applicationRoot, { kernels: { http: new RequestLogHttpKernel() } }),
         logFilePath: joinPath(applicationRoot, "storage/logs/app.log"),
     };
 }
@@ -177,7 +185,7 @@ describe("HTTP request body size limit (feature)", () => {
         expect(envelope.message).toContain("The request body of 2048 bytes exceeds the 1024-byte limit");
     });
 
-    test("a chunked body past the transport ceiling gets Bun's bare 413, and the cut-off read unwinds as a client error — never an error-level 500", async () => {
+    test("a chunked body past the transport ceiling gets Bun's bare 413, and the cut-off read unwinds as a client error — never an error-level 500, nor a client that disconnected", async () => {
         const { featureApp, logFilePath } = await serveLifecycleAppWithFileLog();
 
         const response = await featureApp.fetch("/echo", {
@@ -202,11 +210,23 @@ describe("HTTP request body size limit (feature)", () => {
         // error-level "Unhandled exception" for a 500 nobody received.
         // Mapped to PayloadTooLargeException it is a 4xx, which the default
         // handler never logs.
-        const entries = await LogFileReader.entries(logFilePath);
+        const entries = await LogFileReader.entriesThrough(
+            logFilePath,
+            "the follow-up request",
+            (entry) => entry.context["status"] === 200
+        );
         const errorLevelEntries = entries.filter(function(entry) {
             return entry.level === "error" || entry.level === "fatal";
         });
 
         expect(errorLevelEntries).toEqual([]);
+
+        // Bun aborts the native signal for the cut-off as it does for a
+        // disconnect. The request log must still tell the two apart.
+        const cutOffRecord = entries.find((entry) => entry.context["path"] === "/echo");
+
+        expect(cutOffRecord?.level).toBe("warn");
+        expect(cutOffRecord?.context["status"]).toBe(413);
+        expect(cutOffRecord?.context["clientDisconnected"]).toBeUndefined();
     });
 });

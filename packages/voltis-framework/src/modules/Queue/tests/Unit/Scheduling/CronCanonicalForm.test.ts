@@ -130,7 +130,7 @@ describe("CronCanonicalForm.of(): one form for expressions that come due at the 
 
     test("an expression that is not five fields once a nickname is expanded keeps its own text, its spacing made even", () =>
     {
-        // Bun 1.4.5 refuses every such expression, so none reaches a schedule
+        // Bun refuses every such expression, so none reaches a schedule
         // today; one a later Bun accepted would be known by its text.
         expect(CronCanonicalForm.of("  @every_minute ")).toBe("as-written:@every_minute");
         expect(CronCanonicalForm.of("0 9 * *")).toBe("as-written:0 9 * *");

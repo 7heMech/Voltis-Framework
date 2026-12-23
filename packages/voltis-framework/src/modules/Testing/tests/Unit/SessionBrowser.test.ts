@@ -164,7 +164,7 @@ describe("SessionBrowser", () =>
 
         const browser = harness.browser();
 
-        expect(browser.followRedirect(await browser.send("/write", { method: "POST" }))).rejects.toThrow("which is not a redirect");
-        expect(browser.followRedirect(await browser.send("/away", { method: "POST" }))).rejects.toThrow("to another origin");
+        await expect(browser.followRedirect(await browser.send("/write", { method: "POST" }))).rejects.toThrow("which is not a redirect");
+        await expect(browser.followRedirect(await browser.send("/away", { method: "POST" }))).rejects.toThrow("to another origin");
     });
 });

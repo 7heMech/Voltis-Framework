@@ -272,7 +272,7 @@ describe("Server-sent events over the wire (feature)", () => {
     });
 
     // The wire proof of server.timeout(request, 0): the server's idle
-    // timeout closes a connection after 33 to 36 silent seconds (35, which
+    // timeout closes a connection after 35 to 39 silent seconds (35, which
     // the runtime counts in four-second steps), so a heartbeat-disabled
     // stream that stays quiet for 40 s and THEN delivers a final event
     // demonstrates the framework disabled the timeout for the streamed
@@ -292,7 +292,7 @@ describe("Server-sent events over the wire (feature)", () => {
 
             // ...then the route is silent for 40 s (no heartbeats, no data).
             // If the idle timeout were still armed the connection would die
-            // by 36 s and this wait would fail with an ended/errored stream.
+            // by 39 s and this wait would fail with an ended/errored stream.
             await collector.waitForOccurrences("data: survived", 1, 45_000);
         }
         finally
@@ -304,9 +304,9 @@ describe("Server-sent events over the wire (feature)", () => {
 
         // The final event can only have arrived after the server-side 40 s
         // quiet period — i.e. the connection genuinely outlived the idle
-        // timeout's latest close, at 36 s, rather than the event racing in
+        // timeout's latest close, at 39 s, rather than the event racing in
         // early.
-        expect(elapsedMs).toBeGreaterThan(36_000);
+        expect(elapsedMs).toBeGreaterThan(39_000);
         expect(collector.text).toContain("id: idle-2");
     }, 60_000);
 });

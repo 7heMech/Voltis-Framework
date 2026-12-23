@@ -202,7 +202,7 @@ export class StreamingControllerDefinition extends Controller
 
     // SSE with heartbeats disabled that stays COMPLETELY quiet for 40 s —
     // longer than the server's idle timeout, which closes a quiet connection
-    // after 33 to 36 s — then sends a final event.
+    // after 35 to 39 s — then sends a final event.
     // Only reachable by the slow-gated idle-survival test; proves the server
     // disables the idle timeout for streamed responses.
     public sseIdle(context: Context): HttpResponse

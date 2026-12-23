@@ -134,7 +134,7 @@ describe("AuthLiveStore", () =>
         const { store, adaId } = await appWithAda("voltis-live-auth-store-users");
 
         expect(await store.ageRowsOf(AuthLiveTable.Users, adaId, ["created_at"], Duration.ofDays(1))).toBe(1);
-        expect(store.ageRowsOf(AuthLiveTable.Users, adaId, [], Duration.ofDays(1))).rejects.toThrow("was given no column to move");
+        await expect(store.ageRowsOf(AuthLiveTable.Users, adaId, [], Duration.ofDays(1))).rejects.toThrow("was given no column to move");
     });
 
     liveTest("rowsOfUser() reads the rows of the one user given, and no other user's", async () =>

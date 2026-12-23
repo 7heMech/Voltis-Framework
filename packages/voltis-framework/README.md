@@ -6,7 +6,7 @@ Voltis is a full-stack TypeScript framework for Bun. An app is a set of modules 
 
 ## Getting started
 
-You need Bun 1.4.5 or a later 1.4 release, on Ubuntu Linux or macOS. Make an app with [`create-voltis`](https://www.npmjs.com/package/create-voltis), which installs this package as one of its dependencies:
+You need Bun 1.5.0 or a later 1.5 release, on Ubuntu Linux or macOS. Make an app with [`create-voltis`](https://www.npmjs.com/package/create-voltis), which installs this package as one of its dependencies:
 
 ```bash
 bun create voltis my-app
