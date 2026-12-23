@@ -1,4 +1,4 @@
-name: ESLint
+name: Lint
 
 on:
   issue_comment:
@@ -10,11 +10,11 @@ permissions:
 
 jobs:
   lint:
-    name: Run ESLint
+    name: Run Lint
     runs-on: ubuntu-latest
     if: |
       github.event.issue.pull_request &&
-      contains(github.event.comment.body, '/run-eslint') &&
+      contains(github.event.comment.body, '/run-lint') &&
       contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)
 
     steps:
@@ -28,7 +28,7 @@ jobs:
         id: pr-head
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Mark ESLint as pending
+      - name: Mark Lint as pending
         uses: actions/github-script@v7
         env:
           COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
@@ -39,9 +39,9 @@ jobs:
               repo: context.repo.repo,
               sha: process.env.COMMIT_SHA,
               state: 'pending',
-              context: 'Run ESLint',
+              context: 'Run Lint',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-              description: 'ESLint is running',
+              description: 'Lint is running',
             });
 
       - name: Read Bun version
@@ -53,47 +53,17 @@ jobs:
         with:
           bun-version: ${{ steps.bun-version.outputs.version }}
 
-      # bun install runs against the PR branch's own lockfile. `--ignore-scripts`
-      # blocks dependency lifecycle and postinstall hooks, which no package in the
-      # repository needs. ESLint still loads the branch's own config and plugins.
+      # `bun lint` is part of Bun, so no dependencies are installed. It checks the
+      # whole repository, which takes about a second, so a change to the rules is
+      # checked too. `bunfig.toml` is the branch's own, and may load a plugin.
       #
       # The OWNER/MEMBER guard above restricts who may TRIGGER the job — not whose code
       # is checked out: `issue_comment` gates the commenter, so a maintainer typing the
       # command on a fork PR runs that contributor's branch here.
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Run bun lint
+        run: bun lint --no-script
 
-      - name: Get changed TypeScript files
-        id: changed-files
-        uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ github.event.issue.number }}
-        with:
-          script: |
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: Number(process.env.PR_NUMBER),
-              per_page: 100,
-            });
-
-            const tsFiles = files
-              .filter(f => f.filename.endsWith('.ts') && f.status !== 'removed')
-              .map(f => f.filename);
-
-            require('fs').writeFileSync('changed-ts-files.txt', tsFiles.join('\n'));
-            core.setOutput('count', String(tsFiles.length));
-
-      - name: Run ESLint on changed files
-        run: |
-          if [ ! -s changed-ts-files.txt ]; then
-            echo "No TypeScript files changed in this PR."
-            exit 0
-          fi
-          readarray -t FILES < changed-ts-files.txt
-          ./node_modules/.bin/eslint "${FILES[@]}"
-
-      - name: Mark ESLint result
+      - name: Mark Lint result
         if: always()
         uses: actions/github-script@v7
         env:
@@ -108,22 +78,22 @@ jobs:
             };
 
             const descriptionByStatus = {
-              success: 'ESLint passed',
-              failure: 'ESLint failed',
-              cancelled: 'ESLint was cancelled',
+              success: 'Lint passed',
+              failure: 'Lint failed',
+              cancelled: 'Lint was cancelled',
             };
 
             const state = stateByStatus[process.env.JOB_STATUS] ?? 'error';
             const description =
               descriptionByStatus[process.env.JOB_STATUS] ??
-              'ESLint completed with an unknown result';
+              'Lint completed with an unknown result';
 
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
               sha: process.env.COMMIT_SHA,
               state,
-              context: 'Run ESLint',
+              context: 'Run Lint',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               description,
             });
