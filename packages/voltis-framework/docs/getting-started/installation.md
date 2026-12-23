@@ -6,7 +6,7 @@ A Voltis app is made with one command, `bun create voltis`, which copies the sta
 
 ## What you need
 
-- **Bun 1.4.5, or a later 1.4 release.** Voltis runs on Bun, and Node.js is not supported. Install it from [bun.sh](https://bun.sh). An older Bun is refused when the app boots ([The Bun version](./running-your-app.md#the-bun-version)).
+- **Bun 1.5.0, or a later 1.5 release.** Voltis runs on Bun, and Node.js is not supported. Install it from [bun.sh](https://bun.sh). An older Bun is refused when the app boots ([The Bun version](./running-your-app.md#the-bun-version)).
 - **Ubuntu Linux or macOS,** on the machine itself or in a container.
 - **PostgreSQL 18 or later,** once the app signs people in or keeps data. A new app's welcome page runs without one, so it can wait.
 

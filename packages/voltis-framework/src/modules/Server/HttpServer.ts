@@ -153,7 +153,7 @@ export class HttpServer
      * on.
      *
      * The runtime counts in steps of four seconds, so it closes a quiet
-     * connection after 33 to 36 seconds. That is always after the thirty
+     * connection after 35 to 39 seconds. That is always after the thirty
      * seconds a page's `VoltisClient` waits by default, so a call from a
      * page ends with the client's own error first, and a request answered
      * within those thirty seconds is never closed. A streamed response
@@ -867,13 +867,13 @@ export class HttpServer
      * the kernel.
      *
      * The margin exists because Bun answers a body beyond the ceiling
-     * itself, with a terse 413 no hook can reach (verified on 1.4.5): a
+     * itself, with a terse 413 no hook can reach: a
      * declared Content-Length over it before the fetch handler runs, and
      * a chunked body once the bytes it has taken off the socket cross it
      * — unless the framework has already responded. Without a margin, a
      * route whose limit IS the ceiling could never answer with the
      * framework's own 413. Bun counts bytes as they leave the socket, so
-     * its count runs ahead of a body reader: on 1.4.5 by under 3 MiB,
+     * its count runs ahead of a body reader: by under 3 MiB,
      * however slow the reader (measured on macOS and Linux, with readers
      * as slow as one chunk per second; a 2 MiB lead was not always
      * enough). 4 MiB clears that with headroom, so the streamed per-chunk

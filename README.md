@@ -28,7 +28,7 @@ Voltis is a combination of two words. The first one being "Voltage", this links 
 
 ### Quick start
 
-With Bun 1.4.5 or a later 1.4 release, on Ubuntu Linux or macOS:
+With Bun 1.5.0 or a later 1.5 release, on Ubuntu Linux or macOS:
 
 ```bash
 bun create voltis my-app

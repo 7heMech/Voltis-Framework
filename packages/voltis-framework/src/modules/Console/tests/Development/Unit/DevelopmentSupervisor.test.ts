@@ -1269,7 +1269,7 @@ describe("DevelopmentSupervisor's rules", () =>
         {
             const run = await runningAndListening();
 
-            expect(run.supervisor.run()).rejects.toThrow("A development supervisor runs once.");
+            await expect(run.supervisor.run()).rejects.toThrow("A development supervisor runs once.");
         });
     });
 

@@ -6,7 +6,7 @@ Makes a new [Voltis](https://www.npmjs.com/package/voltis) app: a TypeScript ser
 bun create voltis my-app
 ```
 
-You need Bun 1.4.5 or a later 1.4 release, on Ubuntu Linux or macOS. Run with no name, the command asks for one.
+You need Bun 1.5.0 or a later 1.5 release, on Ubuntu Linux or macOS. Run with no name, the command asks for one.
 
 ## What it does
 

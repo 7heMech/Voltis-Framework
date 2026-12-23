@@ -14,11 +14,6 @@ import { InputPrototypeKeyGuard } from "#voltis/modules/Http/Inputs/InputPrototy
 import { JsonBodyShapeGuard } from "#voltis/modules/Http/Inputs/JsonBodyShapeGuard";
 import { RequestInputSurface } from "#voltis/modules/Http/Enums/RequestInputSurface";
 
-interface RequestWithBytes extends Request
-{
-    bytes(): Promise<Uint8Array>;
-}
-
 const emptyBodyBytes = new Uint8Array(0);
 
 // A request body arrives over the socket exactly once, so it is consumed in
@@ -369,9 +364,7 @@ export class HttpRequestBody
     {
         try
         {
-            return this.hasBytesReader(this.originalRequest)
-                ? await this.originalRequest.bytes()
-                : new Uint8Array(await this.originalRequest.arrayBuffer());
+            return await this.originalRequest.bytes();
         }
         catch (readFailure)
         {
@@ -623,10 +616,5 @@ export class HttpRequestBody
         const bodyBytes = await this.readBytes();
 
         return bodyBytes.slice();
-    }
-
-    private hasBytesReader(request: Request): request is RequestWithBytes
-    {
-        return "bytes" in request && typeof request.bytes === "function";
     }
 }

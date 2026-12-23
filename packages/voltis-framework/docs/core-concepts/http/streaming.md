@@ -80,7 +80,7 @@ router.get('/search', async (context) => {
 The framework owns this signal and aggregates every disconnect source behind it, which gives it two fidelity tiers:
 
 - **On streamed responses it is first-class.** Consumer cancellation (the runtime's guaranteed disconnect path) and failed SSE heartbeat writes both fire it, in addition to the runtime's native signal.
-- **On buffered responses it is best-effort** — only the native runtime signal feeds it. On Bun 1.4.5 this fires promptly on disconnect, but it carries no framework-side guarantee.
+- **On buffered responses it is best-effort** — only the native runtime signal feeds it. This fires promptly on disconnect, but it carries no framework-side guarantee.
 
 It never fires on normal completion — a request that finishes cleanly simply has a signal that never aborted. Inside a stream callback, `stream.signal` is the same instance, so producers do not need to reach back to the request.
 
@@ -187,7 +187,7 @@ A stream on a route in the web group belongs to its session, and is held to what
 
 ## Idle timeouts
 
-The server closes a connection that has carried no data for about 35 seconds (the runtime counts in four-second steps, so between 33 and 36). The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout, so a handler that takes longer than that to start its answer has its connection closed with no answer. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
+The server closes a connection that has carried no data for about 35 seconds (the runtime counts in four-second steps, so between 35 and 39). The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout, so a handler that takes longer than that to start its answer has its connection closed with no answer. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
 
 ## What happens on server shutdown
 

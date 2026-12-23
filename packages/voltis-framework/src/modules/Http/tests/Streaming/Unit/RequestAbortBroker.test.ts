@@ -133,6 +133,32 @@ describe("RequestAbortBroker.fromNativeRequest — native disconnect wiring", ()
         expect(reason).not.toBe(request.signal.reason);
     });
 
+    test.each([
+        ["after", false],
+        ["before", true],
+    ] as const)("a native abort for a body past Bun's transport ceiling, fired %s the broker is built, does not abort the broker: the client did not disconnect", (_moment, abortedBefore) =>
+    {
+        const nativeController = new AbortController();
+        const ceilingReason = new DOMException("Request body exceeded maxRequestBodySize", "AbortError");
+        const request = new Request("http://127.0.0.1/upload", { method: "POST", signal: nativeController.signal });
+
+        if (abortedBefore === true)
+        {
+            nativeController.abort(ceilingReason);
+        }
+
+        const broker = RequestAbortBroker.fromNativeRequest(request);
+
+        if (abortedBefore === false)
+        {
+            nativeController.abort(ceilingReason);
+        }
+
+        expect(request.signal.aborted).toBe(true);
+        expect(broker.isAborted).toBe(false);
+        expect(broker.signal.aborted).toBe(false);
+    });
+
     test("describeRequest() returns the method and url captured from the native request", () =>
     {
         const { request } = nativeRequest("https://voltis.test/stream/export", { method: "POST" });

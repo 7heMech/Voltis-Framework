@@ -225,7 +225,7 @@ type AsyncContextRunner = <CallbackReturn>(callback: () => CallbackReturn) => Ca
 /**
  * A `ReadableStream` whose underlying source's `pull()` is called in the
  * async context of the stream's reader, which a case names, rather than
- * the context the stream was built in. Bun 1.4.5 restores the building
+ * the context the stream was built in. Bun restores the building
  * context around those callbacks, which no specification asks of a
  * runtime; this stands in for a runtime that does not, so a case can
  * show what the engine's own re-entry of its armed context does.
@@ -2509,7 +2509,7 @@ describe("StreamedResponseBody", () =>
     {
         test("the producer runs inside the frame captured when the stream was armed — never the consumer's ambient scope", async () =>
         {
-            // Read inside another frame. Bun 1.4.5 itself restores the
+            // Read inside another frame. Bun itself restores the
             // context a stream was built in around its source's pull(),
             // and the engine builds its stream as it is armed, so on this
             // runtime the producer finds the armed frame with or without

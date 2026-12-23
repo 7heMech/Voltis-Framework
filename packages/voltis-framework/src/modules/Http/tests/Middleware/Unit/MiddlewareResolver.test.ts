@@ -46,7 +46,7 @@ describe("MiddlewareResolver", () => {
         test("rejects null middleware references", async () => {
             const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
-            expect(middlewareResolver.resolve(null as unknown as MiddlewareReference)).rejects.toThrow(
+            await expect(middlewareResolver.resolve(null as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
             );
         });
@@ -54,7 +54,7 @@ describe("MiddlewareResolver", () => {
         test("rejects primitive middleware references", async () => {
             const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
-            expect(middlewareResolver.resolve("middleware" as unknown as MiddlewareReference)).rejects.toThrow(
+            await expect(middlewareResolver.resolve("middleware" as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
             );
         });
@@ -62,7 +62,7 @@ describe("MiddlewareResolver", () => {
         test("rejects objects without a handle method", async () => {
             const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
-            expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
+            await expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
             );
         });

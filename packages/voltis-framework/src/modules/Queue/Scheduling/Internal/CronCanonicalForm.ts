@@ -23,9 +23,9 @@ type CronFields = readonly [minute: string, hour: string, dayOfMonth: string, mo
  * the expression's days of the month falls.
  *
  * An expression that is not five fields once its nickname is expanded, a
- * nickname Bun added after 1.4.5 say, keeps its own text, with its spacing
+ * nickname a later Bun adds say, keeps its own text, with its spacing
  * made even, as its form: such an entry is then the same entry only as one
- * written alike. Every expression Bun 1.4.5 accepts is taken apart.
+ * written alike. Every expression Bun accepts today is taken apart.
  */
 export class CronCanonicalForm
 {

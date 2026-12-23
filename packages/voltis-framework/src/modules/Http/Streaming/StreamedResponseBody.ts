@@ -46,7 +46,7 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     and the per-request instance store stay reachable for the stream's
  *     whole life, and the producer starts inside the async context
  *     captured with it, so the logger's request fields are the
- *     request's too. Explicit by design: Bun 1.4.5 happens to restore the
+ *     request's too. Explicit by design: Bun happens to restore the
  *     construction-time async context around underlying-source callbacks,
  *     but no spec mandates that, and this contract must not hang on an
  *     undocumented engine nicety. The kernel keeps the request's store

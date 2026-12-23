@@ -7,7 +7,8 @@
  * Bun's `CookieMap`, which URL-decodes values but keeps names verbatim —
  * matching the serializer, which never encodes names, so a name
  * round-trips unchanged. `CookieMap` is also tolerant of malformed pairs
- * (it silently drops a pair with no `=`, an empty name, etc.). The
+ * (it silently drops a pair with no `=`, an empty name, etc.), and keeps
+ * a malformed percent-escape in a value as it was written. The
  * tolerance is the contract: a broken `Cookie` header must drop the bad
  * pairs, never throw and 500 the request — so even an unexpected throw
  * from the underlying parser collapses to "no cookies", never an error.

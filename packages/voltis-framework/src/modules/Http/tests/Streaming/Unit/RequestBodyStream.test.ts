@@ -586,6 +586,71 @@ describe("RequestBodyStream", () =>
             expect(broker.isAborted).toBe(false);
         });
 
+        test("a body a real Bun server cuts off at its transport ceiling rejects the read with PayloadTooLargeException and leaves the broker unaborted, though Bun aborts the native signal first", async () =>
+        {
+            const cutOffRead = Promise.withResolvers<{ failure: unknown; nativeAborted: boolean; brokerAborted: boolean }>();
+
+            const server = Bun.serve({
+                hostname: "127.0.0.1",
+                port: 0,
+                maxRequestBodySize: 256 * 1024,
+                fetch: async function(request): Promise<Response>
+                {
+                    const broker = RequestAbortBroker.fromNativeRequest(request);
+
+                    try
+                    {
+                        const bodyStream = new RequestBodyStream(request.body, null, broker);
+
+                        const failure = await captureRejection(async function()
+                        {
+                            for await (const _ of bodyStream) { /* consume until the cut-off */ }
+                        });
+
+                        cutOffRead.resolve({
+                            failure: failure,
+                            nativeAborted: request.signal.aborted,
+                            brokerAborted: broker.isAborted,
+                        });
+                    }
+                    catch (error)
+                    {
+                        // A read that was never cut off fails the test at once, not at its timeout.
+                        cutOffRead.reject(error);
+                    }
+                    finally
+                    {
+                        broker.release();
+                    }
+
+                    return new Response(null, { status: 413 });
+                },
+            });
+
+            try
+            {
+                const response = await fetch(server.url, {
+                    method: "POST",
+                    headers: { Connection: "close" },
+                    // No Content-Length: a declared one is refused before the handler runs.
+                    body: createChunkSource(Array.from({ length: 16 }, () => new Uint8Array(64 * 1024))).stream,
+                });
+
+                expect(response.status).toBe(413);
+
+                const { failure, nativeAborted, brokerAborted } = await cutOffRead.promise;
+
+                expect(failure).toBeInstanceOf(PayloadTooLargeException);
+                expect((failure as PayloadTooLargeException).message).toContain("transport ceiling");
+                expect(nativeAborted).toBe(true);
+                expect(brokerAborted).toBe(false);
+            }
+            finally
+            {
+                await server.stop(true);
+            }
+        });
+
         test("a { done: false, value: undefined } chunk violates the byte-stream contract and fails loud as a TypeError, not as a disconnect", async () =>
         {
             const probe = createSourceProbe();

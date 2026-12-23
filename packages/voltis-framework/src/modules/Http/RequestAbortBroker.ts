@@ -1,5 +1,6 @@
 import { ThrownValueDescriber } from "#voltis/modules/ExceptionHandling/ThrownValueDescriber";
 import { LoggedRequestAddress } from "#voltis/modules/Http/ExceptionHandling/LoggedRequestAddress";
+import { TransportCeilingRejection } from "#voltis/modules/Http/TransportCeilingRejection";
 import { log } from "#voltis/modules/Logging/Helpers/log";
 
 /**
@@ -32,7 +33,9 @@ import { log } from "#voltis/modules/Logging/Helpers/log";
  * handlers stop their upstream work through the one signal they already
  * observe. Consumers distinguish the cases by identity against that
  * sentinel when they need to. A streamed response whose session ended
- * is aborted the same way, with {@link sessionEndedReason}.
+ * is aborted the same way, with {@link sessionEndedReason}. A request
+ * whose body Bun cuts off at its transport ceiling is not aborted, though
+ * Bun aborts the native signal for it: its client did not leave.
  *
  * One broker exists per request: constructed in `HttpServer`'s fetch
  * closure and threaded into both `HttpRequest` (the read side) and
@@ -291,15 +294,32 @@ export class RequestAbortBroker
         // short-circuits dispatch for requests already aborted at entry.
         if (nativeSignal.aborted === true)
         {
-            this.abortForClientDisconnect();
+            this.handleNativeAbort(nativeSignal);
             return;
         }
 
         this.nativeAbortListener = () =>
         {
-            this.abortForClientDisconnect();
+            this.handleNativeAbort(nativeSignal);
         };
 
         nativeSignal.addEventListener("abort", this.nativeAbortListener, { once: true });
+    }
+
+    /**
+     * Bun fires the native signal for a client that left, and for a body
+     * past its transport ceiling, just before it rejects the read. The
+     * second must not abort the broker: its consumers take an aborted
+     * signal for an abandoned request, and would log and unwind this one
+     * as a disconnect. The rejected read already ends it as a 413.
+     */
+    private handleNativeAbort(nativeSignal: AbortSignal): void
+    {
+        if (TransportCeilingRejection.matches(nativeSignal.reason))
+        {
+            return;
+        }
+
+        this.abortForClientDisconnect();
     }
 }

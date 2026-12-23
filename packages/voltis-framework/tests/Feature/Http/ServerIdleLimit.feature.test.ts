@@ -10,7 +10,7 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * The server's idle limit, over a real socket: how long a connection may
  * carry nothing while a handler works before the server closes it. The
  * limit is 35 seconds, which the runtime counts in steps of four, so a
- * quiet connection is closed after 33 to 36 seconds.
+ * quiet connection is closed after 35 to 39 seconds.
  *
  * It is set to outlast the thirty seconds a page's `VoltisClient` waits
  * by default, so a call from a page always ends with the client's own
@@ -33,10 +33,10 @@ const SLOW_ANSWERS_MODULE_FILES: readonly string[] = [
 ];
 
 /** The earliest a quiet connection is closed, less a second's margin for the timers on both sides. */
-const EARLIEST_CLOSE_MS = 33_000 - 1_000;
+const EARLIEST_CLOSE_MS = 35_000 - 1_000;
 
 /** The latest a quiet connection is closed, plus a second's margin. */
-const LATEST_CLOSE_MS = 36_000 + 1_000;
+const LATEST_CLOSE_MS = 39_000 + 1_000;
 
 /** Composes `minimal-app` with the `SlowAnswers` module, and serves it on a port the OS picks. */
 async function serveSlowAnswersApp(): Promise<FeatureApp>
@@ -63,7 +63,7 @@ describe("the server's idle limit (feature)", () =>
         expect(answeredAfterMs).toBeGreaterThanOrEqual(31_000);
     }, 45_000);
 
-    slowTest("a handler that takes 40 seconds has its connection closed with no answer between 33 and 36 seconds", async () =>
+    slowTest("a handler that takes 40 seconds has its connection closed with no answer between 35 and 39 seconds", async () =>
     {
         const app = await serveSlowAnswersApp();
         const sentAtMs = performance.now();

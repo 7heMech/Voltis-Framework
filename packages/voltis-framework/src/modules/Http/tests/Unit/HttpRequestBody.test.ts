@@ -12,9 +12,9 @@ import { RequestBodyAlreadyStreamedError } from "#voltis/modules/Http/Streaming/
 
 /**
  * A Request-like wrapper that counts how many times the underlying body
- * stream is consumed. `HttpRequestBody.loadBytes()` prefers `request.bytes()`
- * (Bun's native Request exposes it) and falls back to `request.arrayBuffer()`,
- * so both are instrumented. The counts let a test assert *exactly once* rather
+ * stream is consumed. `HttpRequestBody.loadBytes()` reads it with
+ * `request.bytes()`. `request.arrayBuffer()` consumes it as well, so both are
+ * instrumented. The counts let a test assert *exactly once* rather
  * than relying on the indirect "Body already used" signal alone.
  */
 interface ConsumptionCounts
@@ -42,7 +42,7 @@ function createConsumptionCountingRequest(body: string): { request: Request; cou
         bytes: async function(): Promise<Uint8Array>
         {
             counts.bytesCalls = counts.bytesCalls + 1;
-            return await (realRequest as Request & { bytes(): Promise<Uint8Array> }).bytes();
+            return await realRequest.bytes();
         },
         arrayBuffer: async function(): Promise<ArrayBuffer>
         {
@@ -914,7 +914,7 @@ describe("HttpRequestBody", () =>
     describe("a read Bun cuts off at its transport ceiling", () =>
     {
         // Bun rejects a buffered read with this exact error once the body
-        // crosses `maxRequestBodySize` (verified on 1.4.5), after answering
+        // crosses `maxRequestBodySize`, after answering
         // the client with its own terse 413.
         const bunCeilingMessage = "Request body exceeded maxRequestBodySize";
 

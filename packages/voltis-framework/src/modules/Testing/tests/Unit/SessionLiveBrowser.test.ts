@@ -116,7 +116,7 @@ describe("SessionLiveBrowser", () =>
         const { application } = serveStub(() => new Response("page"));
         const browser = new SessionLiveBrowser(application);
 
-        expect(browser.followRedirect(await browser.visit("/"))).rejects.toThrow("which is not a redirect");
+        await expect(browser.followRedirect(await browser.visit("/"))).rejects.toThrow("which is not a redirect");
     });
 
     test("given a server's address and its cookie's name, it talks to that server and keeps that cookie, as for a built app run as a process", async () =>

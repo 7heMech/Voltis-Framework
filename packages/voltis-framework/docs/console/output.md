@@ -98,7 +98,7 @@ this.io.table(
 
 this.io.box('Deploy summary', [
     { label: 'Environment', value: 'production' },
-    { label: 'Version', value: '1.4.5' },
+    { label: 'Version', value: '1.5.0' },
 ]);
 ```
 
