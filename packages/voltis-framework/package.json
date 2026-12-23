@@ -1,6 +1,6 @@
 {
   "name": "voltis",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A full-stack TypeScript framework for Bun: modules built on MVC and domain-driven design, PostgreSQL with a unit of work, events, jobs, mail, sign-in and a Vue front end.",
   "keywords": [
     "voltis",
