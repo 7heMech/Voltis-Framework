@@ -400,7 +400,7 @@ Run these from the repository root.
 | `bun run test:live` | every live tier, six files at a time |
 | `bun run test:full` | every tier: unit and integration, then feature, each with the slow cases, then every live tier |
 | `bun run typecheck` | `tsc` over the framework's source and its tests |
-| `bun run lint` | ESLint over the repository |
+| `bun run lint` | `bun lint` over the repository, with the rules in `bunfig.toml` |
 | `bun run test:e2e:build` | builds the example app with `--minify` and starts it as a deployment does |
 | `bun run test:coverage` | every unit and integration test, with Bun's coverage report |
 

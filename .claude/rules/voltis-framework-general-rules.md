@@ -89,7 +89,7 @@ export class Context {}
 export function createServer() {}
 ```
 
-The one exception is an application's `vite.config.ts`. Vite reads its config from that file's default export and from nowhere else, so the file has one. It is the only file of an app that Voltis itself never loads, and ESLint's named-exports rule is lifted for it alone.
+The one exception is an application's `vite.config.ts`. Vite reads its config from that file's default export and from nowhere else, so the file has one. It is the only file of an app that Voltis itself never loads, and the lint rule for named exports is lifted for it alone.
 
 # Avoid using TypeScript `enum`
 

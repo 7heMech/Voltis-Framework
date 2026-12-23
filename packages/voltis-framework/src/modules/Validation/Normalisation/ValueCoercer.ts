@@ -178,7 +178,7 @@ export class ValueCoercer
      * post-DateTime validator field set (`v.instant()`,
      * `v.zonedDateTime()`). The lint rule banning `new Date(...)`
      * outside the LuxonAdapter is relaxed for this file in
-     * eslint.config.mjs while the migration is pending.
+     * bunfig.toml while the migration is pending.
      */
     public static toDate(value: unknown): unknown
     {
