@@ -414,3 +414,19 @@ While working, run `test:changed` or the module's own script. Before calling a c
 
 > Coverage note: Bun's `All files` metric includes files loaded during the test run (excluding ignored paths), not every file in the repository.
 > Files with no tests that are never imported yet will not appear in the report until they are exercised.
+
+## Contributing
+
+Bug reports, questions and ideas are welcome as [issues](https://github.com/PointOneLabs/Voltis-Framework/issues). [CONTRIBUTING.md](./CONTRIBUTING.md) covers how the repository is laid out, the development container and the code style, for anyone sending a change.
+
+## Security
+
+Please report a vulnerability privately, to **security@voltis.io**, and never in a public issue. [SECURITY.md](./SECURITY.md) says what to include and which versions get fixes.
+
+## Sponsoring
+
+Voltis is free to use. If it helps you and you would like to support the work on it, you can [sponsor its author on GitHub](https://github.com/sponsors/embluk).
+
+## Licence
+
+Voltis is released under the [Apache License 2.0](./LICENSE).
