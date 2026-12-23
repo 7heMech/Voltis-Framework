@@ -55,7 +55,7 @@ The other kinds of dependency:
 
 - **Security fixes come first.** When `bun audit` or an advisory names a dependency, the fix is taken and released in a patch.
 - **Other updates are taken deliberately, in batches,** usually with a new minor release, so each is tested on every tier and on both platforms before it reaches an app. A patch release takes only security fixes, and the updates a Voltis bug fix needs.
-- **`bun audit` must report nothing.** The security workflow (`.github/workflows/security.yml`) runs it every week. With exact versions a user gets a fix only when the framework releases one, so an advisory is acted on when it appears.
+- **`bun audit` must report nothing.** The security workflow (`.github/workflows/security.yml`) runs it on the first of every month, and by hand when asked. With exact versions a user gets a fix only when the framework releases one, so an advisory is acted on when it appears.
 - **A security fix takes the smallest version that fixes the problem,** in only the package that has it.
 - **An update that needs a change to the framework's code is a decision, not a routine update.** Put the version back and raise what would have to change.
 - **Run every tier after an update,** on macOS and Linux.
